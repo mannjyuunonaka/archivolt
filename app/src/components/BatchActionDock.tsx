@@ -1,0 +1,541 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Pin,
+  Tag as TagIcon,
+  Trash2,
+  RotateCcw,
+  X,
+  CheckSquare,
+  Square,
+  Plus,
+  ChevronUp,
+  ChevronDown,
+  Layers,
+  Film,
+  Sparkles,
+  Check,
+} from 'lucide-react';
+import type { TagItem, MediaFileItem, TagPresetItem } from '../types.ts';
+import { isLightColor } from '../constants/tagColors.ts';
+
+interface BatchActionDockProps {
+  selectedIds: Set<number>;
+  files: MediaFileItem[];
+  selectedFilesMap?: Map<number, MediaFileItem>;
+  tags: TagItem[];
+  tagPresets?: TagPresetItem[];
+  activePresetId?: number | null;
+  onApplyTagPreset?: (presetId: number) => Promise<void>;
+  isTrashView: boolean;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
+  onRemoveSelection?: (id: number) => void;
+  onOpenPreview?: (file: MediaFileItem) => void;
+  onBatchTagToggle: (tagId: number, action: 'add' | 'remove') => Promise<void>;
+  onCreateStack?: (fileIds: number[]) => Promise<void> | void;
+  onDissolveSelectedStacks?: (fileIds: number[]) => Promise<void> | void;
+  onBatchTrash: (restore: boolean) => Promise<void>;
+  onEmptyTrashSelected: () => Promise<void>;
+}
+
+export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
+  selectedIds,
+  files,
+  selectedFilesMap,
+  tags,
+  tagPresets = [],
+  activePresetId = null,
+  onApplyTagPreset,
+  isTrashView,
+  onSelectAll,
+  onClearSelection,
+  onRemoveSelection,
+  onOpenPreview,
+  onBatchTagToggle,
+  onCreateStack,
+  onDissolveSelectedStacks,
+  onBatchTrash,
+  onEmptyTrashSelected,
+}) => {
+  const [showAllTagsPicker, setShowAllTagsPicker] = useState(false);
+  const [showTrayThumbnails, setShowTrayThumbnails] = useState(false);
+  const [tagSearch, setTagSearch] = useState('');
+
+  // 画面外の選択中ファイルも消えないよう、Mapキャッシュを優先して全選択オブジェクトを再構築
+  const selectedFiles = useMemo(() => {
+    if (selectedIds.size === 0) return [];
+    const list: MediaFileItem[] = [];
+    const displayMap = new Map(files.map((f) => [f.id, f]));
+
+    for (const id of selectedIds) {
+      const item = displayMap.get(id) || selectedFilesMap?.get(id);
+      if (item) {
+        list.push(item);
+      } else {
+        // 万が一メタデータが未取得でもフォールバック表示
+        list.push({
+          id,
+          folder_id: null,
+          relative_path: '',
+          filename: `File #${id}`,
+          ext: '',
+          media_type: 'image',
+          file_size: 0,
+          file_hash: '',
+          width: 0,
+          height: 0,
+          aspect_ratio: 1,
+          duration: 0,
+          thumbnail_path: null,
+          preview_path: null,
+          taken_at: '',
+          mtime: 0,
+          created_at: '',
+          is_deleted: 0,
+          deleted_at: null,
+          rating: 0,
+          is_favorite: 0,
+          notes: '',
+          tags: [],
+        });
+      }
+    }
+    return list;
+  }, [files, selectedIds, selectedFilesMap]);
+
+  const hasStackedItems = useMemo(
+    () => selectedFiles.some((f) => Boolean(f.stack_id)),
+    [selectedFiles]
+  );
+
+  // Determine how many selected files have each tag
+  const tagAttachmentCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const f of selectedFiles) {
+      for (const t of f.tags || []) {
+        counts.set(t.id, (counts.get(t.id) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [selectedFiles]);
+
+  const pinnedTags = useMemo(
+    () => tags.filter((t) => t.is_pinned === 1 && !t.is_category),
+    [tags]
+  );
+
+  // 選択中メディア「すべて」に付与されているタグ（count === selectedIds.size）のうち、ピン留めされていないタグ
+  const commonUnpinnedTags = useMemo(() => {
+    if (selectedIds.size === 0) return [];
+    const pinnedIdSet = new Set(pinnedTags.map((t) => t.id));
+    const tagMap = new Map(tags.map((t) => [t.id, t]));
+    const list: TagItem[] = [];
+
+    for (const [tagId, count] of tagAttachmentCounts.entries()) {
+      if (count === selectedIds.size && !pinnedIdSet.has(tagId)) {
+        const t = tagMap.get(tagId);
+        if (t && !t.is_category) {
+          list.push(t);
+        }
+      }
+    }
+
+    return list.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  }, [selectedIds.size, pinnedTags, tags, tagAttachmentCounts]);
+
+  const filteredAllTags = useMemo(() => {
+    const assignableTags = tags.filter((t) => !t.is_category);
+    if (!tagSearch.trim()) return assignableTags;
+    const q = tagSearch.trim().toLowerCase();
+    return assignableTags.filter((t) => t.name.toLowerCase().includes(q));
+  }, [tags, tagSearch]);
+
+  if (selectedIds.size === 0) return null;
+
+  const handleQuickTagTap = async (tagId: number) => {
+    const attachedCount = tagAttachmentCounts.get(tagId) || 0;
+    // If all selected files already have this tag, remove it; otherwise add it to all
+    const action = attachedCount === selectedIds.size ? 'remove' : 'add';
+    await onBatchTagToggle(tagId, action);
+  };
+
+  return (
+    <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-[820px] z-30 rounded-2xl bg-bg-raised/95 backdrop-blur-2xl border border-border-strong shadow-2xl p-3 flex flex-col gap-2.5 animate-in fade-in slide-in-from-bottom-4 duration-150">
+      {/* 1. Selection Tray (Thumbnail Strip / Persistent Little Window) */}
+      <div className="rounded-lg bg-bg-sunken/95 border border-border-default p-2 flex flex-col gap-1.5 shadow-inner">
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold text-accent-text flex items-center gap-1.5 tabular-nums-ui">
+              <Layers className="w-3.5 h-3.5 text-accent-text" />
+              選択中メディア ({selectedFiles.length} 件)
+            </span>
+            <span className="text-[10px] text-text-muted hidden sm:inline">
+              ※タグやフォルダを移動しても選択は継続されます
+            </span>
+          </div>
+
+          <button
+            type="button"
+            aria-expanded={showTrayThumbnails}
+            onClick={() => setShowTrayThumbnails((v) => !v)}
+            className="flex items-center gap-1 text-[11px] text-text-secondary hover:text-text-primary px-1.5 py-0.5 rounded hover:bg-bg-surface-hover transition-colors cursor-pointer"
+            title={showTrayThumbnails ? 'サムネイル小窓を折りたたむ' : 'サムネイル小窓を展開する'}
+          >
+            <span>{showTrayThumbnails ? '折りたたむ' : 'サムネイル表示'}</span>
+            {showTrayThumbnails ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronUp className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Horizontal Thumbnails Carousel / Strip */}
+        {showTrayThumbnails && (
+          <div className="flex items-center gap-2 overflow-x-auto py-1 px-0.5 custom-scrollbar max-h-24">
+            {selectedFiles.map((file) => {
+              const hash = file.content_hash || file.file_hash;
+              const thumbUrl = file.thumbnail_path
+                ? `/thumbnails/${file.thumbnail_path}`
+                : hash
+                ? `/thumbnails/${hash}.webp`
+                : `/api/media/${file.id}/thumbnail`;
+
+              return (
+                <div
+                  key={file.id}
+                  className="relative group shrink-0 w-16 h-16 rounded-md bg-black/60 outline outline-1 -outline-offset-1 outline-white/10 overflow-hidden hover:outline-accent-solid transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer shadow-sm"
+                  onClick={() => onOpenPreview?.(file)}
+                  title={`${file.filename}\nクリックでプレビュー / 右上の✕で選択解除`}
+                >
+                  <img
+                    src={thumbUrl}
+                    alt={file.filename}
+                    width={64}
+                    height={64}
+                    decoding="async"
+                    className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-105"
+                    loading="lazy"
+                  />
+
+                  {/* Video icon overlay */}
+                  {file.media_type === 'video' && (
+                    <div className="absolute bottom-1 left-1 p-0.5 rounded bg-black/70 text-white">
+                      <Film className="w-2.5 h-2.5" />
+                    </div>
+                  )}
+
+                  {/* 1-Click Deselect Button */}
+                  <button
+                    type="button"
+                    aria-label={`${file.filename} の選択を解除`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemoveSelection?.(file.id);
+                    }}
+                    title="この画像の選択を解除"
+                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-text-secondary hover:text-white flex items-center justify-center opacity-85 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shadow-md cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Top Row: Pinned (Favorite) Quick Tag Bar with 1-Click Preset Pills */}
+      {!isTrashView && (
+        <div className="space-y-1.5 pb-1.5 border-b border-border-subtle">
+          {/* Preset Pill Row (if presets exist) */}
+          {tagPresets.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+              <span className="text-[10px] font-semibold text-zinc-400 flex items-center gap-1 shrink-0">
+                <Sparkles className="w-3 h-3 text-amber-400" />
+                <span>プリセット:</span>
+              </span>
+              {tagPresets.map((p) => {
+                const isActive = p.id === activePresetId;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => void onApplyTagPreset?.(p.id)}
+                    title={`プリセット「${p.name}」に切替`}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
+                      isActive
+                        ? 'bg-amber-500 text-zinc-950 shadow-xs'
+                        : 'bg-[#22222a] text-zinc-300 hover:bg-[#2c2c36] hover:text-white border border-zinc-700/60'
+                    }`}
+                  >
+                    <span className="truncate max-w-[110px]">{p.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Pinned & Common Tag Buttons Row */}
+          <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 scrollbar-none">
+            <span className="text-[11px] font-semibold text-amber-400 flex items-center gap-1 shrink-0">
+              <Pin className="w-3.5 h-3.5" />
+              <span>一括付与/解除:</span>
+            </span>
+
+            {/* 1. ピン留めタグ一覧 */}
+            {pinnedTags.map((tag) => {
+              const count = tagAttachmentCounts.get(tag.id) || 0;
+              const allHaveIt = count === selectedIds.size;
+              const someHaveIt = count > 0 && !allHaveIt;
+              const lightBg = allHaveIt && isLightColor(tag.color);
+
+              return (
+                <button
+                  key={`pin-${tag.id}`}
+                  type="button"
+                  onClick={() => void handleQuickTagTap(tag.id)}
+                  title={
+                    allHaveIt
+                      ? `選択中の全${selectedIds.size}件から「#${tag.name}」を一括解除`
+                      : `選択中の全${selectedIds.size}件に「#${tag.name}」を一括付与`
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer ${
+                    allHaveIt
+                      ? 'font-bold ring-2 ring-white shadow-md'
+                      : someHaveIt
+                      ? 'font-semibold bg-[#282832] text-white border border-dashed border-amber-400/70'
+                      : 'font-medium bg-[#18181b] text-zinc-300 hover:text-white hover:bg-[#28282e] border border-[#2e2e34]'
+                  }`}
+                  style={
+                    allHaveIt
+                      ? {
+                          backgroundColor: tag.color,
+                          color: lightBg ? '#09090b' : '#ffffff',
+                        }
+                      : undefined
+                  }
+                >
+                  {allHaveIt ? (
+                    <Check
+                      className="w-3.5 h-3.5 stroke-[3] shrink-0"
+                      style={{ color: lightBg ? '#09090b' : '#ffffff' }}
+                    />
+                  ) : (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: tag.color }}
+                    />
+                  )}
+                  <span>#{tag.name}</span>
+                  {someHaveIt && (
+                    <span className="text-[10px] font-mono text-amber-300">
+                      ({count}/{selectedIds.size})
+                    </span>
+                  )}
+                  {!allHaveIt && <Plus className="w-3 h-3 opacity-70" />}
+                </button>
+              );
+            })}
+
+            {/* 2. 選択中メディアすべてに付与されている共通タグ（未ピン留めタグ） */}
+            {commonUnpinnedTags.length > 0 && (
+              <>
+                <div className="h-4 w-px bg-zinc-700/80 mx-1 shrink-0" />
+                <span className="text-[10px] font-semibold text-blue-300 flex items-center gap-1 shrink-0">
+                  <TagIcon className="w-3 h-3 text-blue-400" />
+                  <span>共通タグ:</span>
+                </span>
+                {commonUnpinnedTags.map((tag) => {
+                  const lightBg = isLightColor(tag.color);
+                  return (
+                    <button
+                      key={`common-${tag.id}`}
+                      type="button"
+                      onClick={() => void handleQuickTagTap(tag.id)}
+                      title={`選択中の全${selectedIds.size}件に共通付与されています（クリックで一括解除）`}
+                      className="px-2.5 py-1 rounded-lg text-xs font-bold ring-2 ring-white shadow-md flex items-center gap-1.5 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer"
+                      style={{
+                        backgroundColor: tag.color,
+                        color: lightBg ? '#09090b' : '#ffffff',
+                      }}
+                    >
+                      <Check
+                        className="w-3.5 h-3.5 stroke-[3] shrink-0"
+                        style={{ color: lightBg ? '#09090b' : '#ffffff' }}
+                      />
+                      <span>#{tag.name}</span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
+
+            {pinnedTags.length === 0 && commonUnpinnedTags.length === 0 && (
+              <span className="text-xs text-text-muted">
+                左サイドバーまたは上のプリセットからピン留めタグを選択できます
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3. Expandable Full Tag Picker Drawer */}
+      {showAllTagsPicker && !isTrashView && (
+        <div className="p-2.5 rounded-xl bg-bg-sunken border border-border-default space-y-2 max-h-48 overflow-y-auto overscroll-y-contain custom-scrollbar">
+          <div className="flex items-center justify-between gap-2">
+            <input
+              type="text"
+              aria-label="一括付与するタグ名を検索"
+              value={tagSearch}
+              onChange={(e) => setTagSearch(e.target.value)}
+              placeholder="タグを検索して一括付与/解除…"
+              className="flex-1 px-2.5 py-1 text-xs rounded-lg bg-bg-surface border border-border-input text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid"
+            />
+            <button
+              type="button"
+              onClick={() => setShowAllTagsPicker(false)}
+              className="text-xs text-text-secondary hover:text-text-primary px-2 py-1 cursor-pointer"
+            >
+              閉じる
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {filteredAllTags.map((tag) => {
+              const count = tagAttachmentCounts.get(tag.id) || 0;
+              const allHaveIt = count === selectedIds.size;
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  onClick={() => void handleQuickTagTap(tag.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
+                    allHaveIt
+                      ? 'text-white ring-1 ring-white'
+                      : 'bg-bg-surface text-text-primary hover:bg-bg-surface-hover border border-border-default'
+                  }`}
+                  style={allHaveIt ? { backgroundColor: tag.color } : undefined}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: allHaveIt ? '#fff' : tag.color }}
+                  />
+                  <span>#{tag.name}</span>
+                  {count > 0 && (
+                    <span className="text-[10px] opacity-85 font-mono tabular-nums-ui">
+                      ({count}/{selectedIds.size})
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 4. Bottom Action Bar */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="px-2.5 py-1 rounded-lg bg-accent-subtle text-accent-text border border-accent-border text-xs font-bold tabular-nums-ui">
+            {selectedIds.size} 件選択中
+          </span>
+          <button
+            type="button"
+            onClick={onSelectAll}
+            className="px-2.5 py-1.5 rounded-lg bg-bg-surface hover:bg-bg-surface-hover border border-border-default text-text-primary text-xs flex items-center gap-1 transition-colors cursor-pointer"
+          >
+            <CheckSquare className="w-3.5 h-3.5" />
+            全選択
+          </button>
+          <button
+            type="button"
+            onClick={onClearSelection}
+            className="px-2.5 py-1.5 rounded-lg bg-bg-surface hover:bg-bg-surface-hover border border-border-default text-text-secondary hover:text-text-primary text-xs flex items-center gap-1 transition-colors cursor-pointer"
+          >
+            <Square className="w-3.5 h-3.5" />
+            解除
+          </button>
+        </div>
+
+        <div className="flex items-center flex-wrap gap-2">
+          {!isTrashView ? (
+            <>
+              {/* Stack Actions */}
+              {selectedIds.size >= 2 && onCreateStack && (
+                <button
+                  type="button"
+                  onClick={() => void onCreateStack(Array.from(selectedIds))}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  title="選択したメディアを1つの差分・シリーズスタックとして束ねます"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>差分スタック化</span>
+                </button>
+              )}
+              {hasStackedItems && onDissolveSelectedStacks && (
+                <button
+                  type="button"
+                  onClick={() => void onDissolveSelectedStacks(Array.from(selectedIds))}
+                  className="px-3 py-1.5 rounded-lg bg-bg-surface hover:bg-rose-500/20 text-text-secondary hover:text-rose-300 border border-border-default hover:border-rose-500/40 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="選択中のメディアに含まれるスタックを解散します"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>スタック解除</span>
+                </button>
+              )}
+              <button
+                type="button"
+                aria-expanded={showAllTagsPicker}
+                onClick={() => setShowAllTagsPicker((v) => !v)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                  showAllTagsPicker
+                    ? 'bg-accent-solid border-accent-solid text-white'
+                    : 'bg-accent-subtle hover:bg-accent-solid/30 border-accent-border text-accent-text hover:text-white'
+                }`}
+              >
+                <TagIcon className="w-3.5 h-3.5" />
+                全タグから選択
+              </button>
+              <button
+                type="button"
+                onClick={() => void onBatchTrash(false)}
+                className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-500/35 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                ゴミ箱へ移動
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => void onBatchTrash(true)}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                選択項目を復元
+              </button>
+              <button
+                type="button"
+                onClick={() => void onEmptyTrashSelected()}
+                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                完全に削除
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onClearSelection}
+            aria-label="選択モードを閉じる"
+            className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover transition-colors cursor-pointer"
+            title="選択モードを閉じる"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});

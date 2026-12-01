@@ -1,0 +1,271 @@
+@import "tailwindcss";
+
+@theme {
+  /* Tier 1: Neutral & Brand Primitives */
+  --color-slate-975: #0f1014;
+  --color-slate-950: #14151a;
+  --color-slate-900: #181920;
+  --color-slate-850: #21222c;
+  --color-slate-800: #232530;
+  --color-slate-750: #2d303e;
+  --color-slate-700: #333645;
+  --color-slate-600: #434759;
+  --color-slate-500: #626880;
+  --color-slate-400: #9499aa;
+  --color-slate-300: #b4b8c5;
+  --color-slate-100: #f4f4f6;
+
+  /* Tier 2: Semantic Surface, Border, Text & Accent Tokens (60-30-10 Dark System) */
+  /* 60%: Deep neutral canvas & sunken wells */
+  --color-bg-canvas: var(--color-slate-975);
+  --color-bg-sunken: var(--color-slate-950);
+
+  /* 30%: Chrome, sidebar, cards & raised overlays */
+  --color-bg-surface: var(--color-slate-900);
+  --color-bg-surface-hover: var(--color-slate-850);
+  --color-bg-raised: var(--color-slate-800);
+  --color-bg-raised-hover: var(--color-slate-750);
+
+  /* Structural borders & high-contrast input boundaries */
+  --color-border-subtle: #252732;
+  --color-border-default: var(--color-slate-700);
+  --color-border-strong: var(--color-slate-600);
+  --color-border-input: var(--color-slate-500);
+
+  /* Accessible typography hierarchy (all >= 4.5:1 WCAG AA on surface/raised) */
+  --color-text-primary: var(--color-slate-100);
+  --color-text-secondary: var(--color-slate-300);
+  --color-text-muted: var(--color-slate-400);
+
+  /* 10%: Primary brand accent (Blue) & focus ring */
+  --color-accent-solid: #2563eb;
+  --color-accent-solid-hover: #3b82f6;
+  --color-accent-subtle: rgba(37, 99, 235, 0.16);
+  --color-accent-border: rgba(59, 130, 246, 0.48);
+  --color-accent-text: #93c5fd;
+  --color-focus-ring: #60a5fa;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --header-height: 3.5rem;
+    --shadow-card: 0 0 0 1px oklch(1 0 0 / 0.08);
+    --shadow-card-hover: 0 0 0 1px oklch(1 0 0 / 0.16);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background-color: var(--color-bg-canvas);
+    color: var(--color-text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    line-height: 1.5;
+  }
+
+  input,
+  textarea,
+  select,
+  [contenteditable="true"] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums-ui {
+  font-variant-numeric: tabular-nums;
+}
+
+.scrollbar-none,
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Standard modern scrollbar theming */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 153, 170, 0.42) transparent;
+}
+
+/* Legacy WebKit scrollbar fallback only when standard scrollbar-color is unsupported */
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+
+  ::-webkit-scrollbar,
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track,
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb,
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 153, 170, 0.32);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover,
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(180, 184, 197, 0.65);
+  }
+}
+
+/* YouTube Shorts-style center Play/Pause feedback animation */
+@keyframes shortsScaleFade {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  70% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.2);
+  }
+}
+
+.animate-scale-fade {
+  animation: shortsScaleFade 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-scale-fade {
+    animation-duration: 0.01ms;
+  }
+}
+
+/* Native <dialog> modal scroll containment & scoped open display */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(0 0 0 / 0.82);
+  backdrop-filter: blur(6px);
+}
+
+dialog[open].ai-similar-dialog {
+  display: flex;
+}
+
+/* Native <progress> custom styling (separate -webkit- and -moz- pseudo-element rules) */
+progress.ai-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  container-type: inline-size;
+  --progress-bar-radius: 1e5px;
+  --progress-bar-track: var(--color-bg-raised);
+  --progress-bar-fill: linear-gradient(90deg, #7c3aed, #ec4899);
+  --progress-bar-indeterminate-size: 30%;
+  --progress-bar-indeterminate-animation-duration: 1.5s;
+  border-radius: var(--progress-bar-radius);
+  background: var(--progress-bar-track);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  progress.ai-progress {
+    --progress-bar-indeterminate-animation-duration: 10s;
+  }
+}
+
+progress.ai-progress:indeterminate {
+  --progress-bar-animation: var(
+    --progress-bar-indeterminate-animation,
+    ai-progress-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear
+  );
+}
+
+progress.ai-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.ai-progress::-webkit-progress-value {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.3s;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+progress.ai-progress::-moz-progress-bar {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.3s;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+@keyframes ai-progress-indeterminate {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 100cqi;
+  }
+}
+
+dialog.archivolt-dialog {
+  margin: auto;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  max-width: none;
+  max-height: none;
+}
+
+dialog.archivolt-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.archivolt-dialog::backdrop {
+  background: rgb(0 0 0 / 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

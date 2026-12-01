@@ -1,0 +1,40 @@
+# Dependencies & Build Outputs
+node_modules/
+app/node_modules/
+dist/
+app/dist/
+.vite/
+app/.vite/
+
+# User Media, Database, Thumbnails, AI Models & Auth Secrets
+data/
+media/
+app/data/
+app/media/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+auth_config.json
+.env
+.env.*
+
+# Logs & OS Artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Personal Environment Scripts, Backups & Internal Workspace Notes
+*.bat
+*.vbs
+scripts/
+RESTORE_GUIDE.md
+spec.md
+PACKAGING_NOTES.md
+app/export-context.ps1
+app/project-context.md
+.cursorrules
+.rules/
+.agents/

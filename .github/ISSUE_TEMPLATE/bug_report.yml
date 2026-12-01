@@ -1,0 +1,38 @@
+name: Bug Report
+description: バグ・エラーの報告（個人ファイル名やローカルパスを含めないようご注意ください）
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ⚠️ **プライバシー注意**: スクリーンショットやログを貼る際、ご自身の画像・フォルダ名などの個人情報が含まれないようご注意ください。
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS 環境
+      options:
+        - Windows 11 / 10
+        - macOS
+        - Linux / Docker
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Node.js / FFmpeg バージョン
+      placeholder: "例: Node v22.x / FFmpeg 7.x / クライアント: Chrome, iPad Safari"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      description: どの画面で何を操作したときに発生しましたか？
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: エラーメッセージ / コンソール出力（任意）
+      description: 画面の「エラー内容をコピー」やブラウザ開発者ツールのエラー文（個人パスはマスクしてください）

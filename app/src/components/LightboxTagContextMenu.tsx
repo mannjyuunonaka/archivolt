@@ -1,0 +1,181 @@
+import React from 'react';
+import { Search, Plus, Ban, X, Crop, Edit3 } from 'lucide-react';
+import type { MediaFileItem, TagItem } from '../types.ts';
+
+export interface LightboxTagContextMenuState {
+  mouseX: number;
+  mouseY: number;
+  tag: {
+    id: number;
+    name: string;
+    color: string;
+    parent_id?: number | null;
+  };
+}
+
+interface LightboxTagContextMenuProps {
+  menu: LightboxTagContextMenuState;
+  file: MediaFileItem | null;
+  tags: TagItem[];
+  onClose: () => void;
+  onJumpToTag?: (tagId: number, append?: boolean) => void;
+  onToggleExcludeTag?: (tagId: number) => void;
+  onRemoveTag: (tagId: number) => Promise<void>;
+  onOpenTagCropModal?: (tag: TagItem, imageUrl: string, fileId?: number) => void;
+  onOpenTagEditModal?: (tag: TagItem) => void;
+}
+
+export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = React.memo(
+  ({
+    menu,
+    file,
+    tags,
+    onClose,
+    onJumpToTag,
+    onToggleExcludeTag,
+    onRemoveTag,
+    onOpenTagCropModal,
+    onOpenTagEditModal,
+  }) => {
+    const resolveFullTag = (): TagItem =>
+      tags.find((tg) => tg.id === menu.tag.id) || {
+        id: menu.tag.id,
+        name: menu.tag.name,
+        color: menu.tag.color,
+        parent_id: menu.tag.parent_id ?? null,
+        is_pinned: 0,
+        sort_order: 0,
+      };
+
+    return (
+      <div
+        data-lightbox-tag-context="true"
+        className="fixed z-50 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 min-w-[210px] max-w-[280px] text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
+        style={{
+          top: `${Math.max(
+            12,
+            Math.min(
+              menu.mouseY,
+              typeof window !== 'undefined' ? window.innerHeight - 260 : menu.mouseY
+            )
+          )}px`,
+          left: `${Math.max(
+            12,
+            Math.min(
+              menu.mouseX,
+              typeof window !== 'undefined' ? window.innerWidth - 230 : menu.mouseX
+            )
+          )}px`,
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-300 border-b border-zinc-800 flex items-center gap-1.5">
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: menu.tag.color }}
+          />
+          <span className="truncate font-bold">#{menu.tag.name}</span>
+        </div>
+
+        <div className="py-1">
+          <button
+            type="button"
+            className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+            onClick={() => {
+              onJumpToTag?.(menu.tag.id, false);
+              onClose();
+            }}
+          >
+            <Search className="w-3.5 h-3.5 text-blue-400" />
+            <span>このタグで絞り込み (一覧へ)</span>
+          </button>
+
+          <button
+            type="button"
+            className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+            onClick={() => {
+              onJumpToTag?.(menu.tag.id, true);
+              onClose();
+            }}
+          >
+            <Plus className="w-3.5 h-3.5 text-emerald-400" />
+            <span>絞り込みに追加 [AND]</span>
+          </button>
+
+          {onToggleExcludeTag && (
+            <button
+              type="button"
+              className="w-full px-3 py-1.5 text-left hover:bg-rose-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+              onClick={() => {
+                onToggleExcludeTag(menu.tag.id);
+                onClose();
+              }}
+            >
+              <Ban className="w-3.5 h-3.5 text-rose-400" />
+              <span>このタグを除外 [NOT]</span>
+            </button>
+          )}
+
+          <div className="border-t border-zinc-800 my-1" />
+
+          <button
+            type="button"
+            className="w-full px-3 py-1.5 text-left hover:bg-rose-600/30 hover:text-rose-200 text-rose-400 flex items-center gap-2 cursor-pointer transition-colors"
+            onClick={async () => {
+              const tagId = menu.tag.id;
+              onClose();
+              await onRemoveTag(tagId);
+            }}
+          >
+            <X className="w-3.5 h-3.5 text-rose-400" />
+            <span>この画像からタグを外す</span>
+          </button>
+
+          {onOpenTagCropModal && file && (
+            <button
+              type="button"
+              className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+              onClick={() => {
+                const tagItem = resolveFullTag();
+                const hash = file.content_hash || file.file_hash;
+                const mediaPreviewUrl = file.preview_path
+                  ? `/previews/${file.preview_path}`
+                  : file.thumbnail_path
+                    ? `/thumbnails/${file.thumbnail_path}`
+                    : hash
+                      ? `/previews/${hash}_preview.webp`
+                      : `/api/media/${file.id}/preview`;
+
+                onClose();
+                onOpenTagCropModal(tagItem, mediaPreviewUrl, file.id);
+              }}
+            >
+              <Crop className="w-3.5 h-3.5 text-purple-400" />
+              <span>この画像をタグアイコンに設定…</span>
+            </button>
+          )}
+
+          {onOpenTagEditModal && (
+            <button
+              type="button"
+              className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+              onClick={() => {
+                const tagItem = resolveFullTag();
+                onClose();
+                onOpenTagEditModal(tagItem);
+              }}
+            >
+              <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
+              <span>タグを編集…</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+);
+
+LightboxTagContextMenu.displayName = 'LightboxTagContextMenu';
