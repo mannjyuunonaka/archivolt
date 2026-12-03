@@ -79,6 +79,14 @@ npm run dev
 
 ---
 
+## Roadmap
+
+- **Media Download & Bulk ZIP Export**: Download original files directly from the lightbox or selection dock, supporting multi-selection and streaming `.zip` archive downloads for large batches.
+- **English UI Localization (`i18n`)**: Language switcher for English and Japanese interfaces.
+- **Packaged Distributions (Planned)**: Optional standalone editions with PDF Bookshelf organization & page editing, pHash duplicate cleanup, local GPU AI semantic search / auto-tagging, and system-tray server management.
+
+---
+
 ## Support & Contributing (v0.1)
 
 - Archivolt v0.1 is provided **as-is** as an early public preview.
