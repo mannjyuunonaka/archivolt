@@ -1349,9 +1349,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         {/* App Header */}
         <div className="h-14 px-4 border-b border-border-subtle flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-sm shrink-0">
-              <Layers className="w-4 h-4 text-white" />
-            </div>
+            <img
+              src="/icon.svg"
+              alt="Archivolt"
+              className="w-8 h-8 rounded-lg shadow-sm shrink-0"
+            />
             <div className="min-w-0">
               <h1 className="text-sm font-bold tracking-tight text-text-primary leading-none truncate">
                 Archivolt

@@ -1,8 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#18181b"/>
-  <rect x="28" y="28" width="456" height="456" rx="92" stroke="#2e2e34" stroke-width="8"/>
-  <rect x="96" y="96" width="140" height="140" rx="24" fill="#3b82f6"/>
-  <rect x="276" y="96" width="140" height="140" rx="24" fill="#8b5cf6"/>
-  <rect x="96" y="276" width="140" height="140" rx="24" fill="#10b981"/>
-  <rect x="276" y="276" width="140" height="140" rx="24" fill="#f59e0b"/>
+  <defs>
+    <radialGradient id="avBg" cx="50%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#1e3a8a" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#0b0d14" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="avArch" x1="130" y1="100" x2="390" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#c084fc"/>
+    </linearGradient>
+    <linearGradient id="avVaultBar" x1="172" y1="286" x2="340" y2="286" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#avBg)"/>
+  <rect x="18" y="18" width="476" height="476" rx="98" stroke="#2d3246" stroke-width="8"/>
+  <circle cx="256" cy="256" r="184" stroke="rgba(148,163,184,0.18)" stroke-width="4"/>
+  <circle cx="256" cy="256" r="168" stroke="rgba(99,102,241,0.22)" stroke-width="2" stroke-dasharray="14 14"/>
+  <path d="M 148 386 L 148 232 A 108 108 0 0 1 364 232 L 364 386"
+        stroke="url(#avArch)" stroke-width="46" stroke-linecap="round"/>
+  <path d="M 192 362 L 192 234 A 64 64 0 0 1 320 234 L 320 362"
+        stroke="rgba(255,255,255,0.22)" stroke-width="10" stroke-linecap="round"/>
+  <rect x="172" y="286" width="168" height="30" rx="15" fill="url(#avVaultBar)"/>
+  <circle cx="256" cy="206" r="19" fill="#f8fafc"/>
 </svg>
