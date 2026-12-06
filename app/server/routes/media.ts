@@ -44,6 +44,11 @@ import {
 } from '../statusTracker.ts';
 import { getErrorMessage, pipeFileStreamSafely } from './utils.ts';
 import { attachTagsWithHierarchy } from './tags.ts';
+import {
+  buildContentDisposition,
+  resolveUniqueZipEntryNames,
+  streamFilesAsZip,
+} from '../utils/zipDownload.ts';
 
 sharp.cache(false);
 
@@ -1722,5 +1727,165 @@ export const handleStreamMedia: express.RequestHandler = async (req, res) => {
 };
 
 router.get(['/media/:id/stream', '/files/:id/stream'], handleStreamMedia);
+
+// Single-file original download (non-destructive)
+router.get(['/files/:id/download', '/media/:id/download'], (req, res) => {
+  const fileId = Number(req.params.id);
+  if (!Number.isSafeInteger(fileId) || fileId <= 0) {
+    res.status(400).json({ error: 'Invalid file ID' });
+    return;
+  }
+
+  const row = db
+    .prepare(
+      `SELECT f.id, f.filename, f.relative_path, wf.path AS folder_path
+       FROM files f
+       LEFT JOIN watched_folders wf ON wf.id = f.folder_id
+       WHERE f.id = ? AND COALESCE(f.is_deleted, 0) = 0`
+    )
+    .get(fileId) as
+    | { id: number; filename: string; relative_path: string; folder_path?: string }
+    | undefined;
+
+  if (!row || !row.folder_path) {
+    res.status(404).json({ error: 'File not found' });
+    return;
+  }
+
+  const folderRoot = path.resolve(resolvePortableFolderPath(row.folder_path));
+  const fileAbs = path.resolve(folderRoot, row.relative_path);
+  const rootPrefix = folderRoot.endsWith(path.sep) ? folderRoot : `${folderRoot}${path.sep}`;
+  if (fileAbs !== folderRoot && !fileAbs.toLowerCase().startsWith(rootPrefix.toLowerCase())) {
+    res.status(403).json({ error: 'Forbidden path' });
+    return;
+  }
+
+  if (!fs.existsSync(fileAbs)) {
+    res.status(404).json({ error: 'File is currently offline or missing on disk' });
+    return;
+  }
+
+  const stat = fs.statSync(fileAbs);
+  if (!stat.isFile()) {
+    res.status(404).json({ error: 'Not a regular file' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Length', String(stat.size));
+  res.setHeader('Content-Disposition', buildContentDisposition(row.filename || path.basename(fileAbs)));
+  res.setHeader('Cache-Control', 'no-store');
+  pipeFileStreamSafely(fileAbs, res);
+});
+
+// Multi-select streaming ZIP download (STORE / level 0, 1..5000 items)
+router.post(['/files/download-zip', '/media/download-zip'], async (req, res) => {
+  try {
+    const rawIds = req.body?.ids;
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      res.status(400).json({ error: 'ダウンロード対象のファイルIDを指定してください' });
+      return;
+    }
+
+    const uniqueIds: number[] = [];
+    const seen = new Set<number>();
+    for (const v of rawIds) {
+      const id = Number(v);
+      if (Number.isSafeInteger(id) && id > 0 && !seen.has(id)) {
+        seen.add(id);
+        uniqueIds.push(id);
+      }
+    }
+
+    if (uniqueIds.length === 0) {
+      res.status(400).json({ error: '有効なファイルIDが含まれていません' });
+      return;
+    }
+    if (uniqueIds.length > 5000) {
+      res.status(400).json({ error: '一度にZIPダウンロードできるのは最大5,000件までです' });
+      return;
+    }
+
+    type DownloadRow = {
+      id: number;
+      filename: string;
+      relative_path: string;
+      folder_path?: string;
+    };
+    const rowMap = new Map<number, DownloadRow>();
+    const CHUNK = 500;
+    for (let i = 0; i < uniqueIds.length; i += CHUNK) {
+      const slice = uniqueIds.slice(i, i + CHUNK);
+      const placeholders = slice.map(() => '?').join(',');
+      const rows = db
+        .prepare(
+          `SELECT f.id, f.filename, f.relative_path, wf.path AS folder_path
+           FROM files f
+           LEFT JOIN watched_folders wf ON wf.id = f.folder_id
+           WHERE f.id IN (${placeholders}) AND COALESCE(f.is_deleted, 0) = 0`
+        )
+        .all(...slice) as DownloadRow[];
+      for (const r of rows) {
+        rowMap.set(r.id, r);
+      }
+    }
+
+    const resolvedFiles: { absPath: string; filename: string }[] = [];
+    for (const id of uniqueIds) {
+      const row = rowMap.get(id);
+      if (!row || !row.folder_path) continue;
+      const folderRoot = path.resolve(resolvePortableFolderPath(row.folder_path));
+      const fileAbs = path.resolve(folderRoot, row.relative_path);
+      const rootPrefix = folderRoot.endsWith(path.sep) ? folderRoot : `${folderRoot}${path.sep}`;
+      if (fileAbs !== folderRoot && !fileAbs.toLowerCase().startsWith(rootPrefix.toLowerCase())) {
+        continue;
+      }
+      try {
+        if (fs.existsSync(fileAbs) && fs.statSync(fileAbs).isFile()) {
+          resolvedFiles.push({
+            absPath: fileAbs,
+            filename: row.filename || path.basename(fileAbs),
+          });
+        }
+      } catch {
+        // skip unreadable/offline file
+      }
+    }
+
+    if (resolvedFiles.length === 0) {
+      res.status(404).json({
+        error: 'ダウンロード可能なファイルが見つかりませんでした（ドライブがオフラインの可能性があります）',
+      });
+      return;
+    }
+
+    const entryNames = resolveUniqueZipEntryNames(resolvedFiles.map((f) => f.filename));
+    const entries = resolvedFiles.map((f, idx) => ({
+      absPath: f.absPath,
+      entryName: entryNames[idx],
+    }));
+
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const defaultArchiveName = `archivolt-download-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.zip`;
+    const requestedName = typeof req.body?.filename === 'string' && req.body.filename.trim()
+      ? req.body.filename.trim()
+      : defaultArchiveName;
+    const archiveFilename = requestedName.toLowerCase().endsWith('.zip')
+      ? requestedName
+      : `${requestedName}.zip`;
+
+    await streamFilesAsZip(res, entries, archiveFilename);
+  } catch (error) {
+    console.error('[DownloadZip] Error streaming zip:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: `ZIP生成に失敗しました: ${getErrorMessage(error)}` });
+    } else {
+      try {
+        res.end();
+      } catch {}
+    }
+  }
+});
 
 export default router;
