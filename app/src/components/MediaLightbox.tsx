@@ -36,6 +36,7 @@ import {
   PanelLeftClose,
   GripVertical,
   Unlink,
+  Download,
 } from 'lucide-react';
 import type {
   MediaFileItem,
@@ -2427,6 +2428,18 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
               <Info className="w-4 h-4" />
               <span>タグ・詳細パネル</span>
             </button>
+
+            {/* Download original file button */}
+            <a
+              href={`/api/files/${file.id}/download`}
+              download={file.filename}
+              className="p-2 lg:px-3 lg:py-1.5 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-white transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] flex items-center gap-1.5 shadow"
+              title="オリジナルファイルをダウンロード"
+              data-testid="lightbox-download-btn"
+            >
+              <Download className="w-4 h-4" />
+              <span className="max-lg:hidden portrait:hidden text-xs font-medium">保存</span>
+            </a>
 
             {/* Trash button */}
             <button

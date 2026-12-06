@@ -14,6 +14,8 @@ import {
   Film,
   Sparkles,
   Check,
+  Download,
+  Loader2,
 } from 'lucide-react';
 import type { TagItem, MediaFileItem, TagPresetItem } from '../types.ts';
 import { isLightColor } from '../constants/tagColors.ts';
@@ -60,6 +62,65 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
   const [showAllTagsPicker, setShowAllTagsPicker] = useState(false);
   const [showTrayThumbnails, setShowTrayThumbnails] = useState(false);
   const [tagSearch, setTagSearch] = useState('');
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const handleBatchDownload = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0 || isDownloading) return;
+    setDownloadError(null);
+
+    if (ids.length === 1) {
+      const a = document.createElement('a');
+      a.href = `/api/files/${ids[0]}/download`;
+      a.download = selectedFiles[0]?.filename || '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
+
+    setIsDownloading(true);
+    try {
+      const res = await fetch('/api/files/download-zip', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) {
+        let message = 'ZIPダウンロードに失敗しました';
+        try {
+          const data = (await res.json()) as { error?: string };
+          if (data?.error) message = data.error;
+        } catch {}
+        setDownloadError(message);
+        return;
+      }
+
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+      const asciiMatch = /filename="([^"]+)"/i.exec(cd);
+      const downloadName = utf8Match
+        ? decodeURIComponent(utf8Match[1])
+        : asciiMatch
+          ? asciiMatch[1]
+          : `archivolt-download-${ids.length}.zip`;
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = downloadName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'ZIPダウンロードに失敗しました');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
 
   // 画面外の選択中ファイルも消えないよう、Mapキャッシュを優先して全選択オブジェクトを再構築
   const selectedFiles = useMemo(() => {
@@ -455,6 +516,11 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
             <Square className="w-3.5 h-3.5" />
             解除
           </button>
+          {downloadError && (
+            <span className="text-[11px] text-rose-300 bg-rose-500/15 border border-rose-500/30 px-2 py-1 rounded-md">
+              {downloadError}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center flex-wrap gap-2">
@@ -495,6 +561,31 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
               >
                 <TagIcon className="w-3.5 h-3.5" />
                 全タグから選択
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleBatchDownload()}
+                disabled={isDownloading}
+                className="px-3 py-1.5 rounded-lg bg-sky-600/85 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                title={
+                  selectedIds.size === 1
+                    ? '選択したファイルをダウンロード'
+                    : `選択した${selectedIds.size}件をZIPで一括ダウンロード`
+                }
+                data-testid="batch-download-btn"
+              >
+                {isDownloading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isDownloading
+                    ? 'ZIP作成中...'
+                    : selectedIds.size === 1
+                      ? 'ダウンロード'
+                      : `ZIP保存 (${selectedIds.size}件)`}
+                </span>
               </button>
               <button
                 type="button"
