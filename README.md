@@ -1,6 +1,6 @@
 # Archivolt (v0.1 Preview)
 
-**English** | [日本語](./README.ja.md)
+**English** | [日本語](./README.ja.md) | [FAQ & Known Issues](./docs/FAQ.md)
 
 **Archivolt** is a local-first, non-destructive media and document archive server built with React, TypeScript, Express, SQLite, and FFmpeg.
 
