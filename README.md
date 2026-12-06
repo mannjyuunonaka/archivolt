@@ -4,7 +4,7 @@
 
 **Archivolt** is a local-first, non-destructive media and document archive server built with React, TypeScript, Express, SQLite, and FFmpeg.
 
-Turn an unused PC or laptop into your own private media hub — browse images, videos, animations, and PDFs smoothly from your desktop or iPad over LAN / Tailscale without uploading your files to the cloud.
+Turn an unused PC or laptop into your own private media hub — browse images, videos, animations, and PDFs smoothly from your desktop, smartphone, or tablet over LAN / Tailscale without uploading your files to the cloud.
 
 > **Status:** `v0.1` OSS Core (public core edition — fast grid browsing, hierarchical tags, Smart Lists, stacks, lightbox & PDF viewing)
 >
@@ -29,7 +29,7 @@ Turn an unused PC or laptop into your own private media hub — browse images, v
 - **Non-Destructive Indexing**: Watches your existing folders (`chokidar`) without moving or altering original files by default. Includes offline-drive protection so disconnected external drives do not wipe database tags.
 - **High-Speed Virtualized Grid**: Smooth scrolling across large libraries (`@tanstack/react-virtual`), square/original aspect toggle, stacks (series/variations grouping), and custom drag-and-drop ordering.
 - **Hierarchical Tags & Smart Lists**: Multi-level tag trees with ancestor/descendant search, category headings, tag avatars, merge tools, and saved Smart Lists.
-- **iPad-Friendly Lightbox & PDF Viewing**: Touch/swipe navigation, video streaming (`Range` requests + optional NVENC H.264 transcode), WebP thumbnails for PDFs, and inline continuous PDF page viewing with page thumbnail navigation.
+- **Touch-Friendly Lightbox & PDF Viewing (Desktop / Phone / Tablet)**: Touch/swipe navigation, video streaming (`Range` requests + optional NVENC H.264 transcode), WebP thumbnails for PDFs, and inline continuous PDF page viewing with page thumbnail navigation.
 - **Maintenance & Backups**: Orphan record diagnostics, ghost file relinking, WAL database maintenance, and automatic DB backup rotation.
 - **LAN / Tailscale Ready**: Built-in scrypt password auth with HttpOnly cookies, brute-force rate limiting, and private-network CORS rules.
 
@@ -56,7 +56,7 @@ npm start
 Open `http://localhost:3000` in your browser:
 1. On first launch, complete the **Initial Setup** screen on `localhost` to set your access password (or choose local-only mode).
 2. Open **Folder Settings** and add the media folders you want Archivolt to watch.
-3. Access from iPad / other devices on the same LAN (or Tailscale) using the local IP shown in the terminal/settings.
+3. Access from smartphones, tablets, or other devices on the same LAN (or Tailscale) using the local IP shown in the terminal/settings.
 
 ### Development Mode
 
