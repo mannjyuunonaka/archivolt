@@ -1,6 +1,6 @@
 # Archivolt (v0.1 Preview)
 
-[English](./README.md) | **日本語** | [FAQ・既知の問題・返金ポリシー](./docs/FAQ.ja.md)
+[English](./README.md) | **日本語** | [初回セットアップガイド](./docs/SETUP_GUIDE.ja.md) | [FAQ・既知の問題・返金ポリシー](./docs/FAQ.ja.md)
 
 **Archivolt** は、React・TypeScript・Express・SQLite・FFmpeg で構築された、ローカル完結・非破壊型のメディア＆資料アーカイブサーバーです。
 
