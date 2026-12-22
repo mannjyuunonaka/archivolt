@@ -8,6 +8,7 @@ export interface TagItem {
   color: string;
   is_pinned: number;
   is_category?: number;
+  is_exclusive?: number;
   thumbnail_file_id?: number | null;
   thumbnail_url?: string | null;
   custom_avatar_path?: string | null;
@@ -15,6 +16,7 @@ export interface TagItem {
   sort_order: number;
   sort_rule?: TagSortRule;
   pin_position?: TagPinPosition;
+  hide_unclassified_badge?: number;
   direct_count?: number;
   recursive_count?: number;
   count?: number;
@@ -76,6 +78,20 @@ export interface MediaFileItem {
   _mockThumbUrl?: string;
   _thumbTimestamp?: number;
   tags: FileTagBadge[];
+}
+
+export type BookshelfAxis = 'series' | 'author' | 'source_work';
+export type BookshelfGroupSort = 'count_desc' | 'name_asc';
+
+export interface BookMetaSuggestionItem {
+  name: string;
+  count: number;
+}
+
+export interface BookMetaSuggestions {
+  authors: BookMetaSuggestionItem[];
+  sourceWorks: BookMetaSuggestionItem[];
+  seriesNames: BookMetaSuggestionItem[];
 }
 
 export interface SearchQueryState {
@@ -287,6 +303,146 @@ export interface SmartListFormQuery {
   searchText: string;
   sortBy?: SearchQueryState['sortBy'];
   sortOrder?: SearchQueryState['sortOrder'];
+}
+
+export interface AiAutoConfig {
+  enabled: boolean;
+  triggerOnIngest: boolean;
+  periodicEnabled: boolean;
+  intervalMinutes: number;
+  chunkDelayMs: number;
+  maxImagesPerAutoCycle: number;
+  debounceMs: number;
+}
+
+export interface AiStatusResponse {
+  ok: boolean;
+  modelVersion: string;
+  embeddingDim: number;
+  provider: string;
+  providerKey: string;
+  isGpu: boolean;
+  modelLoaded: boolean;
+  modelFileReady: boolean;
+  totalImages: number;
+  embeddedCount: number;
+  unembeddedCount: number;
+  unembeddedTaggedCount?: number;
+  progressPercent: number;
+  isBatchRunning: boolean;
+  isStopping?: boolean;
+  jobMode?: 'manual' | 'auto' | null;
+  triggerReason?: string | null;
+  speedImgPerSec?: number | null;
+  processedInRun?: number;
+  startedAt?: string | null;
+  lastError?: string | null;
+  autoConfig?: AiAutoConfig;
+}
+
+export interface AiEmbedBatchResponse {
+  ok: boolean;
+  success?: boolean;
+  processed: number;
+  skippedMissingThumb?: number;
+  remaining: number;
+  unembeddedCount?: number;
+  embeddedCount: number;
+  totalImages: number;
+  provider?: string;
+  isGpu?: boolean;
+  elapsedMs?: number;
+  nextCursorId: number | null;
+  error?: string;
+}
+
+export type AiMatchSource =
+  | 'tag_and_visual'
+  | 'visual_tag_candidate'
+  | 'hybrid'
+  | 'clip_text';
+
+export interface AiMatchedTagSummary {
+  id: number;
+  name: string;
+  color: string;
+  parent_id: number | null;
+  matchType: 'exact' | 'prefix' | 'substring';
+  taggedCount: number;
+  indexedSampleCount: number;
+}
+
+export interface AiSimilarMatchItem extends MediaFileItem {
+  similarity: number;
+  alreadyMatchedTag?: boolean;
+  matchSource?: AiMatchSource;
+}
+
+export interface AiSimilarSearchResponse {
+  ok: boolean;
+  success: boolean;
+  targetId: number;
+  target?: MediaFileItem;
+  provider: string;
+  isGpu: boolean;
+  indexedCount: number;
+  totalImages: number;
+  unembeddedCount: number;
+  searchElapsedMs: number;
+  threshold: number;
+  matches: AiSimilarMatchItem[];
+}
+
+export interface AiNegativeTagSummary {
+  id: number;
+  name: string;
+  color: string;
+  reason: 'explicit_query' | 'exclusive_sibling' | 'auto_inferred_sibling';
+  indexedSampleCount: number;
+}
+
+export interface AiTextSearchResponse {
+  ok: boolean;
+  success: boolean;
+  query: string;
+  translatedPrompt: string;
+  wasTranslated: boolean;
+  provider: string;
+  indexedCount: number;
+  totalImages: number;
+  unembeddedCount: number;
+  searchElapsedMs: number;
+  totalElapsedMs: number;
+  threshold: number;
+  matchedTags?: AiMatchedTagSummary[];
+  negativeTags?: AiNegativeTagSummary[];
+  exclusiveSiblingExcludedCount?: number;
+  usedNegativeLearning?: boolean;
+  includeAlreadyTagged?: boolean;
+  alreadyTaggedExcludedCount?: number;
+  autoEmbeddedCount?: number;
+  usedTagPrototypes?: boolean;
+  usedClipText?: boolean;
+  matches: AiSimilarMatchItem[];
+  error?: string;
+}
+
+export interface AiSuggestedTagItem {
+  id: number;
+  name: string;
+  color: string;
+  parent_id: number | null;
+  hitCount: number;
+  maxSimilarity: number;
+  weightScore: number;
+}
+
+export interface AiSuggestTagsResponse {
+  ok: boolean;
+  fileId: number;
+  neighborCount: number;
+  elapsedMs: number;
+  suggestions: AiSuggestedTagItem[];
 }
 
 export function getClientErrorMessage(err: unknown, fallback = '不明なエラーが発生しました'): string {

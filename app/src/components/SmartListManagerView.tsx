@@ -402,7 +402,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                             : q.mediaType === 'animation'
                             ? '✨ GIF・アニメ'
                             : q.mediaType === 'pdf'
-                            ? '📄 PDFのみ'
+                            ? '📖 PDF本棚'
                             : '🖼️ 画像のみ'}
                         </span>
                       )}
@@ -566,7 +566,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       <option value="image">画像のみ</option>
                       <option value="video">動画のみ</option>
                       <option value="animation">GIF・WebPアニメ</option>
-                      <option value="pdf">PDFのみ</option>
+                      <option value="pdf">PDF本棚 (PDFのみ)</option>
                     </select>
                   </div>
 

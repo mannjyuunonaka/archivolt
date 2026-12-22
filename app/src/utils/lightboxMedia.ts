@@ -19,6 +19,36 @@ export function saveMuteState(muted: boolean): void {
 }
 
 /**
+ * Chrome を含む全ブラウザで `<video>` のミュート状態を確実に同期する。
+ * IDL プロパティ (`muted` / `defaultMuted` / `volume`) と HTML `muted` 属性を冪等に更新し、
+ * `onVolumeChange` 再同期時の無限ループを防ぐ。
+ */
+export function syncVideoMuteState(video: HTMLVideoElement | null, muted: boolean): void {
+  if (!video) return;
+  try {
+    if (video.defaultMuted !== muted) {
+      video.defaultMuted = muted;
+    }
+    if (muted) {
+      if (!video.hasAttribute('muted')) {
+        video.setAttribute('muted', '');
+      }
+    } else if (video.hasAttribute('muted')) {
+      video.removeAttribute('muted');
+    }
+    if (video.muted !== muted) {
+      video.muted = muted;
+    }
+    const targetVolume = muted ? 0 : 1;
+    if (video.volume !== targetVolume) {
+      video.volume = targetVolume;
+    }
+  } catch {
+    // detached or mock DOM safety
+  }
+}
+
+/**
  * 切り替え時・クローズ時に <video> のデコーダおよび VRAM リソースを確実に解放する
  */
 export function releaseVideoElement(video: HTMLVideoElement | null): void {

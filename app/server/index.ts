@@ -27,13 +27,18 @@ import {
   startFolderWatchers,
   generateDemoMediaIfEmpty,
 } from './scanner.ts';
+import { initAiAutoScheduler } from './aiAutoScheduler.ts';
 import systemRouter, {
   extractTokenFromReq,
   getLocalIpAddresses,
   runTrackedBackup,
 } from './routes/system.ts';
+import duplicatesRouter from './routes/duplicates.ts';
 import tagsRouter, { cleanupRedundantAncestorFileTags } from './routes/tags.ts';
 import mediaRouter, { handleStreamMedia } from './routes/media.ts';
+import aiRouter from './routes/ai.ts';
+import { devtoolsPrivacyMiddleware } from './devtoolsPrivacy.ts';
+import { notifyAllTaskerStartup, notifyAllTaskerShutdown } from './alltaskerNotifier.ts';
 
 // Disable sharp/libvips file cache to prevent Windows file locking issues during overwrite
 sharp.cache(false);
@@ -144,7 +149,9 @@ app.use((req, res, next) => {
     req.path.startsWith('/thumbnails') ||
     req.path.startsWith('/previews') ||
     req.path.startsWith('/tag-avatars') ||
-    req.path.startsWith('/api/thumbnails')
+    req.path.startsWith('/api/thumbnails') ||
+    req.path.includes('/download') ||
+    req.path.includes('/batch-download')
   ) {
     return next();
   }
@@ -237,6 +244,9 @@ app.use((req, res, next) => {
   res.status(401).json({ error: 'Unauthorized', requiresAuth: true });
 });
 
+// Internal DevTools Privacy Mode (localhost + opt-in session cookie/header only; invisible to users)
+app.use(devtoolsPrivacyMiddleware);
+
 // Serve cached WebP thumbnails and previews with strong caching headers for 60fps iPad scrolling
 app.use(
   '/thumbnails',
@@ -261,6 +271,8 @@ app.use(
 
 // Mount Domain API Routers
 app.use('/api', systemRouter);
+app.use('/api', duplicatesRouter);
+app.use('/api', aiRouter);
 app.use('/api', tagsRouter);
 app.use('/api', mediaRouter);
 
@@ -302,18 +314,32 @@ if (fs.existsSync(distDir)) {
 const PORT = Number(process.env.PORT || 3000);
 
 async function bootstrap() {
-  // HTTPサーバーを最優先で即時起動し、ブラウザ・iPadからの接続待ちタイムアウトを防ぐ
-  app.listen(PORT, '0.0.0.0', () => {
+  // HTTPサーバーを最優先で即時起動し、ブラウザ・スマホ／タブレットからの接続待ちタイムアウトを防ぐ
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     const ips = getLocalIpAddresses();
     console.log(`\n============================================================`);
     console.log(`🚀 Archivolt Media Server Started`);
     console.log(`📁 Root Directory : ${ROOT_DIR}`);
     console.log(`🖥️ Local PC URL   : http://localhost:${PORT}`);
     for (const ip of ips) {
-      console.log(`📱 iPad / LAN URL : http://${ip}:${PORT}`);
+      console.log(`📱 Mobile / LAN   : http://${ip}:${PORT}`);
     }
     console.log(`============================================================\n`);
+    void notifyAllTaskerStartup({ port: PORT });
   });
+
+  let isShuttingDown = false;
+  const handleShutdownSignal = (signal: string) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    const forceExitTimer = setTimeout(() => process.exit(0), 2500);
+    forceExitTimer.unref();
+    void notifyAllTaskerShutdown(signal).finally(() => {
+      httpServer.close(() => process.exit(0));
+    });
+  };
+  process.once('SIGINT', () => handleShutdownSignal('SIGINT'));
+  process.once('SIGTERM', () => handleShutdownSignal('SIGTERM'));
 
   if (process.env.ENABLE_FALLBACK_5173 === '1' && PORT !== 5173) {
     const fallbackServer = app.listen(5173, '0.0.0.0', () => {
@@ -340,7 +366,7 @@ async function bootstrap() {
         existingBackups.length > 0 ? new Date(existingBackups[0].createdAt).getTime() : 0;
       // Create startup backup if none exists or latest is older than 5 minutes
       if (Date.now() - latestMs > 5 * 60 * 1000) {
-        const b = runTrackedBackup(undefined);
+        const b = runTrackedBackup(undefined, 'startup');
         console.log(`[AutoBackup] Created startup DB backup: ${b.filename} (${Math.round(b.size / 1024)} KB)`);
       }
     } catch (err) {
@@ -350,7 +376,7 @@ async function bootstrap() {
     // Periodic automatic backup every 6 hours (retaining max 10 generations)
     setInterval(() => {
       try {
-        const b = runTrackedBackup(undefined);
+        const b = runTrackedBackup(undefined, 'periodic');
         console.log(`[AutoBackup] Periodic DB backup saved: ${b.filename}`);
       } catch (err) {
         console.warn('[AutoBackup] Periodic backup warning:', err);
@@ -378,6 +404,7 @@ async function bootstrap() {
     }
 
     startFolderWatchers();
+    initAiAutoScheduler({ isScanActive: () => scanState.isScanning });
     void getFfmpegGpuCapabilities();
     void scanAllWatchedFolders();
   }, 1000);

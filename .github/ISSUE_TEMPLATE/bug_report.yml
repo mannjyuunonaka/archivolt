@@ -21,7 +21,7 @@ body:
     id: runtime
     attributes:
       label: Node.js / FFmpeg バージョン
-      placeholder: "例: Node v22.x / FFmpeg 7.x / クライアント: Chrome, iPad Safari"
+      placeholder: "例: Node v22.x / FFmpeg 7.x / クライアント: Chrome, スマホ・タブレット ブラウザ"
     validations:
       required: true
   - type: textarea

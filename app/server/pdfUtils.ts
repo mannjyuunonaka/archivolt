@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import sharp from 'sharp';
 import { createCanvas } from '@napi-rs/canvas';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { PDFDocument } from 'pdf-lib';
 
 sharp.cache(false);
 
@@ -10,6 +12,30 @@ export interface PdfRenderResult {
   width: number;
   height: number;
   pageCount: number;
+}
+
+export interface PdfEditResult {
+  pageCount: number;
+  fileSize: number;
+  fileHash: string;
+  backupPath: string;
+}
+
+async function safeUnlinkTmp(filePath: string): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    try {
+      await fs.promises.unlink(filePath);
+      return;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'ENOENT') return;
+      if ((code === 'EBUSY' || code === 'EPERM') && i < 2) {
+        await new Promise((r) => setTimeout(r, 120 * (i + 1)));
+        continue;
+      }
+      return;
+    }
+  }
 }
 
 /**
@@ -76,4 +102,71 @@ export async function renderPdfFirstPageThumbnail(
   } finally {
     await loadingTask.destroy();
   }
+}
+
+/**
+ * PDFのページ順変更・削除を実行する（編集前バックアップ作成＋原子的リネーム）
+ * @param pageOrderOneBased 残すページの1始まり番号配列（例: [2, 1, 4]）
+ */
+export async function editPdfPages(
+  pdfPath: string,
+  pageOrderOneBased: number[],
+  backupDir: string,
+  fileId: number
+): Promise<PdfEditResult> {
+  if (!Array.isArray(pageOrderOneBased) || pageOrderOneBased.length === 0) {
+    throw new Error('少なくとも1ページ以上残す必要があります');
+  }
+
+  const originalBuf = await fs.promises.readFile(pdfPath);
+  const srcDoc = await PDFDocument.load(originalBuf);
+  const totalPages = srcDoc.getPageCount();
+
+  const zeroBasedIndices = pageOrderOneBased.map((p) => {
+    if (!Number.isInteger(p) || p < 1 || p > totalPages) {
+      throw new Error(`無効なページ番号です: ${p} (全 ${totalPages} ページ)`);
+    }
+    return p - 1;
+  });
+
+  // 安全のため、変更前の原本を SSD バックアップディレクトリへ退避コピー
+  await fs.promises.mkdir(backupDir, { recursive: true });
+  const backupPath = path.join(backupDir, `pdf_${fileId}_${Date.now()}.pdf`);
+  await fs.promises.writeFile(backupPath, originalBuf);
+
+  const newDoc = await PDFDocument.create();
+  const copiedPages = await newDoc.copyPages(srcDoc, zeroBasedIndices);
+  for (const page of copiedPages) {
+    newDoc.addPage(page);
+  }
+
+  const outBytes = await newDoc.save();
+  if (!outBytes || outBytes.length === 0) {
+    throw new Error('生成されたPDFデータが空です');
+  }
+
+  // 出力結果が破損していないか再読込で検証
+  const verifiedDoc = await PDFDocument.load(outBytes);
+  const finalPageCount = verifiedDoc.getPageCount();
+  if (finalPageCount !== zeroBasedIndices.length) {
+    throw new Error('生成後のページ数検証に失敗しました');
+  }
+
+  const dir = path.dirname(pdfPath);
+  const tmpPath = path.join(dir, `.tmp_pdf_${process.pid}_${Date.now()}.pdf`);
+  try {
+    await fs.promises.writeFile(tmpPath, outBytes);
+    await fs.promises.rename(tmpPath, pdfPath);
+  } finally {
+    await safeUnlinkTmp(tmpPath);
+  }
+
+  const fileHash = crypto.createHash('sha256').update(outBytes).digest('hex');
+
+  return {
+    pageCount: finalPageCount,
+    fileSize: outBytes.length,
+    fileHash,
+    backupPath,
+  };
 }

@@ -1,14 +1,15 @@
-# Archivolt (v0.1 Preview)
+# Archivolt (v1.0)
 
 **English** | [日本語](./README.ja.md) | [Setup Guide](./docs/SETUP_GUIDE.md) | [FAQ & Known Issues](./docs/FAQ.md)
 
-**Archivolt** is a local-first, non-destructive media and document archive server built with React, TypeScript, Express, SQLite, and FFmpeg.
+**Archivolt** is a 100% local-first, non-destructive media & PDF archive server built with React, TypeScript, Express, SQLite, FFmpeg, and optional local ONNX Runtime AI.
 
-Turn an unused PC or laptop into your own private media hub — browse images, videos, animations, and PDFs smoothly from your desktop, smartphone, or tablet over LAN / Tailscale without uploading your files to the cloud.
+Turn any PC or laptop into your own private media hub — organize, search, and browse tens of thousands of photos, videos, animations, and PDFs smoothly from your desktop, smartphone, or tablet over LAN or Tailscale, without cloud fees, upload queues, or privacy compromises.
 
-> **Status:** `v0.1` OSS Core (public core edition — fast grid browsing, hierarchical tags, Smart Lists, stacks, lightbox & PDF viewing)
+> **Edition:** **Archivolt v1.0 — Full Open-Source Edition (`AGPL-3.0-or-later`)**  
+> All features — including PDF Bookshelf & page editing, perceptual duplicate cleanup, bulk ZIP download, and optional local GPU/CPU AI search & auto-tagging — are unlocked and free in this repository.
 >
-> **Language Note:** The web UI is currently available in **Japanese** only. English UI localization (`i18n`) is planned for a future release.
+> **Language Note:** The web UI is currently in **Japanese**. English UI localization (`i18n`) is planned for a future update.
 
 ---
 
@@ -26,43 +27,50 @@ Turn an unused PC or laptop into your own private media hub — browse images, v
 
 ## Key Features
 
-- **Non-Destructive Indexing**: Watches your existing folders (`chokidar`) without moving or altering original files by default. Includes offline-drive protection so disconnected external drives do not wipe database tags.
-- **High-Speed Virtualized Grid**: Smooth scrolling across large libraries (`@tanstack/react-virtual`), square/original aspect toggle, stacks (series/variations grouping), and custom drag-and-drop ordering.
-- **Hierarchical Tags & Smart Lists**: Multi-level tag trees with ancestor/descendant search, category headings, tag avatars, merge tools, and saved Smart Lists.
-- **Touch-Friendly Lightbox & PDF Viewing (Desktop / Phone / Tablet)**: Touch/swipe navigation, video streaming (`Range` requests + optional NVENC H.264 transcode), WebP thumbnails for PDFs, and inline continuous PDF page viewing with page thumbnail navigation.
-- **Maintenance & Backups**: Orphan record diagnostics, ghost file relinking, WAL database maintenance, and automatic DB backup rotation.
-- **LAN / Tailscale Ready**: Built-in scrypt password auth with HttpOnly cookies, brute-force rate limiting, and private-network CORS rules.
-
-> **Note:** Packaged Standard / Pro editions (with PDF Bookshelf metadata grouping, PDF page editing, pHash duplicate cleanup, and local GPU AI search / auto-tagging) are planned separately.
+- **Non-Destructive Indexing & Offline-Drive Guard**: Watches your existing local or external HDD folders (`chokidar`) without moving, renaming, or altering original files by default. Disconnecting an external drive never wipes your database tags or metadata.
+- **High-Speed Virtualized Grid**: Smooth scrolling across 40,000+ items (`@tanstack/react-virtual`), square/original aspect toggle, version/series stacks, and custom drag-and-drop ordering.
+- **Hierarchical Tags & Smart Lists**: Multi-level tag trees with automatic ancestor cleanup, descendant-inclusive search, category headings, tag avatars, merge tools, and saved Smart Lists.
+- **Single & Bulk ZIP Download**: Download original files directly from the lightbox or selection tray, including streaming `.zip` archives for multi-file batches.
+- **Touch-Friendly Lightbox (Desktop / Smartphone / Tablet)**: Swipe navigation, custom video controls (HTTP `Range` streaming + optional NVENC H.264 transcode + double-tap ±10s seek), long-press mobile multi-select, and synced tag inspector.
+- **PDF Bookshelf & Page Editor**: Group PDFs by author, source work, series, and volume in Bookshelf mode, read continuously or in two-page spread view, and reorder or delete PDF pages in place.
+- **Duplicate & Similar Media Resolver**: Detect duplicates by exact SHA-256 hash, timestamp match, or perceptual visual similarity (`pHash`) and compare candidates side by side before cleaning up.
+- **100% Local AI Search & Tag Suggestions (Optional)**: Powered by ONNX Runtime (`DirectML` / `CUDA` / `CPU`) with zero cloud API calls:
+  - Natural-language & visual similarity search (**CLIP ViT-B/32** or multilingual **SigLIP 2 Base-384**)
+  - Anime/illustration auto-tagging & hybrid AI tag suggestions (**WD-EVA02-Large-Tagger v3**)
+  - Automatic idle/background indexing scheduler
+- **Maintenance, Backups & LAN Security**: Orphan record diagnostics, ghost file relinking, WAL maintenance, automatic SQLite backup rotation, `scrypt` password auth (`HttpOnly` cookies), login rate limiting, and private-network CORS.
 
 ---
 
 ## Requirements
 
-- **Node.js** 20+ (tested on Node 22)
-- **FFmpeg** installed and available in your system `PATH` (used for video thumbnails, previews, and optional transcoding)
+- **Node.js** 20+ (LTS Node 22 recommended)
+- **FFmpeg** *(optional, recommended)*: Available in system `PATH` for video thumbnails, previews, and optional H.264 transcoding
+- **Local ONNX Models** *(optional)*: Only needed if you enable local AI semantic search or WD-Tagger auto-tagging (see [Setup Guide](./docs/SETUP_GUIDE.md))
 
 ---
 
 ## Quick Start
 
 ```bash
-cd app
+git clone https://github.com/mannjyuunonaka/archivolt.git
+cd archivolt/app
 npm install
 npm run build
 npm start
 ```
 
 Open `http://localhost:3000` in your browser:
-1. On first launch, complete the **Initial Setup** screen on `localhost` to set your access password (or choose local-only mode).
-2. Open **Folder Settings** and add the media folders you want Archivolt to watch.
-3. Access from smartphones, tablets, or other devices on the same LAN (or Tailscale) using the local IP shown in the terminal/settings.
+1. Complete the **Initial Security Setup** screen on `localhost` to set a login password (or choose local-only mode without a password).
+2. Click **Folder Settings** and register the media folders you want Archivolt to watch (external HDDs supported).
+3. Access from smartphones, tablets, or other PCs on the same LAN (or via [Tailscale](https://tailscale.com/)) using the local IP printed in the terminal.
 
-### Development Mode
+### Development & Verification
 
 ```bash
 cd app
-npm run dev
+npm run dev      # Start Express + Vite dev server
+npm run verify   # Type-check (tsc --noEmit), production build, and Vitest suite
 ```
 
 ---
@@ -72,32 +80,28 @@ npm run dev
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `PORT` | `3000` | HTTP server port |
-| `ARCHIVOLT_DATA_DIR` | `<repo>/data` | Directory for SQLite DB, thumbnails, previews, and backups |
-| `ARCHIVOLT_MEDIA_DIR` | `<repo>/media` | Default directory for uploads/samples |
+| `ARCHIVOLT_DATA_DIR` | `<repo>/data` | Directory for SQLite DB, thumbnails, previews, backups, and optional AI models (`models/`) |
+| `ARCHIVOLT_MEDIA_DIR` | `<repo>/media` | Default directory for uploads |
 | `MEDIA_PASSWORD` | *(unset)* | Optional initial password (skips interactive first-run setup when set) |
 | `ARCHIVOLT_REQUIRE_LOCAL_KEY` | `0` | Set to `1` to require `X-Archivolt-Local-Key` even for localhost `/api/scan` & `/api/status` |
 
 ---
 
-## Roadmap
+## Documentation
 
-- **Media Download & Bulk ZIP Export**: Download original files directly from the lightbox or selection dock, supporting multi-selection and streaming `.zip` archive downloads for large batches.
-- **English UI Localization (`i18n`)**: Language switcher for English and Japanese interfaces.
-- **Packaged Distributions (Planned)**: Optional standalone editions with PDF Bookshelf organization & page editing, pHash duplicate cleanup, local GPU AI semantic search / auto-tagging, and system-tray server management.
+- [Setup Guide (English)](./docs/SETUP_GUIDE.md) / [初回セットアップガイド (日本語)](./docs/SETUP_GUIDE.ja.md)
+- [FAQ & Known Issues (English)](./docs/FAQ.md) / [FAQ・既知の問題 (日本語)](./docs/FAQ.ja.md)
+- [Security Policy](./SECURITY.md)
 
 ---
 
-## Support & Contributing (v0.1)
+## Support & Issues
 
-- Archivolt v0.1 is provided **as-is** as an early public preview.
-- Individual setup/troubleshooting support via email or DM is not provided.
-- Bug reports and reproducible issues are collected via **GitHub Issues** (please remove personal file names or local paths before posting).
-- **Pull Requests**: External Pull Requests are currently not merged directly in order to keep copyright single-owner and preserve dual-licensing flexibility. Suggestions and bug reports via Issues are welcome.
+- Archivolt is developed and maintained as an open-source project and provided **as-is**.
+- Please submit bug reports and feature ideas via **GitHub Issues** (be sure to omit personal file names, thumbnails, or local paths).
 
 ---
 
 ## License
 
 This project is licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see the [LICENSE](./LICENSE) file for details.
-
-> Commercial / alternative licensing options for packaged distributions may be offered separately by the author.

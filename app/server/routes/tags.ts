@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { TAG_AVATARS_DIR } from '../paths.ts';
-import { db } from '../db.ts';
+import { db, getDbChangeStamp } from '../db.ts';
 import { getErrorMessage } from './utils.ts';
+import { scheduleAutoAiIndexing } from '../aiAutoScheduler.ts';
+import { invalidateTagPrototypeCache } from '../tagAiSearch.ts';
 
 sharp.cache(false);
 
@@ -238,19 +240,67 @@ export function cleanupRedundantAncestorFileTags(): { removedCount: number; affe
 }
 
 // 3. Batch Tag Assignment / Removal / Move (for drag-and-drop tag move, iPad dock & single view)
-router.post('/files/batch-tags', (req, res) => {
+/**
+ * 指定された fileIds にスタック所属アイテムが含まれる場合、同一 stack_id 配下の全有効メンバーIDへ展開する
+ */
+function expandFileIdsWithStacks(fileIds: number[]): number[] {
+  if (fileIds.length === 0) return [];
+  const uniqueInput = Array.from(new Set(fileIds));
+  const stackIds = new Set<number>();
+  const CHUNK_SIZE = 500;
+
+  for (let i = 0; i < uniqueInput.length; i += CHUNK_SIZE) {
+    const chunk = uniqueInput.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT stack_id FROM files WHERE id IN (${placeholders}) AND stack_id IS NOT NULL AND is_deleted = 0`
+      )
+      .all(...chunk) as Array<{ stack_id: number }>;
+    for (const r of rows) {
+      if (Number.isFinite(r.stack_id) && r.stack_id > 0) {
+        stackIds.add(Number(r.stack_id));
+      }
+    }
+  }
+
+  if (stackIds.size === 0) return uniqueInput;
+
+  const expanded = new Set<number>(uniqueInput);
+  const stackIdArr = Array.from(stackIds);
+  for (let i = 0; i < stackIdArr.length; i += CHUNK_SIZE) {
+    const chunk = stackIdArr.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(',');
+    const memberRows = db
+      .prepare(
+        `SELECT id FROM files WHERE stack_id IN (${placeholders}) AND is_deleted = 0`
+      )
+      .all(...chunk) as Array<{ id: number }>;
+    for (const r of memberRows) {
+      if (Number.isFinite(r.id) && r.id > 0) {
+        expanded.add(Number(r.id));
+      }
+    }
+  }
+
+  return Array.from(expanded);
+}
+
+router.post('/media/batch-tags', (req, res) => {
   const {
     fileIds = [],
     addTagIds = [],
     removeTagIds = [],
     removeRecursiveTagIds = [],
     clearAllTags = false,
+    expandStacks = false,
   }: {
     fileIds: number[];
     addTagIds?: number[];
     removeTagIds?: number[];
     removeRecursiveTagIds?: number[];
     clearAllTags?: boolean;
+    expandStacks?: boolean;
   } = req.body;
 
   if (!Array.isArray(fileIds) || fileIds.length === 0) {
@@ -258,7 +308,8 @@ router.post('/files/batch-tags', (req, res) => {
     return;
   }
 
-  const validFileIds = fileIds.map(Number).filter((id) => Number.isFinite(id) && id > 0);
+  const rawValidFileIds = fileIds.map(Number).filter((id) => Number.isFinite(id) && id > 0);
+  const validFileIds = expandStacks ? expandFileIdsWithStacks(rawValidFileIds) : rawValidFileIds;
   const validAddTagIds = Array.isArray(addTagIds)
     ? addTagIds.map(Number).filter((id) => Number.isFinite(id) && id > 0)
     : [];
@@ -316,16 +367,21 @@ router.post('/files/batch-tags', (req, res) => {
   });
 
   tx();
+  invalidateTagPrototypeCache();
+  if (attachResult.addedCount > 0) {
+    scheduleAutoAiIndexing('tag', 8000);
+  }
   res.json({
     ok: true,
     updatedCount: validFileIds.length,
+    expandedFileIds: validFileIds,
     ...attachResult,
   });
 });
 
 // 3.1 Attach Tag API (Safe additive tag attach for DnD & batch operations)
-router.post(['/media/attach-tag', '/files/attach-tag'], (req, res) => {
-  const { mediaIds, fileIds, tagId } = req.body || {};
+router.post('/media/attach-tag', (req, res) => {
+  const { mediaIds, fileIds, tagId, expandStacks = false } = req.body || {};
   const rawIds = mediaIds ?? fileIds;
   if (!rawIds || !tagId) {
     res.status(400).json({ error: 'Missing mediaIds or tagId' });
@@ -333,13 +389,15 @@ router.post(['/media/attach-tag', '/files/attach-tag'], (req, res) => {
   }
 
   const ids = Array.isArray(rawIds) ? rawIds.map(Number) : [Number(rawIds)];
-  const validIds = ids.filter((id) => Number.isFinite(id) && id > 0);
+  const rawValidIds = ids.filter((id) => Number.isFinite(id) && id > 0);
   const targetTagId = Number(tagId);
 
-  if (validIds.length === 0 || !Number.isFinite(targetTagId)) {
+  if (rawValidIds.length === 0 || !Number.isFinite(targetTagId)) {
     res.status(400).json({ error: 'Invalid parameters' });
     return;
   }
+
+  const validIds = Boolean(expandStacks) ? expandFileIdsWithStacks(rawValidIds) : rawValidIds;
 
   try {
     const hierarchy = buildTagHierarchyMaps();
@@ -354,10 +412,15 @@ router.post(['/media/attach-tag', '/files/attach-tag'], (req, res) => {
       result = attachTagsWithHierarchy(validIds, [targetTagId], hierarchy);
     });
     attachTx();
+    invalidateTagPrototypeCache();
+    if (result.addedCount > 0) {
+      scheduleAutoAiIndexing('tag', 8000);
+    }
     res.json({
       success: true,
       message: 'Tag attached successfully',
       count: result.addedCount,
+      expandedFileIds: validIds,
       ...result,
     });
   } catch (error) {
@@ -367,9 +430,9 @@ router.post(['/media/attach-tag', '/files/attach-tag'], (req, res) => {
 });
 
 // 3.2 Single Media Tag Additive API
-router.post(['/media/:id/tags', '/files/:id/tags'], (req, res) => {
+router.post('/media/:id/tags', (req, res) => {
   const mediaId = Number(req.params.id);
-  const { tagId, tagIds = [] } = req.body || {};
+  const { tagId, tagIds = [], expandStacks = false } = req.body || {};
   if (!Number.isFinite(mediaId) || mediaId <= 0) {
     res.status(400).json({ error: 'Invalid media ID' });
     return;
@@ -385,6 +448,8 @@ router.post(['/media/:id/tags', '/files/:id/tags'], (req, res) => {
     return;
   }
 
+  const targetIds = Boolean(expandStacks) ? expandFileIdsWithStacks([mediaId]) : [mediaId];
+
   try {
     const hierarchy = buildTagHierarchyMaps();
     let result = {
@@ -395,12 +460,17 @@ router.post(['/media/:id/tags', '/files/:id/tags'], (req, res) => {
       skippedFileIds: [] as number[],
     };
     const attachTx = db.transaction(() => {
-      result = attachTagsWithHierarchy([mediaId], validTagIds, hierarchy);
+      result = attachTagsWithHierarchy(targetIds, validTagIds, hierarchy);
     });
     attachTx();
+    invalidateTagPrototypeCache();
+    if (result.addedCount > 0) {
+      scheduleAutoAiIndexing('tag', 8000);
+    }
     res.json({
       success: true,
       attachedCount: result.addedCount,
+      expandedFileIds: targetIds,
       ...result,
     });
   } catch (error) {
@@ -408,6 +478,8 @@ router.post(['/media/:id/tags', '/files/:id/tags'], (req, res) => {
     res.status(500).json({ error: 'Failed to attach tags' });
   }
 });
+
+let tagsListCache: { stamp: string; tags: unknown[] } | null = null;
 
 // 8. Tags API (Hierarchical Tags + Recursive File Counts + Pinning)
 router.get('/tags', (req, res) => {
@@ -429,6 +501,11 @@ router.get('/tags', (req, res) => {
         `)
         .all();
       return res.json({ tags });
+    }
+
+    const dbStamp = getDbChangeStamp();
+    if (tagsListCache && tagsListCache.stamp === dbStamp) {
+      return res.json({ tags: tagsListCache.tags });
     }
 
     // High performance tags fetch with single-pass file_tags aggregation
@@ -456,6 +533,7 @@ router.get('/tags', (req, res) => {
         sort_order: number;
         sort_rule?: string;
         pin_position?: string;
+        hide_unclassified_badge?: number;
         created_at: string;
       }>;
 
@@ -547,6 +625,7 @@ router.get('/tags', (req, res) => {
       };
     });
 
+    tagsListCache = { stamp: dbStamp, tags: enrichedTags };
     res.json({ tags: enrichedTags });
   } catch (err) {
     console.error('[API] /api/tags error:', err);
@@ -561,16 +640,20 @@ router.post('/tags', (req, res) => {
     color = '#3b82f6',
     is_pinned = false,
     is_category = false,
+    is_exclusive = false,
     sort_rule = 'manual',
     pin_position = 'none',
+    hide_unclassified_badge,
   }: {
     name: string;
     parent_id?: number | null;
     color?: string;
     is_pinned?: boolean;
     is_category?: boolean;
+    is_exclusive?: boolean;
     sort_rule?: string;
     pin_position?: string;
+    hide_unclassified_badge?: boolean | number;
   } = req.body;
 
   if (!name || !name.trim()) {
@@ -582,10 +665,24 @@ router.post('/tags', (req, res) => {
   const sanitizedSortRule = validSortRules.includes(sort_rule) ? sort_rule : 'manual';
   const validPinPositions = ['none', 'top', 'bottom'];
   const sanitizedPinPosition = validPinPositions.includes(pin_position) ? pin_position : 'none';
+  const initialHideUnclassifiedBadge =
+    hide_unclassified_badge !== undefined ? (hide_unclassified_badge ? 1 : 0) : 1;
 
   const info = db
-    .prepare('INSERT INTO tags (name, parent_id, color, is_pinned, is_category, sort_rule, pin_position) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(name.trim(), parent_id || null, color, is_pinned ? 1 : 0, is_category ? 1 : 0, sanitizedSortRule, sanitizedPinPosition);
+    .prepare(
+      'INSERT INTO tags (name, parent_id, color, is_pinned, is_category, is_exclusive, sort_rule, pin_position, hide_unclassified_badge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(
+      name.trim(),
+      parent_id || null,
+      color,
+      is_pinned ? 1 : 0,
+      is_category ? 1 : 0,
+      is_exclusive ? 1 : 0,
+      sanitizedSortRule,
+      sanitizedPinPosition,
+      initialHideUnclassifiedBadge
+    );
 
   const created = db.prepare('SELECT * FROM tags WHERE id = ?').get(info.lastInsertRowid);
   res.json({ tag: created });
@@ -593,7 +690,19 @@ router.post('/tags', (req, res) => {
 
 router.patch('/tags/:id', (req, res) => {
   const tagId = Number(req.params.id);
-  const { name, parent_id, color, is_pinned, is_category, sort_order, thumbnail_file_id, sort_rule, pin_position } = req.body;
+  const {
+    name,
+    parent_id,
+    color,
+    is_pinned,
+    is_category,
+    is_exclusive,
+    sort_order,
+    thumbnail_file_id,
+    sort_rule,
+    pin_position,
+    hide_unclassified_badge,
+  } = req.body;
 
   // Prevent circular parent assignment
   if (parent_id !== undefined && parent_id !== null) {
@@ -625,10 +734,12 @@ router.patch('/tags/:id', (req, res) => {
         color: string;
         is_pinned: number;
         is_category: number;
+        is_exclusive?: number;
         thumbnail_file_id: number | null;
         sort_order: number;
         sort_rule?: string;
         pin_position?: string;
+        hide_unclassified_badge?: number;
         created_at: string;
       }
     | undefined;
@@ -654,13 +765,20 @@ router.patch('/tags/:id', (req, res) => {
       ? (thumbnail_file_id === null || thumbnail_file_id === 0 ? null : Number(thumbnail_file_id))
       : current.thumbnail_file_id;
 
+  const nextHideUnclassifiedBadge =
+    hide_unclassified_badge !== undefined
+      ? hide_unclassified_badge
+        ? 1
+        : 0
+      : (current.hide_unclassified_badge ?? 1);
+
   // thumbnail_file_id が明示的に解除された場合はカスタムアバターもクリア
   const shouldClearCustomAvatar = thumbnail_file_id === null || thumbnail_file_id === 0;
 
   if (shouldClearCustomAvatar) {
     db.prepare(`
       UPDATE tags
-      SET name = ?, parent_id = ?, color = ?, is_pinned = ?, is_category = ?, sort_order = ?, sort_rule = ?, pin_position = ?, thumbnail_file_id = NULL, custom_avatar_path = NULL, avatar_updated_at = NULL
+      SET name = ?, parent_id = ?, color = ?, is_pinned = ?, is_category = ?, is_exclusive = ?, sort_order = ?, sort_rule = ?, pin_position = ?, hide_unclassified_badge = ?, thumbnail_file_id = NULL, custom_avatar_path = NULL, avatar_updated_at = NULL
       WHERE id = ?
     `).run(
       name !== undefined ? String(name).trim() : current.name,
@@ -668,15 +786,17 @@ router.patch('/tags/:id', (req, res) => {
       color !== undefined ? color : current.color,
       is_pinned !== undefined ? (is_pinned ? 1 : 0) : current.is_pinned,
       is_category !== undefined ? (is_category ? 1 : 0) : (current.is_category ?? 0),
+      is_exclusive !== undefined ? (is_exclusive ? 1 : 0) : (current.is_exclusive ?? 0),
       sort_order !== undefined ? Number(sort_order) : current.sort_order,
       nextSortRule,
       nextPinPosition,
+      nextHideUnclassifiedBadge,
       tagId
     );
   } else {
     db.prepare(`
       UPDATE tags
-      SET name = ?, parent_id = ?, color = ?, is_pinned = ?, is_category = ?, sort_order = ?, sort_rule = ?, pin_position = ?, thumbnail_file_id = ?
+      SET name = ?, parent_id = ?, color = ?, is_pinned = ?, is_category = ?, is_exclusive = ?, sort_order = ?, sort_rule = ?, pin_position = ?, hide_unclassified_badge = ?, thumbnail_file_id = ?
       WHERE id = ?
     `).run(
       name !== undefined ? String(name).trim() : current.name,
@@ -684,13 +804,17 @@ router.patch('/tags/:id', (req, res) => {
       color !== undefined ? color : current.color,
       is_pinned !== undefined ? (is_pinned ? 1 : 0) : current.is_pinned,
       is_category !== undefined ? (is_category ? 1 : 0) : (current.is_category ?? 0),
+      is_exclusive !== undefined ? (is_exclusive ? 1 : 0) : (current.is_exclusive ?? 0),
       sort_order !== undefined ? Number(sort_order) : current.sort_order,
       nextSortRule,
       nextPinPosition,
+      nextHideUnclassifiedBadge,
       nextThumbnailFileId,
       tagId
     );
   }
+
+  invalidateTagPrototypeCache();
 
   interface TagJoinedRow {
     id: number;
@@ -893,15 +1017,16 @@ router.post('/tags/restore', (req, res) => {
     const tx = db.transaction(() => {
       // 元のID、名前、親ID、色、ピン留め、並び順で完全復元
       db.prepare(`
-        INSERT OR REPLACE INTO tags (id, name, parent_id, color, is_pinned, sort_order)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT OR REPLACE INTO tags (id, name, parent_id, color, is_pinned, sort_order, hide_unclassified_badge)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `).run(
         Number(tag.id),
         String(tag.name),
         tag.parent_id !== undefined && tag.parent_id !== null ? Number(tag.parent_id) : null,
         tag.color || '#3b82f6',
         tag.is_pinned ? 1 : 0,
-        Number(tag.sort_order ?? 0)
+        Number(tag.sort_order ?? 0),
+        tag.hide_unclassified_badge !== undefined ? (tag.hide_unclassified_badge ? 1 : 0) : 1
       );
 
       // 子タグの親IDを復元
@@ -1097,6 +1222,7 @@ router.post('/tags/merge', (req, res) => {
     });
 
     tx();
+    invalidateTagPrototypeCache();
 
     res.json({
       success: true,
@@ -1196,6 +1322,7 @@ router.post(['/tags/bulk-merge', '/tags/bulk-duplicate-merge'], (req, res) => {
     });
 
     tx();
+    invalidateTagPrototypeCache();
 
     res.json({
       success: true,
@@ -1226,18 +1353,7 @@ interface TagPresetRow {
 // 9.5 Tag Presets API (Pinned Tag Sets / 分類プリセット)
 router.get('/tag-presets', (_req, res) => {
   try {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS tag_presets (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        tag_ids TEXT NOT NULL DEFAULT '[]',
-        sort_order INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-      );
-    `);
-
-    // 初回テーブル作成時、空ならデフォルトの体型分類プリセットを登録
+    // 初回データが空ならデフォルトの体型分類プリセットを登録
     const countRow = db.prepare('SELECT COUNT(*) as count FROM tag_presets').get() as { count: number };
     if (countRow.count === 0) {
       const seedTags = db.prepare("SELECT id FROM tags WHERE parent_id = 1359 AND name IN ('大', '中', '小', '男の娘') ORDER BY id ASC").all() as Array<{ id: number }>;

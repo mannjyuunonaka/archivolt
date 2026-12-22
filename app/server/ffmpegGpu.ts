@@ -285,8 +285,9 @@ export async function ensureH264Transcode(
       return args;
     };
 
+    const isImageAnimInput = /\.(webp|gif|apng)$/i.test(inputPath);
     const attempts: Array<{ cuda: boolean; nvenc: boolean; label: string }> = [];
-    if (cudaDecode && h264Nvenc) {
+    if (cudaDecode && h264Nvenc && !isImageAnimInput) {
       attempts.push({ cuda: true, nvenc: true, label: 'CUDA+NVENC' });
     }
     if (h264Nvenc) {

@@ -1,0 +1,284 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  RefreshCw,
+  HardDrive,
+  Database,
+  Activity,
+  Clock,
+  Cpu,
+} from 'lucide-react';
+import type { SystemStatusResponse } from '../../../types.ts';
+
+export const SystemStatusTab: React.FC = () => {
+  const [systemStatus, setSystemStatus] = useState<SystemStatusResponse | null>(null);
+  const [isLoadingSystem, setIsLoadingSystem] = useState<boolean>(false);
+  const [autoRefreshSystem, setAutoRefreshSystem] = useState<boolean>(true);
+
+  const fetchSystemStatus = useCallback(async () => {
+    setIsLoadingSystem(true);
+    try {
+      const res = await fetch('/api/system/status');
+      if (res.ok) {
+        const data = await res.json();
+        setSystemStatus(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch system status:', err);
+    } finally {
+      setIsLoadingSystem(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchSystemStatus();
+    if (!autoRefreshSystem) return;
+    const timer = setInterval(() => {
+      void fetchSystemStatus();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [autoRefreshSystem, fetchSystemStatus]);
+
+  return (
+    <div className="space-y-4">
+      <div className="p-3.5 rounded-xl bg-[#18181b] border border-[#2e2e34] flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-1.5 text-zinc-300">
+            <Clock className="w-4 h-4 text-purple-400" />
+            <span className="text-zinc-500">稼働時間:</span>
+            <span className="font-bold text-white font-mono">
+              {systemStatus?.system?.uptimeText || '取得中…'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 text-zinc-400 font-mono text-[11px] bg-black/40 px-2.5 py-1 rounded-lg">
+            <span className="text-zinc-500">Node:</span>
+            <span className="text-zinc-300">{systemStatus?.system?.nodeVersion || '-'}</span>
+            <span className="text-zinc-600">|</span>
+            <span className="text-zinc-300">
+              {systemStatus?.system?.platform} ({systemStatus?.system?.arch})
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1.5 text-[11px] text-zinc-400 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoRefreshSystem}
+              onChange={(e) => setAutoRefreshSystem(e.target.checked)}
+              className="rounded accent-purple-500"
+            />
+            <span>3秒自動更新</span>
+          </label>
+          <button
+            type="button"
+            onClick={() => void fetchSystemStatus()}
+            disabled={isLoadingSystem}
+            className="px-2.5 py-1 rounded-lg bg-[#242429] hover:bg-[#2c2c33] text-zinc-300 text-xs flex items-center gap-1 font-medium transition-colors"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isLoadingSystem ? 'animate-spin text-purple-400' : ''}`}
+            />
+            <span>更新</span>
+          </button>
+        </div>
+      </div>
+
+      {systemStatus ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {/* CPU Card */}
+          <div className="p-4 rounded-xl bg-[#141417] border border-[#2e2e34] space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-white text-xs">
+                <Cpu className="w-4 h-4 text-blue-400" />
+                <span>CPU 使用率</span>
+              </div>
+              <span className="text-base font-extrabold text-blue-400 font-mono">
+                {systemStatus.hardware.cpu.usagePercent}%
+              </span>
+            </div>
+
+            <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+              <div
+                className={`h-full transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] duration-300 ${
+                  systemStatus.hardware.cpu.usagePercent >= 85
+                    ? 'bg-rose-500'
+                    : systemStatus.hardware.cpu.usagePercent >= 60
+                    ? 'bg-amber-400'
+                    : 'bg-blue-500'
+                }`}
+                style={{
+                  width: `${Math.min(100, systemStatus.hardware.cpu.usagePercent)}%`,
+                }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span className="truncate max-w-[200px]" title={systemStatus.hardware.cpu.model}>
+                {systemStatus.hardware.cpu.model}
+              </span>
+              <span className="font-mono font-medium text-zinc-300 shrink-0">
+                {systemStatus.hardware.cpu.cores} 論理コア
+              </span>
+            </div>
+          </div>
+
+          {/* Memory (RAM) Card */}
+          <div className="p-4 rounded-xl bg-[#141417] border border-[#2e2e34] space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-white text-xs">
+                <Activity className="w-4 h-4 text-emerald-400" />
+                <span>RAM メモリ</span>
+              </div>
+              <span className="text-base font-extrabold text-emerald-400 font-mono">
+                {systemStatus.hardware.memory.usagePercent}%
+              </span>
+            </div>
+
+            <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+              <div
+                className={`h-full transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] duration-300 ${
+                  systemStatus.hardware.memory.usagePercent >= 85
+                    ? 'bg-rose-500'
+                    : systemStatus.hardware.memory.usagePercent >= 65
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-500'
+                }`}
+                style={{
+                  width: `${Math.min(100, systemStatus.hardware.memory.usagePercent)}%`,
+                }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono">
+              <span>
+                使用中:{' '}
+                <strong className="text-zinc-200">{systemStatus.hardware.memory.usedGB} GB</strong>{' '}
+                / {systemStatus.hardware.memory.totalGB} GB
+              </span>
+              <span className="text-emerald-400">空き: {systemStatus.hardware.memory.freeGB} GB</span>
+            </div>
+          </div>
+
+          {/* Storage Drives Card */}
+          <div className="p-4 rounded-xl bg-[#141417] border border-[#2e2e34] space-y-3 md:col-span-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-white text-xs">
+                <HardDrive className="w-4 h-4 text-purple-400" />
+                <span>ストレージ空き容量 (Node.js fs.statfs)</span>
+              </div>
+              <span className="text-[11px] text-zinc-500 font-mono">データ・監視先・システム領域</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {systemStatus.hardware.storage.drives.map((d) => (
+                <div
+                  key={d.drive}
+                  className="p-3 rounded-lg bg-[#18181b] border border-[#28282e] space-y-2"
+                >
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-bold text-white font-mono flex items-center gap-1.5 min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-purple-400 shrink-0" />
+                      <span className="truncate">{d.drive}</span>
+                      {d.label && (
+                        <span className="text-[10px] font-normal text-zinc-400 truncate">
+                          ({d.label})
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono font-bold text-zinc-300">{d.usagePercent}%</span>
+                  </div>
+
+                  <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] duration-300 ${
+                        d.usagePercent >= 90
+                          ? 'bg-rose-500'
+                          : d.usagePercent >= 75
+                          ? 'bg-amber-400'
+                          : 'bg-purple-500'
+                      }`}
+                      style={{ width: `${Math.min(100, d.usagePercent)}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
+                    <span>使用: {d.usedGB} GB</span>
+                    <span className="text-emerald-400 font-semibold">空き: {d.freeGB} GB</span>
+                    <span>総計: {d.totalGB} GB</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Processing Queue & Task State */}
+          <div className="p-4 rounded-xl bg-[#141417] border border-[#2e2e34] space-y-3 md:col-span-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-white text-xs">
+                <Database className="w-4 h-4 text-amber-400" />
+                <span>処理キュー・タスク進行状態</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3 rounded-lg bg-[#18181b] border border-[#28282e] space-y-1">
+                <div className="text-[11px] text-zinc-400">登録総メディア数</div>
+                <div className="text-lg font-bold text-white font-mono">
+                  {systemStatus.tasks.totalMedia.toLocaleString()}{' '}
+                  <span className="text-xs font-normal text-zinc-500">件</span>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#18181b] border border-[#28282e] space-y-1">
+                <div className="text-[11px] text-zinc-400">サムネイル未生成キュー</div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`text-lg font-bold font-mono ${
+                      systemStatus.tasks.pendingThumbnails > 0
+                        ? 'text-amber-400'
+                        : 'text-emerald-400'
+                    }`}
+                  >
+                    {systemStatus.tasks.pendingThumbnails}
+                  </span>
+                  <span className="text-xs text-zinc-500">件</span>
+                  {systemStatus.tasks.pendingThumbnails === 0 && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 font-medium border border-emerald-500/20">
+                      すべて生成完了
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#18181b] border border-[#28282e] space-y-1">
+                <div className="text-[11px] text-zinc-400">スキャナー (chokidar) 状態</div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full ${
+                      systemStatus.tasks.isScannerActive
+                        ? 'bg-blue-400 animate-ping'
+                        : 'bg-emerald-400'
+                    }`}
+                  />
+                  <span className="text-sm font-bold text-white">
+                    {systemStatus.tasks.isScannerActive ? 'スキャン処理中…' : '待機中 (アイドル)'}
+                  </span>
+                </div>
+                {systemStatus.tasks.scanProgress?.currentFile && (
+                  <div className="text-[10px] text-zinc-400 truncate max-w-full font-mono">
+                    {systemStatus.tasks.scanProgress.currentFile}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="py-12 flex flex-col items-center justify-center text-zinc-500 gap-2">
+          <RefreshCw className="w-6 h-6 animate-spin text-purple-400" />
+          <span className="text-xs">システムステータスを取得中…</span>
+        </div>
+      )}
+    </div>
+  );
+};

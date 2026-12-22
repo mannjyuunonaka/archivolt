@@ -1,29 +1,55 @@
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  Play,
   Check,
   Star,
   Film,
   Image as ImageIcon,
   GripHorizontal,
-  Eye,
-  Tag as TagIcon,
-  X,
-  Search,
-  RefreshCw,
-  Crop,
-  Plus,
-  Ban,
-  Edit3,
   Layers,
   Sparkles,
   FileText,
+  BookOpen,
 } from 'lucide-react';
 import type { MediaFileItem, TagItem, TagTreeNode } from '../types.ts';
-import { buildTagTree } from './Sidebar.tsx';
+import type { BookshelfSection } from '../utils/bookshelf.ts';
+import { buildTagTree } from '../utils/tagTree.ts';
+import { useViewerPreferences } from '../hooks/useViewerPreferences.ts';
 import { isLightColor, getColorVisibilityClass } from '../constants/tagColors.ts';
-import { getStackCache, setStackCache, subscribeStackCache } from '../utils/stackCache.ts';
+import { TimelineScrubber } from './gallery/TimelineScrubber.tsx';
+import { GridHoverPreviewCard } from './gallery/GridHoverPreviewCard.tsx';
+import {
+  GridContextMenus,
+  type MediaContextMenuState,
+  type TagPickerPopoverState,
+  type TagContextMenuState,
+} from './gallery/GridContextMenus.tsx';
+import { useGridHoverAndScrub } from '../hooks/useGridHoverAndScrub.ts';
+import { useGridMarqueeSelection } from '../hooks/useGridMarqueeSelection.ts';
+
+export function shouldTreatContextMenuAsTouchLongPress(params: {
+  fileId: number;
+  lastPointerType: string | null;
+  activeTouchFileId: number | null;
+  lastTouchFileId: number | null;
+  lastTouchStartAt: number;
+  now: number;
+}): boolean {
+  if (params.lastPointerType === 'touch' || params.lastPointerType === 'pen') {
+    return true;
+  }
+  if (params.activeTouchFileId !== null && params.activeTouchFileId === params.fileId) {
+    return true;
+  }
+  if (
+    params.lastTouchFileId !== null &&
+    params.lastTouchFileId === params.fileId &&
+    params.now - params.lastTouchStartAt < 1500
+  ) {
+    return true;
+  }
+  return false;
+}
 
 interface VirtualMediaGridProps {
   files: MediaFileItem[];
@@ -68,13 +94,11 @@ interface VirtualMediaGridProps {
   onLoadMore?: () => void;
   queryKey?: string;
   onVisibleRangeChange?: (start: number, end: number) => void;
-}
-
-interface MarqueeBox {
-  startX: number;
-  startY: number;
-  currentX: number;
-  currentY: number;
+  bookshelfSections?: BookshelfSection[] | null;
+  onClickBookshelfHeader?: (section: BookshelfSection) => void;
+  sortBy?: string;
+  onLoadAllForScrub?: () => Promise<void> | void;
+  collapseStacks?: boolean;
 }
 
 export function formatDuration(seconds: number): string {
@@ -140,7 +164,7 @@ const GridThumbnailImage: React.FC<GridThumbnailImageProps> = React.memo(({
     ? `/thumbnails/${file.thumbnail_path}${queryStr}`
     : file.content_hash
     ? `/thumbnails/${file.content_hash}.webp${queryStr}`
-    : `/api/files/${file.id}/thumbnail${queryStr}`;
+    : `/api/media/${file.id}/thumbnail${queryStr}`;
 
   const animUrl = `/api/media/${file.id}/animated-preview`;
   const activeSrc = isVideo && isHovered && !animError ? animUrl : thumbUrl;
@@ -223,22 +247,34 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
   onLoadMore,
   queryKey,
   onVisibleRangeChange,
+  bookshelfSections = null,
+  onClickBookshelfHeader,
+  sortBy = 'taken_at',
+  onLoadAllForScrub,
+  collapseStacks = true,
 }) => {
   const parentRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
   const pinchDistanceRef = useRef<number | null>(null);
+  const { prefs } = useViewerPreferences();
+  const [pinchColumnHud, setPinchColumnHud] = useState<number | null>(null);
+  const pinchHudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pinchHudTimerRef.current) clearTimeout(pinchHudTimerRef.current);
+    };
+  }, []);
 
   // スクロール速度判定（ハイブリッド・プリロード: 高速ジャンプ時のみ保留、通常〜中速は先行ロード）
   const [isFastScrolling, setIsFastScrolling] = useState<boolean>(false);
+  const [isAnyScrolling, setIsAnyScrolling] = useState<boolean>(false);
   const lastScrollTimeRef = useRef<number>(Date.now());
   const lastScrollTopRef = useRef<number>(0);
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 動画ホバー時のアニメーションWebPプレビュー制御（150ms滞留で発火）
-  const [hoveredVideoId, setHoveredVideoId] = useState<number | null>(null);
-  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressNextClickRef = useRef<boolean>(false);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -255,148 +291,53 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     }, delayMs);
   }, []);
 
-  // スタック内メディア一覧のメモリキャッシュ＆スクラブ（パラパラめくり）プレビュー制御
-  const stackFilesCacheRef = useRef<Map<number, MediaFileItem[]>>(new Map());
+  const isMultiSelectActive = selectionMode || selectedIds.size > 0;
+  const isHoverPreviewEnabled =
+    prefs.gridHoverPreviewMode === 'always' ||
+    (prefs.gridHoverPreviewMode === 'selection-only' && isMultiSelectActive);
 
-  // グローバルキャッシュと同期（スタック解散時・更新時に古いキャッシュを完全破棄）
-  useEffect(() => {
-    return subscribeStackCache((stackId) => {
-      if (typeof stackId === 'number') {
-        stackFilesCacheRef.current.delete(stackId);
-      } else {
-        stackFilesCacheRef.current.clear();
-      }
-    });
-  }, []);
-  const [stackScrubState, setStackScrubState] = useState<{
-    fileId: number;
-    stackId: number;
-    activeIndex: number;
-    totalCount: number;
-    activeFile?: MediaFileItem;
-  } | null>(null);
+  const {
+    hoveredVideoId,
+    hoverPreview,
+    clearHoverPreview,
+    stackScrubState,
+    setStackScrubState,
+    handleCardMouseEnter,
+    handleCardPointerEnter,
+    handleCardPointerLeave,
+    handleStackCardMouseMove,
+    handleCardMouseLeave,
+    handleStackTouchStart,
+    handleStackTouchEnd,
+  } = useGridHoverAndScrub({
+    scheduleResetSuppressClick,
+    isHoverPreviewEnabled,
+    hoverPreviewDelayMs: prefs.gridHoverPreviewDelayMs,
+    isStackScrubEnabled: collapseStacks,
+  });
 
-  const fetchStackFiles = useCallback(async (stackId: number) => {
-    const cached = getStackCache(stackId) || stackFilesCacheRef.current.get(stackId);
-    if (cached) {
-      return cached;
-    }
-    try {
-      const res = await fetch(`/api/stacks/${stackId}/files`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && Array.isArray(data.files)) {
-          setStackCache(stackId, data.files);
-          stackFilesCacheRef.current.set(stackId, data.files);
-          return data.files as MediaFileItem[];
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return null;
-  }, []);
-
-  const stackFetchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleCardMouseEnter = useCallback((file: MediaFileItem) => {
-    const isVideo =
-      file.media_type === 'video' || /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(file.filename || '');
-    if (isVideo) {
-      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = setTimeout(() => {
-        setHoveredVideoId(file.id);
-      }, 150);
-    }
-    // スタック画像の場合、素早い通過での過剰リクエストを防ぐため120ms滞留後にバックグラウンドフェッチ
-    if (file.stack_id && (file.stack_count || 1) > 1) {
-      if (stackFetchTimeoutRef.current) clearTimeout(stackFetchTimeoutRef.current);
-      stackFetchTimeoutRef.current = setTimeout(() => {
-        void fetchStackFiles(file.stack_id!);
-      }, 120);
-    }
-  }, [fetchStackFiles]);
-
-  const handleStackCardMouseMove = useCallback((file: MediaFileItem, e: React.MouseEvent<HTMLDivElement>) => {
-    if (!file.stack_id || (file.stack_count || 1) <= 1) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / rect.width));
-    const cached = stackFilesCacheRef.current.get(file.stack_id);
-    const total = cached ? cached.length : (file.stack_count || 1);
-    const targetIdx = Math.floor(ratio * total);
-    const activeFile = cached && cached[targetIdx] ? cached[targetIdx] : undefined;
-
-    setStackScrubState({
-      fileId: file.id,
-      stackId: file.stack_id,
-      activeIndex: targetIdx,
-      totalCount: total,
-      activeFile,
-    });
-  }, []);
-
-  const handleCardMouseLeave = useCallback((fileId: number) => {
-    if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
-    }
-    if (stackFetchTimeoutRef.current) {
-      clearTimeout(stackFetchTimeoutRef.current);
-      stackFetchTimeoutRef.current = null;
-    }
-    setHoveredVideoId((prev) => (prev === fileId ? null : prev));
-    setStackScrubState((prev) => (prev?.fileId === fileId ? null : prev));
-  }, []);
-
-  // iPadタッチ用：スタックカード上の左右フリックによるパラパラめくり
-  const stackTouchStartRef = useRef<{ x: number; y: number; time: number }>({ x: 0, y: 0, time: 0 });
-
-  const handleStackTouchStart = useCallback((file: MediaFileItem, e: React.TouchEvent) => {
-    if (!file.stack_id || (file.stack_count || 1) <= 1 || e.touches.length !== 1) return;
-    stackTouchStartRef.current = {
-      x: e.touches[0].clientX,
-      y: e.touches[0].clientY,
-      time: Date.now(),
-    };
-    void fetchStackFiles(file.stack_id);
-  }, [fetchStackFiles]);
-
-  const handleStackTouchEnd = useCallback((file: MediaFileItem, e: React.TouchEvent) => {
-    if (!file.stack_id || (file.stack_count || 1) <= 1 || e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0].clientX - stackTouchStartRef.current.x;
-    const dy = e.changedTouches[0].clientY - stackTouchStartRef.current.y;
-    const duration = Date.now() - stackTouchStartRef.current.time;
-
-    // 水平方向のスワイプ判定（横方向35px以上 ＆ 横が優位 ＆ 600ms以内）
-    if (Math.abs(dx) > 35 && Math.abs(dx) >= Math.abs(dy) * 1.2 && duration < 600) {
-      const cached = stackFilesCacheRef.current.get(file.stack_id);
-      const total = cached ? cached.length : (file.stack_count || 1);
-      const currentIdx = stackScrubState?.fileId === file.id ? stackScrubState.activeIndex : 0;
-      let nextIdx = currentIdx;
-
-      if (dx < 0) {
-        // 右から左へフリック -> 次の画像へ
-        nextIdx = (currentIdx + 1) % total;
-      } else {
-        // 左から右へフリック -> 前の画像へ
-        nextIdx = (currentIdx - 1 + total) % total;
-      }
-
-      const activeFile = cached && cached[nextIdx] ? cached[nextIdx] : undefined;
-      setStackScrubState({
-        fileId: file.id,
-        stackId: file.stack_id,
-        activeIndex: nextIdx,
-        totalCount: total,
-        activeFile,
-      });
-      scheduleResetSuppressClick(250);
-    }
-  }, [stackScrubState, scheduleResetSuppressClick]);
+  const {
+    marquee,
+    marqueeActiveRef,
+    handleGridMouseDown,
+    handleBackgroundClick,
+    notifyGridScroll,
+    consumeDidScrollDuringPointer,
+  } = useGridMarqueeSelection({
+    parentRef,
+    selectionMode,
+    selectedIds,
+    onSetSelectedIds,
+    onClearSelection,
+    onSetLastSelectedId,
+    suppressNextClickRef,
+    scheduleResetSuppressClick,
+  });
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    clearHoverPreview();
     const currentScrollTop = e.currentTarget.scrollTop;
+    notifyGridScroll(currentScrollTop);
     const currentTime = Date.now();
     const timeDelta = currentTime - lastScrollTimeRef.current;
     const distance = Math.abs(currentScrollTop - lastScrollTopRef.current);
@@ -411,19 +352,19 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
 
     lastScrollTimeRef.current = currentTime;
     lastScrollTopRef.current = currentScrollTop;
+    if (!isAnyScrolling) setIsAnyScrolling(true);
 
     // スクロール停止検知（150ms 停止で通常状態に戻す）
     if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
     scrollTimeoutRef.current = setTimeout(() => {
       setIsFastScrolling(false);
+      setIsAnyScrolling(false);
     }, 150);
   };
 
   useEffect(() => {
     return () => {
       if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-      if (stackFetchTimeoutRef.current) clearTimeout(stackFetchTimeoutRef.current);
       if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
       if (dragBadgeTimerRef.current) clearTimeout(dragBadgeTimerRef.current);
       if (dragBadgeElRef.current?.parentNode) {
@@ -452,86 +393,51 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     return map;
   }, [tagTree]);
 
+  const sortedTagsCache = useMemo(
+    () => new WeakMap<NonNullable<MediaFileItem['tags']>, NonNullable<MediaFileItem['tags']>>(),
+    [tagWeightMap]
+  );
+
+  const getSortedCardTags = useCallback(
+    (fileTags: MediaFileItem['tags']) => {
+      if (!fileTags || fileTags.length === 0) return [];
+      if (fileTags.length === 1) return fileTags;
+      const cached = sortedTagsCache.get(fileTags);
+      if (cached) return cached;
+      const sorted = [...fileTags].sort(
+        (a, b) => (tagWeightMap.get(a.id) ?? 999999) - (tagWeightMap.get(b.id) ?? 999999)
+      );
+      sortedTagsCache.set(fileTags, sorted);
+      return sorted;
+    },
+    [sortedTagsCache, tagWeightMap]
+  );
+
   // Reorder Drag & Drop indicator state
   const [reorderDropTarget, setReorderDropTarget] = useState<{
     id: number;
     pos: 'before' | 'after';
   } | null>(null);
-
-  // Rubber-band (Marquee) drag-selection state
-  const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
-  const marqueeActiveRef = useRef<boolean>(false);
-  const isMouseDownRef = useRef<boolean>(false);
-  const startPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const initialSelectedBeforeMarqueeRef = useRef<Set<number>>(new Set());
   const isDraggingMediaRef = useRef<boolean>(false);
-  const marqueeCleanupRef = useRef<(() => void) | null>(null);
-
-  // グローバルリスナーによる四角枠（セレクションボックス）の確実な消去（マウス放し漏れ・DnD競合防止）
-  useEffect(() => {
-    const handleGlobalCancel = () => {
-      isMouseDownRef.current = false;
-      if (marqueeCleanupRef.current) {
-        marqueeCleanupRef.current();
-        marqueeCleanupRef.current = null;
-      }
-      if (marqueeActiveRef.current || marquee) {
-        marqueeActiveRef.current = false;
-        setMarquee(null);
-        scheduleResetSuppressClick(50);
-      }
-    };
-
-    window.addEventListener('mouseup', handleGlobalCancel);
-    window.addEventListener('pointerup', handleGlobalCancel);
-    window.addEventListener('blur', handleGlobalCancel);
-    window.addEventListener('dragend', handleGlobalCancel);
-
-    return () => {
-      window.removeEventListener('mouseup', handleGlobalCancel);
-      window.removeEventListener('pointerup', handleGlobalCancel);
-      window.removeEventListener('blur', handleGlobalCancel);
-      window.removeEventListener('dragend', handleGlobalCancel);
-    };
-  }, [marquee, scheduleResetSuppressClick]);
-
-  // Media Context Menu & Tag Picker Popover State
-  interface MediaContextMenuState {
-    mouseX: number;
-    mouseY: number;
-    media: MediaFileItem;
-  }
-  interface TagPickerPopoverState {
-    mouseX: number;
-    mouseY: number;
-    targetMediaIds: number[];
-  }
 
   const [mediaContextMenu, setMediaContextMenu] = useState<MediaContextMenuState | null>(null);
   const [tagPickerPopover, setTagPickerPopover] = useState<TagPickerPopoverState | null>(null);
-  const [tagSearchText, setTagSearchText] = useState<string>('');
-  const [tagIconSubmenuOpen, setTagIconSubmenuOpen] = useState<boolean>(false);
   const cardLongPressTimerRef = useRef<number | null>(null);
-
-  // Tag Badge Context Menu (Right Click / Long Press on Tag Badge)
-  interface TagContextMenuState {
-    mouseX: number;
-    mouseY: number;
-    tag: { id: number; name: string; color: string; parent_id?: number | null };
-    file: MediaFileItem;
-  }
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const lastPointerTypeRef = useRef<string | null>(null);
+  const activeTouchCardIdRef = useRef<number | null>(null);
+  const lastTouchCardIdRef = useRef<number | null>(null);
+  const lastTouchStartAtRef = useRef<number>(0);
+  const longPressTriggeredRef = useRef<boolean>(false);
   const [tagContextMenu, setTagContextMenu] = useState<TagContextMenuState | null>(null);
   const tagLongPressTimerRef = useRef<number | null>(null);
 
-  // アンマウント時にすべてのタイマーおよびドラッグ選択リスナーを100%破棄
+  // アンマウント時に長押しタイマーを破棄
   useEffect(() => {
     return () => {
       if (cardLongPressTimerRef.current) window.clearTimeout(cardLongPressTimerRef.current);
       if (tagLongPressTimerRef.current) window.clearTimeout(tagLongPressTimerRef.current);
-      if (marqueeCleanupRef.current) {
-        marqueeCleanupRef.current();
-        marqueeCleanupRef.current = null;
-      }
     };
   }, []);
 
@@ -562,7 +468,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     if (tagLongPressTimerRef.current) window.clearTimeout(tagLongPressTimerRef.current);
     tagLongPressTimerRef.current = window.setTimeout(() => {
       handleOpenTagContextMenu({ clientX, clientY }, tag, file);
-    }, 450);
+    }, prefs.longPressMs);
   };
 
   const handleTouchEndTagBadge = () => {
@@ -572,63 +478,28 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     }
   };
 
-  // Close menus on outside click, window scroll, or Escape key
-  useEffect(() => {
-    if (!mediaContextMenu && !tagPickerPopover && !tagContextMenu) return;
-
-    const handleOutsideClick = (e: Event) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target?.closest('[data-context-menu="true"]') ||
-        target?.closest('[data-tag-picker="true"]') ||
-        target?.closest('[data-tag-context-menu="true"]')
-      ) {
-        return;
-      }
-      setMediaContextMenu(null);
-      setTagPickerPopover(null);
-      setTagIconSubmenuOpen(false);
-      setTagContextMenu(null);
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMediaContextMenu(null);
-        setTagPickerPopover(null);
-        setTagIconSubmenuOpen(false);
-        setTagContextMenu(null);
-      }
-    };
-
-    window.addEventListener('click', handleOutsideClick);
-    window.addEventListener('scroll', handleOutsideClick, true);
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      window.removeEventListener('click', handleOutsideClick);
-      window.removeEventListener('scroll', handleOutsideClick, true);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [mediaContextMenu, tagPickerPopover, tagContextMenu]);
-
   // iPad / タッチ長押し操作：Google Photos / Apple Photosスタイル
   // 長押し（350ms）でそのアイテムを選択し、直感的に「複数選択モード」を開始する！
   // 以後は他のカードを指先でポンポンと単押し（タップ）するだけで次々と複数選択・解除ができる。
   const cardTouchStartPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const handleTouchStartCard = (file: MediaFileItem, e: React.TouchEvent) => {
-    if (e.touches.length !== 1) return;
-    const touch = e.touches[0];
-    const clientX = touch.clientX;
-    const clientY = touch.clientY;
-    cardTouchStartPosRef.current = { x: clientX, y: clientY };
+  const enterSelectionModeFromLongPress = useCallback(
+    (file: MediaFileItem) => {
+      if (cardLongPressTimerRef.current) {
+        window.clearTimeout(cardLongPressTimerRef.current);
+        cardLongPressTimerRef.current = null;
+      }
 
-    if (cardLongPressTimerRef.current) {
-      window.clearTimeout(cardLongPressTimerRef.current);
-    }
+      // 指を離した瞬間のクリック（拡大ビュワー起動／即時解除）を確実に抑止
+      suppressNextClickRef.current = true;
+      setMediaContextMenu(null);
+      setTagPickerPopover(null);
 
-    // 350ms の心地よい長押し判定（スクロール誤爆を防ぎつつ即座に反応）
-    cardLongPressTimerRef.current = window.setTimeout(() => {
+      if (longPressTriggeredRef.current) {
+        return;
+      }
+      longPressTriggeredRef.current = true;
+
       // 触覚フィードバック (対応デバイス)
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         try {
@@ -638,13 +509,10 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
         }
       }
 
-      // 指を離した瞬間のクリック（拡大ビュワー起動）を確実に抑止
-      suppressNextClickRef.current = true;
-      scheduleResetSuppressClick(400);
-
       // 1. そのカードを選択状態にする
-      if (!selectedIds.has(file.id)) {
-        const next = new Set(selectedIds);
+      const currentSelected = selectedIdsRef.current;
+      if (!currentSelected.has(file.id)) {
+        const next = new Set(currentSelected);
         next.add(file.id);
         onSetSelectedIds(next, file.id);
         onSetLastSelectedId?.(file.id);
@@ -652,19 +520,50 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
 
       // 2. 複数選択モード（単押し選択モード）を即座にONに昇格！
       onSetSelectionMode?.(true);
+    },
+    [onSetSelectedIds, onSetLastSelectedId, onSetSelectionMode]
+  );
 
-      // 3. コンテキストメニューは画面を塞いで選択作業を阻害するため開かない
-      setMediaContextMenu(null);
-      setTagPickerPopover(null);
-    }, 350);
+  const handleTouchStartCard = (file: MediaFileItem, e: React.TouchEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-select-btn], [data-fav-btn], [data-stack-btn]')) {
+      return;
+    }
+
+    lastPointerTypeRef.current = 'touch';
+    activeTouchCardIdRef.current = file.id;
+    lastTouchCardIdRef.current = file.id;
+    lastTouchStartAtRef.current = Date.now();
+    longPressTriggeredRef.current = false;
+
+    if (e.touches.length !== 1) {
+      if (cardLongPressTimerRef.current) {
+        window.clearTimeout(cardLongPressTimerRef.current);
+        cardLongPressTimerRef.current = null;
+      }
+      return;
+    }
+    const touch = e.touches[0];
+    const clientX = touch.clientX;
+    const clientY = touch.clientY;
+    cardTouchStartPosRef.current = { x: clientX, y: clientY };
+
+    if (cardLongPressTimerRef.current) {
+      window.clearTimeout(cardLongPressTimerRef.current);
+    }
+
+    cardLongPressTimerRef.current = window.setTimeout(() => {
+      cardLongPressTimerRef.current = null;
+      enterSelectionModeFromLongPress(file);
+    }, prefs.longPressMs);
   };
 
   const handleTouchMoveCard = (e: React.TouchEvent) => {
     if (e.touches.length === 1 && cardLongPressTimerRef.current) {
       const dx = Math.abs(e.touches[0].clientX - cardTouchStartPosRef.current.x);
       const dy = Math.abs(e.touches[0].clientY - cardTouchStartPosRef.current.y);
-      // スクロールで指が10px以上動いた場合は長押しをキャンセル
-      if (dx > 10 || dy > 10) {
+      // スクロールで指が14px以上動いた場合は長押しをキャンセル
+      if (dx > 14 || dy > 14) {
         window.clearTimeout(cardLongPressTimerRef.current);
         cardLongPressTimerRef.current = null;
       }
@@ -675,6 +574,11 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     if (cardLongPressTimerRef.current) {
       window.clearTimeout(cardLongPressTimerRef.current);
       cardLongPressTimerRef.current = null;
+    }
+    activeTouchCardIdRef.current = null;
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      scheduleResetSuppressClick(400);
     }
   };
 
@@ -703,15 +607,31 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     };
   }, [hasFiles]);
 
-  type VirtualGridRow = {
-    type: 'items';
-    items: MediaFileItem[];
-    keyPrefix: string;
-    itemStartIndex: number;
-  };
+  type VirtualGridRow =
+    | { type: 'header'; section: BookshelfSection }
+    | { type: 'items'; items: MediaFileItem[]; keyPrefix: string; itemStartIndex: number };
 
-  // Group files into virtual flat rows
+  // Group files into virtual rows (either smart bookshelf section headers + rows, or flat rows)
   const rows = useMemo<VirtualGridRow[]>(() => {
+    if (bookshelfSections && bookshelfSections.length > 0) {
+      const result: VirtualGridRow[] = [];
+      let itemOffset = 0;
+      for (const sec of bookshelfSections) {
+        result.push({ type: 'header', section: sec });
+        for (let i = 0; i < sec.items.length; i += columns) {
+          const slice = sec.items.slice(i, i + columns);
+          result.push({
+            type: 'items',
+            items: slice,
+            keyPrefix: `${sec.key}-r${i}`,
+            itemStartIndex: itemOffset,
+          });
+          itemOffset += slice.length;
+        }
+      }
+      return result;
+    }
+
     const result: VirtualGridRow[] = [];
     for (let i = 0; i < files.length; i += columns) {
       const slice = files.slice(i, i + columns);
@@ -723,7 +643,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
       });
     }
     return result;
-  }, [files, columns]);
+  }, [bookshelfSections, files, columns]);
 
   // Total virtual rows
   const totalVirtualRows = rows.length;
@@ -735,6 +655,9 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
 
   const estimateRowHeight = (rowIndex: number) => {
     const row = rows[rowIndex];
+    if (row?.type === 'header') {
+      return rowIndex === 0 ? 44 : 52;
+    }
     if (gridMode === 'square') {
       return cellWidth + gap;
     }
@@ -760,12 +683,22 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     getItemKey: (index) => {
       const row = rows[index];
       const prefix = queryKey ? `${queryKey}-` : '';
+      if (row?.type === 'header') {
+        return `${prefix}hdr-${row.section.key}`;
+      }
       if (row && row.items[0]) {
         return `${prefix}row-${row.keyPrefix}-${row.items[0].id}`;
       }
       return `${prefix}idx-${index}`;
     },
   });
+
+  const handleTimelineScrollToRow = useCallback(
+    (rowIndex: number) => {
+      rowVirtualizer.scrollToIndex(rowIndex, { align: 'start' });
+    },
+    [rowVirtualizer]
+  );
 
   // 検索条件変更やメディア一覧リセット時の仮想スクロールキャッシュ完全破棄＆最上部スクロール同期
   const prevQueryKeyRef = useRef<string | undefined>(queryKey);
@@ -793,7 +726,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
 
   useEffect(() => {
     rowVirtualizer.measure();
-  }, [columns, gridMode, containerWidth]);
+  }, [columns, gridMode, containerWidth, bookshelfSections]);
 
   // リスト件数が減少した際にスクロール位置が仮想高さ外へ孤立して描画が途切れるのを防止
   useEffect(() => {
@@ -880,7 +813,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
           ? `/thumbnails/${item.thumbnail_path}${queryStr}`
           : item.content_hash
           ? `/thumbnails/${item.content_hash}.webp${queryStr}`
-          : `/api/files/${item.id}/thumbnail${queryStr}`;
+          : `/api/media/${item.id}/thumbnail${queryStr}`;
 
         urlsToPreload.push(thumbUrl);
       }
@@ -901,189 +834,9 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     return () => clearTimeout(timer);
   }, [firstRenderedIndex, lastRenderedIndex, rows]);
 
-  const lastMarqueeAnchorRef = useRef<number | null>(null);
-
-  // Compute intersecting cards for the rubber-band marquee box
-  const updateMarqueeSelection = useCallback(
-    (box: MarqueeBox, additive: boolean) => {
-      const container = parentRef.current;
-      if (!container) return;
-
-      const left = Math.min(box.startX, box.currentX);
-      const right = Math.max(box.startX, box.currentX);
-      const top = Math.min(box.startY, box.currentY);
-      const bottom = Math.max(box.startY, box.currentY);
-
-      const nextSelected = new Set<number>(
-        additive ? initialSelectedBeforeMarqueeRef.current : []
-      );
-      let lastIntersectedId: number | null = null;
-
-      const cardElements = container.querySelectorAll<HTMLElement>('[data-file-id]');
-      cardElements.forEach((cardEl) => {
-        const rect = cardEl.getBoundingClientRect();
-        const intersects =
-          rect.left <= right &&
-          rect.right >= left &&
-          rect.top <= bottom &&
-          rect.bottom >= top;
-        if (intersects) {
-          const fid = Number(cardEl.getAttribute('data-file-id'));
-          if (fid) {
-            nextSelected.add(fid);
-            lastIntersectedId = fid;
-          }
-        }
-      });
-
-      lastMarqueeAnchorRef.current = lastIntersectedId;
-      onSetSelectedIds(nextSelected, lastIntersectedId);
-    },
-    [onSetSelectedIds]
-  );
-
-  // Start rubber-band selection when dragging on grid background (gaps between cards)
-  const handleGridMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    // 左クリック以外は無視
-    if (e.button !== 0) return;
-
-    // メディアカード本体やUI要素上のドラッグは、タグDnDや個別選択を優先するため矩形選択を即座に除外
-    const target = e.target as HTMLElement;
-    if (
-      target.closest('[data-media-card]') ||
-      target.closest('[data-file-id]') ||
-      target.closest('[data-drag-handle]') ||
-      target.closest('[data-select-btn]') ||
-      target.closest('button') ||
-      target.closest('input') ||
-      target.closest('select') ||
-      target.closest('textarea')
-    ) {
-      return;
-    }
-
-    lastMarqueeAnchorRef.current = null;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    startPosRef.current = { x: startX, y: startY };
-    isMouseDownRef.current = true;
-    marqueeActiveRef.current = false;
-
-    let currentStartY = startY;
-    let latestClientX = startX;
-    let latestClientY = startY;
-
-    const additive = e.shiftKey || e.ctrlKey || e.metaKey || selectionMode;
-    initialSelectedBeforeMarqueeRef.current = new Set(selectedIds);
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      if (!isMouseDownRef.current) return;
-
-      latestClientX = moveEvent.clientX;
-      latestClientY = moveEvent.clientY;
-      const dx = latestClientX - startPosRef.current.x;
-      const dy = latestClientY - currentStartY;
-
-      // 6px 以上動いて初めて矩形選択モードへ移行（デッドゾーン判定）
-      if (!marqueeActiveRef.current && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
-        marqueeActiveRef.current = true;
-        suppressNextClickRef.current = true;
-      }
-
-      if (marqueeActiveRef.current) {
-        const nextBox: MarqueeBox = {
-          startX: startPosRef.current.x,
-          startY: currentStartY,
-          currentX: latestClientX,
-          currentY: latestClientY,
-        };
-        setMarquee(nextBox);
-        updateMarqueeSelection(nextBox, additive);
-
-        // Auto-scroll when dragging near top/bottom edge of grid
-        const container = parentRef.current;
-        if (container) {
-          const cRect = container.getBoundingClientRect();
-          const edgeThreshold = 48;
-          if (latestClientY < cRect.top + edgeThreshold) {
-            const prevScroll = container.scrollTop;
-            container.scrollTop -= 18;
-            currentStartY += (prevScroll - container.scrollTop);
-          } else if (latestClientY > cRect.bottom - edgeThreshold) {
-            const prevScroll = container.scrollTop;
-            container.scrollTop += 18;
-            currentStartY -= (container.scrollTop - prevScroll);
-          }
-        }
-      }
-    };
-
-    const handleWheel = (wheelEvent: WheelEvent) => {
-      if (!isMouseDownRef.current) return;
-      const container = parentRef.current;
-      if (!container) return;
-
-      const prevScroll = container.scrollTop;
-      container.scrollTop += wheelEvent.deltaY;
-      const actualDelta = container.scrollTop - prevScroll;
-
-      // Adjust startY in opposite direction to follow scrolled content
-      currentStartY -= actualDelta;
-
-      if (!marqueeActiveRef.current) {
-        marqueeActiveRef.current = true;
-        suppressNextClickRef.current = true;
-      }
-
-      const nextBox: MarqueeBox = {
-        startX: startPosRef.current.x,
-        startY: currentStartY,
-        currentX: latestClientX,
-        currentY: latestClientY,
-      };
-      setMarquee(nextBox);
-      updateMarqueeSelection(nextBox, additive);
-    };
-
-    const removeMarqueeListeners = () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      window.removeEventListener('wheel', handleWheel);
-    };
-
-    const handleMouseUp = () => {
-      isMouseDownRef.current = false;
-      removeMarqueeListeners();
-      marqueeCleanupRef.current = null;
-
-      if (marqueeActiveRef.current) {
-        setMarquee(null);
-        marqueeActiveRef.current = false;
-        scheduleResetSuppressClick(50);
-
-        // ラバーバンド（矩形ドラッグ選択）完了時の起点アンカー同期
-        if (lastMarqueeAnchorRef.current !== null) {
-          onSetLastSelectedId?.(lastMarqueeAnchorRef.current);
-        } else if (!additive) {
-          onSetLastSelectedId?.(null);
-        }
-      } else {
-        setMarquee(null);
-      }
-    };
-
-    if (marqueeCleanupRef.current) {
-      marqueeCleanupRef.current();
-    }
-    marqueeCleanupRef.current = removeMarqueeListeners;
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    window.addEventListener('wheel', handleWheel, { passive: true });
-  };
-
   // Start HTML5 Drag of 1 or multiple selected media items to Sidebar Tags
   const handleCardDragStart = (e: React.DragEvent<HTMLElement>, file: MediaFileItem) => {
+    clearHoverPreview();
     // 矩形選択中・選択枠表示中はタグDnDを抑制
     if (marqueeActiveRef.current || marquee) {
       e.preventDefault();
@@ -1262,40 +1015,89 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     };
   }, []);
 
-  // iPad 2-finger pinch gesture to zoom columns dynamically
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      pinchDistanceRef.current = Math.hypot(dx, dy);
-    }
-  };
+  // iPad 2-finger pinch gesture to zoom columns dynamically (non-passive 2-finger guard preserves 1-finger native inertia scroll)
+  useEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (e.touches.length === 2 && pinchDistanceRef.current !== null) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const dist = Math.hypot(dx, dy);
-      const delta = dist - pinchDistanceRef.current;
-      if (Math.abs(delta) > 48) {
-        if (delta > 0 && columns > 2) {
-          onColumnsChange(columns - 1);
-        } else if (delta < 0 && columns < 10) {
-          onColumnsChange(columns + 1);
-        }
-        pinchDistanceRef.current = dist;
+    const triggerPinchHud = (nextCols: number) => {
+      setPinchColumnHud(nextCols);
+      if (pinchHudTimerRef.current) clearTimeout(pinchHudTimerRef.current);
+      pinchHudTimerRef.current = setTimeout(() => {
+        setPinchColumnHud(null);
+      }, 700);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchDistanceRef.current = Math.hypot(dx, dy);
+      } else {
+        pinchDistanceRef.current = null;
       }
-    }
-  };
+    };
 
-  const handleTouchEnd = () => {
-    pinchDistanceRef.current = null;
-  };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchDistanceRef.current !== null) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        const delta = dist - pinchDistanceRef.current;
+        if (Math.abs(delta) > 48) {
+          if (delta > 0 && columns > 2) {
+            const next = columns - 1;
+            onColumnsChange(next);
+            triggerPinchHud(next);
+          } else if (delta < 0 && columns < 10) {
+            const next = columns + 1;
+            onColumnsChange(next);
+            triggerPinchHud(next);
+          }
+          pinchDistanceRef.current = dist;
+        }
+      }
+    };
+
+    const onTouchEndOrCancel = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchDistanceRef.current = null;
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEndOrCancel, { passive: true });
+    el.addEventListener('touchcancel', onTouchEndOrCancel, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEndOrCancel);
+      el.removeEventListener('touchcancel', onTouchEndOrCancel);
+    };
+  }, [columns, onColumnsChange, files.length, isLoadingFiles]);
 
   const handleCardContextMenu = useCallback(
     (e: React.MouseEvent<HTMLElement>, file: MediaFileItem) => {
       e.preventDefault();
       e.stopPropagation();
+      clearHoverPreview();
+      if (
+        shouldTreatContextMenuAsTouchLongPress({
+          fileId: file.id,
+          lastPointerType: lastPointerTypeRef.current,
+          activeTouchFileId: activeTouchCardIdRef.current,
+          lastTouchFileId: lastTouchCardIdRef.current,
+          lastTouchStartAt: lastTouchStartAtRef.current,
+          now: Date.now(),
+        })
+      ) {
+        enterSelectionModeFromLongPress(file);
+        scheduleResetSuppressClick(450);
+        return;
+      }
       if (!selectedIds.has(file.id) && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         onSetSelectedIds(new Set([file.id]), file.id);
         onSetLastSelectedId?.(file.id);
@@ -1307,8 +1109,54 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
       });
       setTagPickerPopover(null);
     },
-    [selectedIds, onSetSelectedIds, onSetLastSelectedId]
+    [
+      selectedIds,
+      onSetSelectedIds,
+      onSetLastSelectedId,
+      clearHoverPreview,
+      enterSelectionModeFromLongPress,
+      scheduleResetSuppressClick,
+    ]
   );
+
+  useEffect(() => {
+    if (marquee || mediaContextMenu || tagPickerPopover || tagContextMenu) {
+      clearHoverPreview();
+    }
+  }, [marquee, mediaContextMenu, tagPickerPopover, tagContextMenu, clearHoverPreview]);
+
+  useEffect(() => {
+    clearHoverPreview();
+  }, [
+    queryKey,
+    gridMode,
+    columns,
+    sortBy,
+    collapseStacks,
+    bookshelfSections,
+    isLoadingFiles,
+    clearHoverPreview,
+  ]);
+
+  useEffect(() => {
+    if (files.length === 0) {
+      clearHoverPreview();
+      return;
+    }
+    if (hoverPreview && !files.some((f) => f.id === hoverPreview.file.id)) {
+      clearHoverPreview();
+    }
+  }, [files, hoverPreview, clearHoverPreview]);
+
+  const resolvedHoverPreview = useMemo(() => {
+    if (!hoverPreview) return null;
+    const liveFile = files.find((f) => f.id === hoverPreview.file.id);
+    if (!liveFile) return null;
+    return {
+      file: liveFile,
+      anchorRect: hoverPreview.anchorRect,
+    };
+  }, [hoverPreview, files]);
 
   if (isLoadingFiles && files.length === 0) {
     return (
@@ -1331,30 +1179,6 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     );
   }
 
-  // Clear selection when clicking on empty background, margins or between cards
-  const handleBackgroundClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (suppressNextClickRef.current) return;
-
-    // Do not clear selection if clicking on cards, drag handles or checkbox buttons
-    const target = e.target as HTMLElement;
-    if (
-      target.closest('[data-file-id]') ||
-      target.closest('[data-drag-handle]') ||
-      target.closest('[data-select-btn]')
-    ) {
-      return;
-    }
-
-    if (selectedIds.size > 0) {
-      if (onClearSelection) {
-        onClearSelection();
-      } else {
-        onSetSelectedIds(new Set(), null);
-        onSetLastSelectedId?.(null);
-      }
-    }
-  };
-
   if (files.length === 0) {
     return (
       <div
@@ -1373,17 +1197,24 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
   }
 
   return (
-    <div
-      ref={parentRef}
-      onScroll={handleScroll}
-      onMouseDown={handleGridMouseDown}
-      onClick={handleBackgroundClick}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      className="flex-1 overflow-y-auto overflow-x-hidden relative select-none custom-scrollbar overscroll-y-contain"
-      style={{ padding: `${padding}px` }}
-    >
+    <div className="flex-1 relative min-h-0 flex overflow-hidden">
+      {pinchColumnHud !== null && (
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-white/15 text-xs font-bold text-white shadow-xl">
+          表示列数: {pinchColumnHud}列
+        </div>
+      )}
+      <div
+        ref={parentRef}
+        onScroll={handleScroll}
+        onMouseDown={handleGridMouseDown}
+        onClick={handleBackgroundClick}
+        onPointerLeave={clearHoverPreview}
+        className="flex-1 overflow-y-auto overflow-x-hidden relative select-none custom-scrollbar overscroll-y-contain"
+        style={{
+          padding: `${padding}px`,
+          paddingBottom: 'calc(56px + env(safe-area-inset-bottom, 0px))',
+        }}
+      >
       <div
         onClick={handleBackgroundClick}
         style={{
@@ -1394,13 +1225,80 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
       >
         {rowVirtualizer.getVirtualItems().map((virtualRow) => {
           const row = rows[virtualRow.index];
+          if (row?.type === 'header') {
+            const sec = row.section;
+            return (
+              <div
+                key={virtualRow.key}
+                data-index={virtualRow.index}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  height: `${virtualRow.size}px`,
+                  transform: `translateY(${virtualRow.start}px)`,
+                  paddingTop: virtualRow.index === 0 ? '2px' : '10px',
+                  paddingBottom: '4px',
+                }}
+                className="flex items-center"
+              >
+                <div className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-bg-surface border border-border-default shadow-xs">
+                  <button
+                    type="button"
+                    disabled={sec.isUnassigned || !onClickBookshelfHeader}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!sec.isUnassigned) onClickBookshelfHeader?.(sec);
+                    }}
+                    title={
+                      sec.isUnassigned
+                        ? sec.title
+                        : `「${sec.title}」で絞り込む（クリックでフィルター適用）`
+                    }
+                    className={`flex items-center gap-2 min-w-0 text-left ${
+                      sec.isUnassigned || !onClickBookshelfHeader
+                        ? 'cursor-default'
+                        : 'hover:text-rose-200 cursor-pointer'
+                    }`}
+                  >
+                    <BookOpen
+                      className={`w-4 h-4 shrink-0 ${
+                        sec.isUnassigned ? 'text-text-muted' : 'text-rose-400'
+                      }`}
+                    />
+                    <span className="text-xs sm:text-sm font-bold text-text-primary truncate">
+                      {sec.title}
+                    </span>
+                    {sec.subtitle && (
+                      <span className="text-[11px] text-text-secondary truncate hidden sm:inline">
+                        （{sec.subtitle}）
+                      </span>
+                    )}
+                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {sec.favoriteCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/35 text-[10px] font-bold flex items-center gap-0.5 tabular-nums-ui">
+                        <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+                        <span>{sec.favoriteCount}</span>
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 rounded-full bg-bg-raised text-text-primary border border-border-subtle text-[11px] font-mono font-bold tabular-nums-ui">
+                      {sec.count} 冊
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
           const rowItems = row?.items || [];
           return (
             <div
               key={virtualRow.key}
               data-index={virtualRow.index}
+              data-grid-row="true"
               ref={gridMode === 'aspect' ? rowVirtualizer.measureElement : undefined}
-              onClick={handleBackgroundClick}
               style={{
                 position: 'absolute',
                 top: 0,
@@ -1439,13 +1337,11 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                       ? '1 / 1'
                       : `${file.aspect_ratio || (file.width && file.height ? file.width / file.height : 1)}`;
                   // カード下部のタグ並び順を階層ツリー重み順（親タグ優先）にソート
-                  const sortedFileTags = file.tags && file.tags.length > 0
-                    ? [...file.tags].sort((a, b) => (tagWeightMap.get(a.id) ?? 999999) - (tagWeightMap.get(b.id) ?? 999999))
-                    : [];
+                  const sortedFileTags = getSortedCardTags(file.tags);
 
                   const isCardHovered = hoveredVideoId === file.id;
-                  const isStack = Boolean(file.stack_id) && (file.stack_count || 1) > 1;
-                  const isStackScrubbing = stackScrubState?.fileId === file.id;
+                  const isStack = collapseStacks && Boolean(file.stack_id) && (file.stack_count || 1) > 1;
+                  const isStackScrubbing = isStack && stackScrubState?.fileId === file.id;
                   const displayFile = isStackScrubbing && stackScrubState.activeFile ? stackScrubState.activeFile : file;
 
                   return (
@@ -1454,6 +1350,17 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                       data-file-id={file.id}
                       data-media-card="true"
                       draggable={!marquee && (isCustomOrder || isSelected)}
+                      onPointerDown={(e) => {
+                        lastPointerTypeRef.current = e.pointerType || null;
+                      }}
+                      onPointerEnter={(e) => {
+                        if (!marquee && !mediaContextMenu && !tagPickerPopover && !tagContextMenu) {
+                          handleCardPointerEnter(file, e);
+                        }
+                      }}
+                      onPointerLeave={() => {
+                        handleCardPointerLeave(file.id);
+                      }}
                       onMouseEnter={() => {
                         handleCardMouseEnter(file);
                       }}
@@ -1481,7 +1388,9 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                       onTouchCancel={handleTouchEndOrMoveCard}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (suppressNextClickRef.current) return;
+                        if (suppressNextClickRef.current || consumeDidScrollDuringPointer()) {
+                          return;
+                        }
                         if (e.shiftKey) e.preventDefault();
                         if (selectionMode || selectedIds.size > 0 || e.shiftKey || e.metaKey || e.ctrlKey) {
                           onToggleSelect(file.id, e.shiftKey);
@@ -1844,557 +1753,63 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
         </div>
       )}
 
-      {/* Media Context Menu (Right Click / Long Press) */}
-      {mediaContextMenu && (
-        <div
-          data-context-menu="true"
-          className="fixed z-50 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 min-w-[220px] max-w-[320px] max-h-[calc(100vh-32px)] overflow-y-auto overscroll-y-contain scrollbar-thin scrollbar-thumb-zinc-700 text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
-          style={{
-            top: `${Math.max(
-              12,
-              Math.min(
-                mediaContextMenu.mouseY,
-                typeof window !== 'undefined' ? window.innerHeight - 380 : mediaContextMenu.mouseY
-              )
-            )}px`,
-            left: `${Math.max(
-              12,
-              Math.min(
-                mediaContextMenu.mouseX,
-                typeof window !== 'undefined' ? window.innerWidth - 240 : mediaContextMenu.mouseX
-              )
-            )}px`,
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          {/* ヘッダー */}
-          <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-400 border-b border-zinc-800 flex items-center justify-between">
-            <span className="truncate max-w-[130px] font-mono">
-              {mediaContextMenu.media.original_name || mediaContextMenu.media.filename}
-            </span>
-            {selectedIds.has(mediaContextMenu.media.id) && selectedIds.size > 1 && (
-              <span className="text-[10px] text-blue-400 font-semibold">
-                {selectedIds.size}件選択中
-              </span>
-            )}
-          </div>
+      <GridContextMenus
+        mediaContextMenu={mediaContextMenu}
+        setMediaContextMenu={setMediaContextMenu}
+        tagPickerPopover={tagPickerPopover}
+        setTagPickerPopover={setTagPickerPopover}
+        tagContextMenu={tagContextMenu}
+        setTagContextMenu={setTagContextMenu}
+        selectedIds={selectedIds}
+        tags={tags}
+        onOpenPreview={onOpenPreview}
+        onToggleFavorite={onToggleFavorite}
+        onRegenerateThumbnail={onRegenerateThumbnail}
+        onAssignTagToMedia={onAssignTagToMedia}
+        onUpdateTag={onUpdateTag}
+        onOpenTagCropModal={onOpenTagCropModal}
+        onToggleSelect={onToggleSelect}
+        onToggleIncludeTag={onToggleIncludeTag}
+        onToggleExcludeTag={onToggleExcludeTag}
+        onToggleFileTag={onToggleFileTag}
+        onOpenTagEditModal={onOpenTagEditModal}
+      />
 
-          <div className="py-1">
-            {/* プレビューを開く */}
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-              onClick={() => {
-                onOpenPreview(mediaContextMenu.media);
-                setMediaContextMenu(null);
-              }}
-            >
-              <Eye className="w-3.5 h-3.5 text-blue-400" />
-              <span>プレビューを開く</span>
-            </button>
-
-            {/* お気に入り切り替え */}
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-amber-600/30 hover:text-amber-300 flex items-center gap-2 cursor-pointer transition-colors"
-              onClick={() => {
-                const isFav = Boolean(mediaContextMenu.media.is_favorite);
-                onToggleFavorite?.(mediaContextMenu.media.id, !isFav);
-                setMediaContextMenu(null);
-              }}
-            >
-              <Star
-                className={`w-3.5 h-3.5 ${
-                  mediaContextMenu.media.is_favorite
-                    ? 'text-amber-400 fill-amber-400'
-                    : 'text-zinc-400'
-                }`}
-              />
-              <span>
-                {mediaContextMenu.media.is_favorite
-                  ? 'お気に入りから解除'
-                  : 'お気に入りに追加'}
-              </span>
-            </button>
-
-            {/* サムネイルを再生成 */}
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-              onClick={async () => {
-                const targetId = mediaContextMenu.media.id;
-                setMediaContextMenu(null);
-                await onRegenerateThumbnail?.(targetId);
-              }}
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-blue-400" />
-              <span>サムネイルを再生成</span>
-            </button>
-
-            {/* タグを付与 / 変更… */}
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-              onClick={() => {
-                const targetIds = selectedIds.has(mediaContextMenu.media.id)
-                  ? Array.from(selectedIds)
-                  : [mediaContextMenu.media.id];
-
-                setTagPickerPopover({
-                  mouseX: mediaContextMenu.mouseX,
-                  mouseY: mediaContextMenu.mouseY,
-                  targetMediaIds: targetIds,
-                });
-                setMediaContextMenu(null);
-                setTagSearchText('');
-              }}
-            >
-              <TagIcon className="w-3.5 h-3.5 text-amber-400" />
-              <span>
-                タグを付与 / 変更…
-                {selectedIds.has(mediaContextMenu.media.id) && selectedIds.size > 1
-                  ? ` (${selectedIds.size}件)`
-                  : ''}
-              </span>
-            </button>
-
-            {/* この画像をタグのアイコンに設定 */}
-            {onUpdateTag && (
-              <div className="relative">
-                {mediaContextMenu.media.tags && mediaContextMenu.media.tags.length > 0 ? (
-                  (() => {
-                    const media = mediaContextMenu.media;
-                    const hash = media.content_hash || media.file_hash;
-                    const mediaPreviewUrl = media.preview_path
-                      ? `/previews/${media.preview_path}`
-                      : media.thumbnail_path
-                      ? `/thumbnails/${media.thumbnail_path}`
-                      : hash
-                      ? `/previews/${hash}_preview.webp`
-                      : `/api/media/${media.id}/preview`;
-
-                    if (media.tags.length === 1) {
-                      const targetTag = media.tags[0];
-                      return (
-                        <div className="py-0.5">
-                          {/* トリミング切り抜き設定 (推奨) */}
-                          <button
-                            type="button"
-                            className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center justify-between cursor-pointer transition-colors"
-                            onClick={() => {
-                              const tagItem = tags.find((t) => t.id === targetTag.id) || {
-                                id: targetTag.id,
-                                name: targetTag.name,
-                                color: targetTag.color,
-                                parent_id: targetTag.parent_id,
-                                is_pinned: 0,
-                                sort_order: 0,
-                              };
-                              setMediaContextMenu(null);
-                              if (onOpenTagCropModal) {
-                                onOpenTagCropModal(tagItem, mediaPreviewUrl, media.id);
-                              } else {
-                                void onUpdateTag(targetTag.id, { thumbnail_file_id: media.id });
-                              }
-                            }}
-                            title={`顔や範囲を四角くトリミングして「#${targetTag.name}」のアイコンに設定`}
-                          >
-                            <div className="flex items-center gap-2 truncate">
-                              <Crop className="w-3.5 h-3.5 text-purple-400" />
-                              <span className="truncate">「#{targetTag.name}」のアイコン範囲設定…</span>
-                            </div>
-                            <span className="text-[10px] bg-purple-500/20 text-purple-300 px-1 py-0.5 rounded">
-                              トリミング
-                            </span>
-                          </button>
-                        </div>
-                      );
-                    }
-
-                    // 複数タグが付いている場合はサブメニュー展開
-                    return (
-                      <div>
-                        <button
-                          type="button"
-                          className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center justify-between cursor-pointer transition-colors"
-                          onClick={() => setTagIconSubmenuOpen((v) => !v)}
-                        >
-                          <div className="flex items-center gap-2 truncate">
-                            <Crop className="w-3.5 h-3.5 text-purple-400" />
-                            <span>タグアイコンの範囲切り抜き…</span>
-                          </div>
-                          <span className="text-[10px] text-zinc-400 font-mono">
-                            {media.tags.length}個
-                          </span>
-                        </button>
-
-                        {tagIconSubmenuOpen && (
-                          <div className="my-1 mx-2 p-1.5 bg-[#141416] border border-zinc-700/80 rounded-lg space-y-1 max-h-48 overflow-y-auto overscroll-y-contain scrollbar-thin">
-                            <div className="text-[10px] text-zinc-500 px-1.5 py-0.5">
-                              切り抜くタグを選択:
-                            </div>
-                            {media.tags.map((t) => (
-                              <div
-                                key={t.id}
-                                className="flex items-center gap-1 group/item hover:bg-purple-600/30 rounded p-1 transition-colors"
-                              >
-                                <button
-                                  type="button"
-                                  className="flex-1 text-left rounded text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer truncate"
-                                  onClick={() => {
-                                    const tagItem = tags.find((tg) => tg.id === t.id) || {
-                                      id: t.id,
-                                      name: t.name,
-                                      color: t.color,
-                                      parent_id: t.parent_id,
-                                      is_pinned: 0,
-                                      sort_order: 0,
-                                    };
-                                    setMediaContextMenu(null);
-                                    setTagIconSubmenuOpen(false);
-                                    if (onOpenTagCropModal) {
-                                      onOpenTagCropModal(tagItem, mediaPreviewUrl, media.id);
-                                    } else {
-                                      void onUpdateTag(t.id, { thumbnail_file_id: media.id });
-                                    }
-                                  }}
-                                  title="顔などの範囲を四角くトリミングしてアイコン設定"
-                                >
-                                  <span
-                                    className="w-2 h-2 rounded-full shrink-0"
-                                    style={{ backgroundColor: t.color }}
-                                  />
-                                  <span className="truncate group-hover/item:text-white">#{t.name}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={async (e) => {
-                                    e.stopPropagation();
-                                    setMediaContextMenu(null);
-                                    setTagIconSubmenuOpen(false);
-                                    await onUpdateTag(t.id, { thumbnail_file_id: media.id });
-                                  }}
-                                  className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-700 shrink-0 cursor-pointer"
-                                  title="全体をそのままアイコンに設定"
-                                >
-                                  全体
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <div
-                    className="w-full px-3 py-1.5 text-left text-zinc-500 flex items-center gap-2 cursor-not-allowed text-[11px]"
-                    title="この画像にタグが付与されていません（先にタグを付与してください）"
-                  >
-                    <Crop className="w-3.5 h-3.5 text-zinc-600" />
-                    <span>タグアイコン切り抜き (タグなし)</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* 選択切り替え */}
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-              onClick={() => {
-                onToggleSelect(mediaContextMenu.media.id);
-                setMediaContextMenu(null);
-              }}
-            >
-              <Check className="w-3.5 h-3.5 text-zinc-400" />
-              <span>
-                {selectedIds.has(mediaContextMenu.media.id)
-                  ? '選択を解除'
-                  : 'このメディアを選択'}
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Tag Picker Popover */}
-      {tagPickerPopover && (
-        <div
-          data-tag-picker="true"
-          className="fixed z-50 bg-[#1e1e24] border border-zinc-700 rounded-xl shadow-2xl p-2.5 w-68 max-h-[calc(100vh-32px)] overflow-y-auto overscroll-y-contain scrollbar-thin scrollbar-thumb-zinc-700 text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 select-none flex flex-col gap-2 backdrop-blur-md"
-          style={{
-            top: `${Math.max(
-              12,
-              Math.min(
-                tagPickerPopover.mouseY,
-                typeof window !== 'undefined' ? window.innerHeight - 340 : tagPickerPopover.mouseY
-              )
-            )}px`,
-            left: `${Math.max(
-              12,
-              Math.min(
-                tagPickerPopover.mouseX,
-                typeof window !== 'undefined' ? window.innerWidth - 290 : tagPickerPopover.mouseX
-              )
-            )}px`,
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          {/* ヘッダー＆閉じる */}
-          <div className="flex items-center justify-between pb-1 border-b border-zinc-800 text-[11px] font-semibold text-zinc-400">
-            <span>タグを付与 ({tagPickerPopover.targetMediaIds.length}件のメディア)</span>
-            <button
-              type="button"
-              onClick={() => setTagPickerPopover(null)}
-              className="p-0.5 rounded hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
-              title="閉じる (Esc)"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* インクリメンタル検索インプット（自動フォーカス） */}
-          <div className="relative">
-            <Search className="w-3 h-3 text-zinc-400 absolute left-2.5 top-2" />
-            <input
-              type="text"
-              value={tagSearchText}
-              onChange={(e) => setTagSearchText(e.target.value)}
-              placeholder="タグ名で絞り込み…"
-              autoFocus
-              className="w-full pl-7 pr-2 py-1 rounded-lg bg-[#121214] border border-zinc-700 text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500 placeholder-zinc-500"
-            />
-          </div>
-
-          {/* ピン留めタグ（クイック付与用） */}
-          {!tagSearchText && (
-            <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto overscroll-y-contain py-0.5 border-b border-zinc-800 custom-scrollbar">
-              {tags
-                .filter((t) => t.is_pinned === 1 && !t.is_category)
-                .map((pt) => (
-                  <button
-                    key={pt.id}
-                    type="button"
-                    onClick={() => {
-                      onAssignTagToMedia?.(tagPickerPopover.targetMediaIds, pt.id);
-                      setTagPickerPopover(null);
-                    }}
-                    className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${getColorVisibilityClass(
-                        pt.color || '#f59e0b'
-                      )}`}
-                      style={{ backgroundColor: pt.color || '#f59e0b' }}
-                    />
-                    #{pt.name}
-                  </button>
-                ))}
-            </div>
-          )}
-
-          {/* 検索結果・タグ一覧（最大高さ200pxスクロール） */}
-          <div className="max-h-48 overflow-y-auto overscroll-y-contain space-y-0.5 pr-1 custom-scrollbar">
-            {tags
-              .filter((t) =>
-                !t.is_category && t.name.toLowerCase().includes(tagSearchText.trim().toLowerCase())
-              )
-              .slice(0, 30)
-              .map((tag) => (
-                <button
-                  key={tag.id}
-                  type="button"
-                  onClick={() => {
-                    onAssignTagToMedia?.(tagPickerPopover.targetMediaIds, tag.id);
-                    setTagPickerPopover(null);
-                  }}
-                  className="w-full px-2 py-1.5 rounded-lg text-left hover:bg-blue-600 hover:text-white flex items-center justify-between text-xs transition-colors group cursor-pointer"
-                >
-                  <div className="flex items-center gap-1.5 truncate">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${getColorVisibilityClass(
-                        tag.color || '#3b82f6'
-                      )}`}
-                      style={{ backgroundColor: tag.color || '#3b82f6' }}
-                    />
-                    <span className="truncate">#{tag.name}</span>
-                  </div>
-                  <span className="text-[10px] text-zinc-500 group-hover:text-blue-200 font-mono">
-                    {tag.recursive_count ?? 0}件
-                  </span>
-                </button>
-              ))}
-            {tags.filter((t) =>
-              !t.is_category && t.name.toLowerCase().includes(tagSearchText.trim().toLowerCase())
-            ).length === 0 && (
-              <div className="text-center py-4 text-xs text-zinc-500">
-                一致するタグがありません
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Tag Badge Context Menu (Right-Click / Long-Press on Tag Badge) */}
-      {tagContextMenu && (
-        <div
-          data-tag-context-menu="true"
-          className="fixed z-50 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 min-w-[210px] max-w-[280px] text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
-          style={{
-            top: `${Math.max(
-              12,
-              Math.min(
-                tagContextMenu.mouseY,
-                typeof window !== 'undefined' ? window.innerHeight - 260 : tagContextMenu.mouseY
-              )
-            )}px`,
-            left: `${Math.max(
-              12,
-              Math.min(
-                tagContextMenu.mouseX,
-                typeof window !== 'undefined' ? window.innerWidth - 230 : tagContextMenu.mouseX
-              )
-            )}px`,
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          {/* Tag Header */}
-          <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-300 border-b border-zinc-800 flex items-center gap-1.5">
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: tagContextMenu.tag.color }}
-            />
-            <span className="truncate font-bold">#{tagContextMenu.tag.name}</span>
-          </div>
-
-          <div className="py-1">
-            {/* 1. Filter by this tag */}
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-              onClick={() => {
-                onToggleIncludeTag?.(tagContextMenu.tag.id, false);
-                setTagContextMenu(null);
-              }}
-            >
-              <Search className="w-3.5 h-3.5 text-blue-400" />
-              <span>このタグで絞り込み (一覧へ)</span>
-            </button>
-
-            {/* 2. Add to current filter (AND) */}
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-              onClick={() => {
-                onToggleIncludeTag?.(tagContextMenu.tag.id, true);
-                setTagContextMenu(null);
-              }}
-            >
-              <Plus className="w-3.5 h-3.5 text-emerald-400" />
-              <span>絞り込みに追加 [AND]</span>
-            </button>
-
-            {/* 3. Exclude filter (NOT) */}
-            {onToggleExcludeTag && (
-              <button
-                type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-rose-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-                onClick={() => {
-                  onToggleExcludeTag(tagContextMenu.tag.id);
-                  setTagContextMenu(null);
-                }}
-              >
-                <Ban className="w-3.5 h-3.5 text-rose-400" />
-                <span>このタグを除外 [NOT]</span>
-              </button>
-            )}
-
-            <div className="border-t border-zinc-800 my-1" />
-
-            {/* 4. Remove tag from this media */}
-            {onToggleFileTag && (
-              <button
-                type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-rose-600/30 hover:text-rose-200 text-rose-400 flex items-center gap-2 cursor-pointer transition-colors"
-                onClick={async () => {
-                  const { file, tag } = tagContextMenu;
-                  setTagContextMenu(null);
-                  await onToggleFileTag(file.id, tag.id, true);
-                }}
-              >
-                <X className="w-3.5 h-3.5 text-rose-400" />
-                <span>この画像からタグを外す</span>
-              </button>
-            )}
-
-            {/* 5. Set as tag avatar */}
-            {onOpenTagCropModal && (
-              <button
-                type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-                onClick={() => {
-                  const { file, tag } = tagContextMenu;
-                  const tagItem = tags.find((tg) => tg.id === tag.id) || {
-                    id: tag.id,
-                    name: tag.name,
-                    color: tag.color,
-                    parent_id: tag.parent_id ?? null,
-                    is_pinned: 0,
-                    sort_order: 0,
-                  };
-                  const hash = file.content_hash || file.file_hash;
-                  const mediaPreviewUrl = file.preview_path
-                    ? `/previews/${file.preview_path}`
-                    : file.thumbnail_path
-                    ? `/thumbnails/${file.thumbnail_path}`
-                    : hash
-                    ? `/previews/${hash}_preview.webp`
-                    : `/api/media/${file.id}/preview`;
-
-                  setTagContextMenu(null);
-                  onOpenTagCropModal(tagItem, mediaPreviewUrl, file.id);
-                }}
-              >
-                <Crop className="w-3.5 h-3.5 text-purple-400" />
-                <span>この画像をタグアイコンに設定…</span>
-              </button>
-            )}
-
-            {/* 6. Edit tag */}
-            {onOpenTagEditModal && (
-              <button
-                type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
-                onClick={() => {
-                  const { tag } = tagContextMenu;
-                  const tagItem = tags.find((tg) => tg.id === tag.id) || {
-                    id: tag.id,
-                    name: tag.name,
-                    color: tag.color,
-                    parent_id: tag.parent_id ?? null,
-                    is_pinned: 0,
-                    sort_order: 0,
-                  };
-                  setTagContextMenu(null);
-                  onOpenTagEditModal(tagItem);
-                }}
-              >
-                <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
-                <span>タグを編集…</span>
-              </button>
-            )}
-          </div>
-        </div>
+      <GridHoverPreviewCard
+        preview={resolvedHoverPreview}
+        activeFile={
+          collapseStacks && resolvedHoverPreview && stackScrubState?.fileId === resolvedHoverPreview.file.id
+            ? stackScrubState.activeFile
+            : undefined
+        }
+        stackBadge={
+          collapseStacks && resolvedHoverPreview && stackScrubState?.fileId === resolvedHoverPreview.file.id
+            ? {
+                activeIndex: stackScrubState.activeIndex,
+                totalCount: stackScrubState.totalCount,
+              }
+            : null
+        }
+        isSelected={
+          resolvedHoverPreview ? selectedIds.has(resolvedHoverPreview.file.id) : false
+        }
+        hasBottomDock={selectedIds.size > 0}
+      />
+      </div>
+      {!bookshelfSections && (
+        <TimelineScrubber
+          rows={rows}
+          sortBy={sortBy}
+          scrollElementRef={parentRef}
+          onScrollToRow={handleTimelineScrollToRow}
+          firstVisibleRowIndex={firstRenderedIndex}
+          isScrolling={isAnyScrolling}
+          totalCount={totalCount}
+          loadedCount={files.length}
+          hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
+          onLoadAllForScrub={onLoadAllForScrub}
+        />
       )}
     </div>
   );

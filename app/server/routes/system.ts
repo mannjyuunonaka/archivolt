@@ -12,6 +12,7 @@ import {
 } from '../paths.ts';
 import {
   db,
+  getDbChangeStamp,
   runDatabaseMaintenance,
   getOrphanDbStats,
   checkpointWal,
@@ -30,6 +31,7 @@ import {
   cleanupGhostRecords as cleanupGhostRecordsDb,
   getUploadDefaultFolders,
   saveUploadDefaultFolders,
+  repairStacksIntegrity,
   type SearchQueryOptions,
 } from '../db.ts';
 import {
@@ -52,6 +54,13 @@ import {
   getLastTaskError,
 } from '../statusTracker.ts';
 import { getErrorMessage } from './utils.ts';
+import {
+  getAllTaskerNotifierStatus,
+  updateAllTaskerConfig,
+  notifyAllTaskerBackupComplete,
+  sendAllTaskerMessage,
+  type AllTaskerNotifierConfig,
+} from '../alltaskerNotifier.ts';
 
 const router = express.Router();
 
@@ -294,9 +303,34 @@ export function getLocalIpAddresses(): string[] {
   return [...lanIps, ...otherIps];
 }
 
-// 1. System Stats & Overview (Single-pass aggregation + indexed tag count for 100k+ scale)
+interface StatsCountsSnapshot {
+  totalActive: number;
+  totalImages: number;
+  totalVideos: number;
+  totalAnimations: number;
+  totalPdfs: number;
+  totalUntagged: number;
+  totalFavorites: number;
+  totalTrash: number;
+  totalSize: number;
+}
+
+let statsCountsCache: { stamp: string; counts: StatsCountsSnapshot } | null = null;
+
+// 1. System Stats & Overview (Single-pass aggregation + DB-stamp zero-staleness cache)
 router.get('/stats', (_req, res) => {
   try {
+    const dbStamp = getDbChangeStamp();
+    if (statsCountsCache && statsCountsCache.stamp === dbStamp) {
+      res.json({
+        ...statsCountsCache.counts,
+        rootDir: ROOT_DIR,
+        localIps: getLocalIpAddresses(),
+        scanState,
+      });
+      return;
+    }
+
     const statsRow = db
       .prepare(`
         SELECT
@@ -332,8 +366,7 @@ router.get('/stats', (_req, res) => {
 
     const totalActive = statsRow.totalActive || 0;
     const totalUntagged = Math.max(0, totalActive - (taggedRow?.taggedActive || 0));
-
-    res.json({
+    const counts: StatsCountsSnapshot = {
       totalActive,
       totalImages: statsRow.totalImages || 0,
       totalVideos: statsRow.totalVideos || 0,
@@ -343,6 +376,11 @@ router.get('/stats', (_req, res) => {
       totalFavorites: statsRow.totalFavorites || 0,
       totalTrash: statsRow.totalTrash || 0,
       totalSize: statsRow.totalSize || 0,
+    };
+    statsCountsCache = { stamp: dbStamp, counts };
+
+    res.json({
+      ...counts,
       rootDir: ROOT_DIR,
       localIps: getLocalIpAddresses(),
       scanState,
@@ -364,7 +402,10 @@ function toIsoTimestamp(raw: string | null | undefined): string | null {
 }
 
 /** ステータス監視用・バックアップ処理の共通トラッキングラッパー */
-export function runTrackedBackup(customDestDir?: string) {
+export function runTrackedBackup(
+  customDestDir?: string,
+  trigger: 'startup' | 'periodic' | 'manual' = 'manual'
+) {
   const taskId = `backup-${Date.now()}`;
   startTrackedTask({
     id: taskId,
@@ -377,6 +418,11 @@ export function runTrackedBackup(customDestDir?: string) {
   try {
     const result = createDatabaseBackup(customDestDir, 10);
     updateTrackedTask(taskId, { processed: 1, detail: result.filename });
+    void notifyAllTaskerBackupComplete({
+      filename: result.filename,
+      sizeBytes: result.size,
+      trigger,
+    });
     return result;
   } catch (err) {
     recordTaskError('backup', err);
@@ -466,6 +512,7 @@ router.get('/status', (_req, res) => {
         lastError: getLastTaskError(),
         activeTasks: getActiveTasks(),
       },
+      alltasker: getAllTaskerNotifierStatus(),
       lastUpdatedAt,
     });
   } catch (err: unknown) {
@@ -894,17 +941,55 @@ router.post('/folders', async (req, res) => {
 
 router.delete('/folders/:id', (req, res) => {
   const id = Number(req.params.id);
-  const deleteFolderTx = db.transaction(() => {
-    db.prepare(`
-      DELETE FROM file_tags
-      WHERE file_id IN (SELECT id FROM files WHERE folder_id = ?)
-    `).run(id);
-    db.prepare('DELETE FROM files WHERE folder_id = ?').run(id);
-    db.prepare('DELETE FROM watched_folders WHERE id = ? AND is_default_inbox = 0').run(id);
-  });
-  deleteFolderTx();
-  startFolderWatchers();
-  res.json({ ok: true });
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid folder ID' });
+    return;
+  }
+
+  try {
+    const folder = db
+      .prepare('SELECT id, is_default_inbox FROM watched_folders WHERE id = ?')
+      .get(id) as { id: number; is_default_inbox: number } | undefined;
+    if (!folder) {
+      res.status(404).json({ error: 'Folder not found' });
+      return;
+    }
+    if (folder.is_default_inbox === 1) {
+      res.status(400).json({ error: 'デフォルトインボックスフォルダは削除できません' });
+      return;
+    }
+
+    const deleteFolderTx = db.transaction(() => {
+      const affectedStacks = db
+        .prepare('SELECT DISTINCT stack_id FROM files WHERE folder_id = ? AND stack_id IS NOT NULL')
+        .all(id) as Array<{ stack_id: number }>;
+
+      db.prepare(`
+        DELETE FROM file_tags
+        WHERE file_id IN (SELECT id FROM files WHERE folder_id = ?)
+      `).run(id);
+      db.prepare(`
+        DELETE FROM ignored_duplicates
+        WHERE file_id_a IN (SELECT id FROM files WHERE folder_id = ?)
+           OR file_id_b IN (SELECT id FROM files WHERE folder_id = ?)
+      `).run(id, id);
+      db.prepare('DELETE FROM files WHERE folder_id = ?').run(id);
+      db.prepare('DELETE FROM watched_folders WHERE id = ? AND is_default_inbox = 0').run(id);
+
+      if (affectedStacks.length > 0) {
+        repairStacksIntegrity(
+          affectedStacks.map((s) => s.stack_id),
+          { dissolveSingleMember: true }
+        );
+      }
+    });
+    deleteFolderTx();
+    startFolderWatchers();
+    res.json({ ok: true });
+  } catch (err: unknown) {
+    console.error('[Folders] DELETE /folders/:id error:', err);
+    res.status(500).json({ error: getErrorMessage(err) });
+  }
 });
 
 router.post('/scan', (_req, res) => {
@@ -1419,6 +1504,54 @@ router.post(['/system/resolve-ghost-manual', '/maintenance/resolve-ghost-manual'
     res.json({ success: true, action, ghostId, targetFileId });
   } catch (err: unknown) {
     console.error('[GhostManual] Error resolving ghost manually:', err);
+    res.status(500).json({ error: getErrorMessage(err) });
+  }
+});
+
+// 12. AllTasker AI Notification Feed Settings & Test Routes
+router.get('/system/alltasker', (_req, res) => {
+  try {
+    res.json({ ok: true, ...getAllTaskerNotifierStatus() });
+  } catch (err: unknown) {
+    res.status(500).json({ error: getErrorMessage(err) });
+  }
+});
+
+router.put('/system/alltasker', (req, res) => {
+  try {
+    const body = (req.body || {}) as Partial<AllTaskerNotifierConfig>;
+    updateAllTaskerConfig(body);
+    res.json({ ok: true, ...getAllTaskerNotifierStatus() });
+  } catch (err: unknown) {
+    res.status(500).json({ error: getErrorMessage(err) });
+  }
+});
+
+router.post('/system/alltasker/test', async (req, res) => {
+  try {
+    const title =
+      typeof req.body?.title === 'string' && req.body.title.trim()
+        ? req.body.title.trim()
+        : 'Archivolt 接続テスト';
+    const body =
+      typeof req.body?.body === 'string' && req.body.body.trim()
+        ? req.body.body.trim()
+        : 'Archivolt からの AllTasker AI フィード疎通テスト通知です。';
+    const result = await sendAllTaskerMessage(
+      {
+        kind: 'info',
+        title,
+        body,
+        meta: { event: 'test' },
+      },
+      { forceWhenDisabled: true }
+    );
+    res.json({
+      ok: result.sent,
+      result,
+      status: getAllTaskerNotifierStatus(),
+    });
+  } catch (err: unknown) {
     res.status(500).json({ error: getErrorMessage(err) });
   }
 });

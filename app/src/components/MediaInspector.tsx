@@ -10,6 +10,7 @@ import {
   Fingerprint,
   Trash2,
   RotateCw,
+  Sparkles,
 } from 'lucide-react';
 import type { MediaFileItem, TagItem, FileTagBadge } from '../types.ts';
 import { HierarchicalTagPicker } from './HierarchicalTagPicker.tsx';
@@ -22,6 +23,7 @@ export interface MediaInspectorProps {
   onToggleFavorite?: (fileId: number, isFavorite?: boolean) => void | Promise<void>;
   onTrashSingle?: (fileId: number) => Promise<void> | void;
   onRotateFile?: (fileId: number, nextRotation: number) => Promise<void> | void;
+  onOpenAiSimilar?: (file: MediaFileItem) => void;
   onClose?: () => void;
   className?: string;
   tagWeightMap?: Map<number, number>;
@@ -34,6 +36,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
   onToggleFavorite,
   onTrashSingle,
   onRotateFile,
+  onOpenAiSimilar,
   onClose,
   className = '',
   tagWeightMap,
@@ -207,6 +210,20 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
           </div>
         )}
       </div>
+
+      {/* AI Visual Similarity Search */}
+      {file.media_type === 'image' && onOpenAiSimilar && (
+        <div className="pt-3 border-t border-[#2e2e34]">
+          <button
+            type="button"
+            onClick={() => onOpenAiSimilar(file)}
+            className="w-full py-2 px-3 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/50 text-violet-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+            <span>AI類似検索（構図・絵柄）</span>
+          </button>
+        </div>
+      )}
 
       {/* 5. Danger Zone / Actions */}
       {onTrashSingle && (

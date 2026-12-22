@@ -6,7 +6,7 @@ import type {
   SearchQueryState,
 } from '../types.ts';
 
-export type ActivePageView = 'gallery' | 'tag-manager' | 'smart-list-manager';
+export type ActivePageView = 'gallery' | 'tag-manager' | 'smart-list-manager' | 'sandbox';
 
 export const DEFAULT_QUERY: SearchQueryState = {
   includeMode: 'AND',
@@ -119,7 +119,15 @@ export function parseUrlState(): InitialUrlState {
     const params = new URLSearchParams(window.location.search);
     const viewParam = params.get('view');
     let initialView: ActivePageView = 'gallery';
-    if (viewParam === 'tag-manager') {
+    if (
+      import.meta.env.DEV &&
+      (viewParam === 'sandbox' ||
+        window.location.pathname === '/sandbox' ||
+        window.location.pathname.startsWith('/sandbox/') ||
+        window.location.hash === '#sandbox')
+    ) {
+      initialView = 'sandbox';
+    } else if (viewParam === 'tag-manager') {
       initialView = 'tag-manager';
     } else if (viewParam === 'smart-list-manager') {
       initialView = 'smart-list-manager';
@@ -254,7 +262,7 @@ export function buildCurrentUrl(page: ActivePageView, q: SearchQueryState): stri
   if (typeof window === 'undefined') return '';
   try {
     const qs = buildQueryString(page, q);
-    const base = window.location.pathname;
+    const base = window.location.pathname.startsWith('/sandbox') ? '/' : window.location.pathname;
     return qs ? `${base}?${qs}` : base;
   } catch {
     return window.location.pathname;

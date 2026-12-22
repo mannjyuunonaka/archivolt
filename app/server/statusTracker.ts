@@ -5,6 +5,8 @@
 
 export type BackgroundTaskType = 'scan' | 'thumbnail' | 'backup' | 'ai';
 
+import { notifyAllTaskerTaskError } from './alltaskerNotifier.ts';
+
 export interface ActiveTaskInfo {
   id: string;
   type: BackgroundTaskType;
@@ -50,6 +52,7 @@ export function finishTrackedTask(id: string): void {
 export function recordTaskError(context: string, err: unknown): void {
   const msg = err instanceof Error ? err.message : String(err);
   lastErrorMessage = `[${context}] ${msg}`;
+  void notifyAllTaskerTaskError(context, err);
 }
 
 /**

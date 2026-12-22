@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   Pin,
   Tag as TagIcon,
@@ -10,15 +10,19 @@ import {
   Plus,
   ChevronUp,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Layers,
   Film,
   Sparkles,
   Check,
+  BookOpen,
   Download,
   Loader2,
 } from 'lucide-react';
 import type { TagItem, MediaFileItem, TagPresetItem } from '../types.ts';
 import { isLightColor } from '../constants/tagColors.ts';
+import { formatDownloadBytes } from '../utils/downloadHelper.ts';
 
 interface BatchActionDockProps {
   selectedIds: Set<number>;
@@ -36,9 +40,110 @@ interface BatchActionDockProps {
   onBatchTagToggle: (tagId: number, action: 'add' | 'remove') => Promise<void>;
   onCreateStack?: (fileIds: number[]) => Promise<void> | void;
   onDissolveSelectedStacks?: (fileIds: number[]) => Promise<void> | void;
+  onOpenBookMetaModal?: () => void;
+  onBatchDownload?: (fileIds: number[]) => Promise<void> | void;
+  isDownloading?: boolean;
   onBatchTrash: (restore: boolean) => Promise<void>;
   onEmptyTrashSelected: () => Promise<void>;
 }
+
+interface HorizontalScrollStripProps {
+  children: React.ReactNode;
+  className?: string;
+  scrollKey?: string | number;
+  ariaLabel?: string;
+}
+
+/**
+ * 大量のタグ候補・選択中タグ・サムネイルが幅に収まらない場合に、
+ * はみ出し時のみ左右スクロールボタン（‹ / ›）を表示し、PCホイール横スクロールにも対応するストリップ
+ */
+const HorizontalScrollStrip: React.FC<HorizontalScrollStripProps> = ({
+  children,
+  className = '',
+  scrollKey,
+  ariaLabel,
+}) => {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateScrollEdges = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(maxScroll > 2 && el.scrollLeft < maxScroll - 2);
+  }, []);
+
+  useEffect(() => {
+    updateScrollEdges();
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const ro = new ResizeObserver(() => {
+      updateScrollEdges();
+    });
+    ro.observe(el);
+    window.addEventListener('resize', updateScrollEdges);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateScrollEdges);
+    };
+  }, [updateScrollEdges, scrollKey]);
+
+  const scrollByDirection = (dir: -1 | 1) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const step = Math.max(180, Math.round(el.clientWidth * 0.65));
+    el.scrollBy({ left: dir * step, behavior: 'smooth' });
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = scrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth + 2) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      el.scrollLeft += e.deltaY;
+      updateScrollEdges();
+      e.preventDefault();
+    }
+  };
+
+  return (
+    <div className="relative flex items-center min-w-0 max-w-full">
+      {canScrollLeft && (
+        <button
+          type="button"
+          onClick={() => scrollByDirection(-1)}
+          aria-label={ariaLabel ? `${ariaLabel}を左へスクロール` : '左へスクロール'}
+          title="左へスクロール"
+          className="absolute left-0 z-10 h-full px-1 flex items-center justify-center rounded-l-md bg-gradient-to-r from-bg-raised via-bg-raised/95 to-transparent text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+        >
+          <ChevronLeft className="w-4 h-4 shrink-0" />
+        </button>
+      )}
+      <div
+        ref={scrollRef}
+        onScroll={updateScrollEdges}
+        onWheel={handleWheel}
+        className={`flex items-center overflow-x-auto scrollbar-none min-w-0 w-full ${className}`}
+      >
+        {children}
+      </div>
+      {canScrollRight && (
+        <button
+          type="button"
+          onClick={() => scrollByDirection(1)}
+          aria-label={ariaLabel ? `${ariaLabel}を右へスクロール` : '右へスクロール'}
+          title="右へスクロール"
+          className="absolute right-0 z-10 h-full px-1 flex items-center justify-center rounded-r-md bg-gradient-to-l from-bg-raised via-bg-raised/95 to-transparent text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+        >
+          <ChevronRight className="w-4 h-4 shrink-0" />
+        </button>
+      )}
+    </div>
+  );
+};
 
 export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
   selectedIds,
@@ -56,71 +161,15 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
   onBatchTagToggle,
   onCreateStack,
   onDissolveSelectedStacks,
+  onOpenBookMetaModal,
+  onBatchDownload,
+  isDownloading = false,
   onBatchTrash,
   onEmptyTrashSelected,
 }) => {
   const [showAllTagsPicker, setShowAllTagsPicker] = useState(false);
   const [showTrayThumbnails, setShowTrayThumbnails] = useState(false);
   const [tagSearch, setTagSearch] = useState('');
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-
-  const handleBatchDownload = async () => {
-    const ids = Array.from(selectedIds);
-    if (ids.length === 0 || isDownloading) return;
-    setDownloadError(null);
-
-    if (ids.length === 1) {
-      const a = document.createElement('a');
-      a.href = `/api/files/${ids[0]}/download`;
-      a.download = selectedFiles[0]?.filename || '';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      return;
-    }
-
-    setIsDownloading(true);
-    try {
-      const res = await fetch('/api/files/download-zip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      });
-      if (!res.ok) {
-        let message = 'ZIPダウンロードに失敗しました';
-        try {
-          const data = (await res.json()) as { error?: string };
-          if (data?.error) message = data.error;
-        } catch {}
-        setDownloadError(message);
-        return;
-      }
-
-      const blob = await res.blob();
-      const cd = res.headers.get('Content-Disposition') || '';
-      const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(cd);
-      const asciiMatch = /filename="([^"]+)"/i.exec(cd);
-      const downloadName = utf8Match
-        ? decodeURIComponent(utf8Match[1])
-        : asciiMatch
-          ? asciiMatch[1]
-          : `archivolt-download-${ids.length}.zip`;
-
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = downloadName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    } catch (err) {
-      setDownloadError(err instanceof Error ? err.message : 'ZIPダウンロードに失敗しました');
-    } finally {
-      setIsDownloading(false);
-    }
-  };
 
   // 画面外の選択中ファイルも消えないよう、Mapキャッシュを優先して全選択オブジェクトを再構築
   const selectedFiles = useMemo(() => {
@@ -166,6 +215,11 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
 
   const hasStackedItems = useMemo(
     () => selectedFiles.some((f) => Boolean(f.stack_id)),
+    [selectedFiles]
+  );
+
+  const selectedTotalBytes = useMemo(
+    () => selectedFiles.reduce((sum, f) => sum + (f.file_size || 0), 0),
     [selectedFiles]
   );
 
@@ -221,7 +275,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
   };
 
   return (
-    <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-[820px] z-30 rounded-2xl bg-bg-raised/95 backdrop-blur-2xl border border-border-strong shadow-2xl p-3 flex flex-col gap-2.5 animate-in fade-in slide-in-from-bottom-4 duration-150">
+    <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-[820px] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-y-contain custom-scrollbar z-30 rounded-2xl bg-bg-raised/95 backdrop-blur-2xl border border-border-strong shadow-2xl p-3 flex flex-col gap-2.5 animate-in fade-in slide-in-from-bottom-4 duration-150">
       {/* 1. Selection Tray (Thumbnail Strip / Persistent Little Window) */}
       <div className="rounded-lg bg-bg-sunken/95 border border-border-default p-2 flex flex-col gap-1.5 shadow-inner">
         <div className="flex items-center justify-between px-1">
@@ -253,7 +307,11 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
 
         {/* Horizontal Thumbnails Carousel / Strip */}
         {showTrayThumbnails && (
-          <div className="flex items-center gap-2 overflow-x-auto py-1 px-0.5 custom-scrollbar max-h-24">
+          <HorizontalScrollStrip
+            scrollKey={selectedFiles.length}
+            ariaLabel="選択中サムネイル"
+            className="gap-2 py-1 px-0.5 max-h-24"
+          >
             {selectedFiles.map((file) => {
               const hash = file.content_hash || file.file_hash;
               const thumbUrl = file.thumbnail_path
@@ -302,16 +360,20 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                 </div>
               );
             })}
-          </div>
+          </HorizontalScrollStrip>
         )}
       </div>
 
       {/* 2. Top Row: Pinned (Favorite) Quick Tag Bar with 1-Click Preset Pills */}
       {!isTrashView && (
-        <div className="space-y-1.5 pb-1.5 border-b border-border-subtle">
+        <div className="space-y-1.5 pb-1.5 border-b border-border-subtle min-w-0">
           {/* Preset Pill Row (if presets exist) */}
           {tagPresets.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+            <HorizontalScrollStrip
+              scrollKey={`presets-${tagPresets.length}`}
+              ariaLabel="タグプリセット"
+              className="gap-1.5 pb-0.5"
+            >
               <span className="text-[10px] font-semibold text-zinc-400 flex items-center gap-1 shrink-0">
                 <Sparkles className="w-3 h-3 text-amber-400" />
                 <span>プリセット:</span>
@@ -334,11 +396,15 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   </button>
                 );
               })}
-            </div>
+            </HorizontalScrollStrip>
           )}
 
           {/* Pinned & Common Tag Buttons Row */}
-          <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 scrollbar-none">
+          <HorizontalScrollStrip
+            scrollKey={`tags-${pinnedTags.length}-${commonUnpinnedTags.length}-${selectedIds.size}`}
+            ariaLabel="一括付与・共通タグ"
+            className="gap-1.5 py-0.5"
+          >
             <span className="text-[11px] font-semibold text-amber-400 flex items-center gap-1 shrink-0">
               <Pin className="w-3.5 h-3.5" />
               <span>一括付与/解除:</span>
@@ -437,7 +503,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                 左サイドバーまたは上のプリセットからピン留めタグを選択できます
               </span>
             )}
-          </div>
+          </HorizontalScrollStrip>
         </div>
       )}
 
@@ -516,16 +582,52 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
             <Square className="w-3.5 h-3.5" />
             解除
           </button>
-          {downloadError && (
-            <span className="text-[11px] text-rose-300 bg-rose-500/15 border border-rose-500/30 px-2 py-1 rounded-md">
-              {downloadError}
-            </span>
-          )}
         </div>
 
         <div className="flex items-center flex-wrap gap-2">
           {!isTrashView ? (
             <>
+              {/* Direct / Multi-File ZIP Download */}
+              {selectedIds.size >= 1 && onBatchDownload && (
+                <button
+                  type="button"
+                  disabled={isDownloading}
+                  onClick={() => void onBatchDownload(Array.from(selectedIds))}
+                  className="px-3 py-1.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/45 disabled:opacity-60 disabled:cursor-wait text-sky-100 border border-sky-400/50 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  title={
+                    selectedIds.size === 1
+                      ? `選択した元ファイルを直接ダウンロード${selectedTotalBytes > 0 ? ` (${formatDownloadBytes(selectedTotalBytes)})` : ''}`
+                      : `選択した ${selectedIds.size} 件を ZIP にまとめてダウンロード${selectedTotalBytes > 0 ? ` (合計約 ${formatDownloadBytes(selectedTotalBytes)})` : ''}`
+                  }
+                >
+                  {isDownloading ? (
+                    <Loader2 className="w-3.5 h-3.5 text-sky-300 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5 text-sky-300" />
+                  )}
+                  <span>
+                    {isDownloading
+                      ? '準備中…'
+                      : selectedIds.size >= 2
+                      ? 'ZIPダウンロード'
+                      : 'ダウンロード'}
+                  </span>
+                </button>
+              )}
+
+              {/* Book Metadata & Volume Batch Edit */}
+              {selectedIds.size >= 1 && onOpenBookMetaModal && (
+                <button
+                  type="button"
+                  onClick={onOpenBookMetaModal}
+                  className="px-3 py-1.5 rounded-lg bg-teal-600/30 hover:bg-teal-600/45 text-teal-200 border border-teal-500/50 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  title="選択したファイルの作者・原作・シリーズ・何巻目かを一括設定します"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-teal-300" />
+                  <span>書誌・巻数設定</span>
+                </button>
+              )}
+
               {/* Stack Actions */}
               {selectedIds.size >= 2 && onCreateStack && (
                 <button
@@ -561,31 +663,6 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
               >
                 <TagIcon className="w-3.5 h-3.5" />
                 全タグから選択
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleBatchDownload()}
-                disabled={isDownloading}
-                className="px-3 py-1.5 rounded-lg bg-sky-600/85 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                title={
-                  selectedIds.size === 1
-                    ? '選択したファイルをダウンロード'
-                    : `選択した${selectedIds.size}件をZIPで一括ダウンロード`
-                }
-                data-testid="batch-download-btn"
-              >
-                {isDownloading ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {isDownloading
-                    ? 'ZIP作成中...'
-                    : selectedIds.size === 1
-                      ? 'ダウンロード'
-                      : `ZIP保存 (${selectedIds.size}件)`}
-                </span>
               </button>
               <button
                 type="button"

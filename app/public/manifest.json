@@ -1,18 +1,59 @@
 {
+  "id": "/",
   "name": "Archivolt",
   "short_name": "Archivolt",
   "description": "ローカル完結型メディア・資料アーカイブ管理システム",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#121214",
-  "theme_color": "#121214",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#0f1014",
+  "theme_color": "#0f1014",
   "orientation": "any",
   "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "お気に入り",
+      "short_name": "お気に入り",
+      "url": "/?fav=1",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "PDF本棚",
+      "short_name": "PDF本棚",
+      "url": "/?type=pdf",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "タグ管理",
+      "short_name": "タグ管理",
+      "url": "/#tag-manager",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }
