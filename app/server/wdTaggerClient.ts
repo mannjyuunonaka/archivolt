@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MODELS_DIR } from './paths.ts';
 import type { WdPredictedTag } from './wdTaggerWorker.ts';
+import { getAiWorkerIdleMs, resolveWorkerEntry } from './workerPaths.ts';
 
 export const WD_TAGGER_MODEL_VERSION = 'SmilingWolf/wd-eva02-large-tagger-v3';
 const WD_MODEL_SUBDIR = 'wd-eva02-large-tagger-v3';
@@ -14,6 +15,8 @@ interface PendingRequest {
 }
 
 let workerInstance: Worker | null = null;
+let idleTimer: NodeJS.Timeout | null = null;
+let terminatingPromise: Promise<void> | null = null;
 let nextRequestId = 1;
 const pendingRequests = new Map<number, PendingRequest>();
 
@@ -52,21 +55,109 @@ export function getWdTaggerProviderSummary() {
   };
 }
 
+function clearIdleTimer(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleUnload(): void {
+  clearIdleTimer();
+  const idleMs = getAiWorkerIdleMs();
+  if (idleMs <= 0 || !workerInstance) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (pendingRequests.size === 0 && workerInstance) {
+      void terminateWdTaggerWorker('idle');
+    }
+  }, idleMs);
+  if (typeof idleTimer.unref === 'function') {
+    idleTimer.unref();
+  }
+}
+
 function updateRefState(): void {
-  if (!workerInstance) return;
+  if (!workerInstance) {
+    clearIdleTimer();
+    return;
+  }
   if (pendingRequests.size > 0) {
+    clearIdleTimer();
     workerInstance.ref();
   } else {
     workerInstance.unref();
+    scheduleIdleUnload();
   }
+}
+
+export async function terminateWdTaggerWorker(reason = 'shutdown'): Promise<void> {
+  clearIdleTimer();
+  if (terminatingPromise) {
+    await terminatingPromise;
+    return;
+  }
+  if (reason === 'idle' && pendingRequests.size > 0) {
+    return;
+  }
+  const w = workerInstance;
+  if (!w) return;
+
+  workerInstance = null;
+  cachedProvider.modelLoaded = false;
+
+  terminatingPromise = (async () => {
+    const shutdownReqId = nextRequestId++;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        w.off('message', onMsg);
+        w.off('exit', done);
+        resolve();
+      };
+      const onMsg = (msg: Record<string, unknown>) => {
+        if (msg.type === 'response' && Number(msg.requestId) === shutdownReqId) {
+          done();
+        }
+      };
+      const timeout = setTimeout(done, 2000);
+      if (typeof timeout.unref === 'function') {
+        timeout.unref();
+      }
+      w.on('message', onMsg);
+      w.once('exit', done);
+      try {
+        w.postMessage({ type: 'shutdown', requestId: shutdownReqId });
+      } catch {
+        done();
+      }
+    });
+
+    try {
+      await w.terminate();
+    } catch {
+      // ignore terminate errors
+    }
+
+    if (reason === 'idle') {
+      console.log('[WD-Tagger Client] Unloaded idle WD-EVA02 worker to release DirectML/ONNX memory');
+    }
+  })().finally(() => {
+    terminatingPromise = null;
+  });
+
+  await terminatingPromise;
 }
 
 function ensureWdTaggerWorker(): Worker {
   if (workerInstance) return workerInstance;
 
-  const workerUrl = new URL('./wdTaggerWorker.ts', import.meta.url);
+  const { url: workerUrl, execArgv } = resolveWorkerEntry('wdTaggerWorker', import.meta.url);
   const w = new Worker(workerUrl, {
-    execArgv: process.execArgv,
+    execArgv,
     workerData: { modelsDir: MODELS_DIR },
   });
 
@@ -98,6 +189,7 @@ function ensureWdTaggerWorker(): Worker {
 
   const handleFatal = (err: Error) => {
     if (workerInstance === w) {
+      clearIdleTimer();
       workerInstance = null;
       cachedProvider.modelLoaded = false;
     }
@@ -127,17 +219,26 @@ function ensureWdTaggerWorker(): Worker {
   return w;
 }
 
-export async function warmupWdTaggerInWorker(): Promise<{
-  provider: string;
-  isGpu: boolean;
-}> {
-  const res = await new Promise<Record<string, unknown>>((resolve, reject) => {
+async function sendWdTaggerRequest(
+  payload: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (terminatingPromise) {
+    await terminatingPromise;
+  }
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
     const w = ensureWdTaggerWorker();
     const requestId = nextRequestId++;
     pendingRequests.set(requestId, { resolve, reject });
     updateRefState();
-    w.postMessage({ type: 'warmup', requestId });
+    w.postMessage({ ...payload, requestId });
   });
+}
+
+export async function warmupWdTaggerInWorker(): Promise<{
+  provider: string;
+  isGpu: boolean;
+}> {
+  const res = await sendWdTaggerRequest({ type: 'warmup' });
   return {
     provider: String(res.provider || cachedProvider.provider),
     isGpu: Boolean(res.isGpu),
@@ -153,19 +254,12 @@ export async function predictWdTagsInWorker(
   }
 ): Promise<Array<{ fileId: number; tags: WdPredictedTag[] }>> {
   if (items.length === 0) return [];
-  const res = await new Promise<Record<string, unknown>>((resolve, reject) => {
-    const w = ensureWdTaggerWorker();
-    const requestId = nextRequestId++;
-    pendingRequests.set(requestId, { resolve, reject });
-    updateRefState();
-    w.postMessage({
-      type: 'predict_batch',
-      requestId,
-      items,
-      generalThreshold: options?.generalThreshold ?? 0.35,
-      characterThreshold: options?.characterThreshold ?? 0.7,
-      maxTags: options?.maxTags ?? 32,
-    });
+  const res = await sendWdTaggerRequest({
+    type: 'predict_batch',
+    items,
+    generalThreshold: options?.generalThreshold ?? 0.35,
+    characterThreshold: options?.characterThreshold ?? 0.7,
+    maxTags: options?.maxTags ?? 32,
   });
 
   return (res.predictions as Array<{ fileId: number; tags: WdPredictedTag[] }>) || [];

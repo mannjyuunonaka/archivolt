@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { getMediaWorkerIdleMs, resolveWorkerEntry } from './workerPaths.ts';
 
 interface PendingMediaRequest {
   resolve: (result: { width: number; height: number }) => void;
@@ -6,24 +7,82 @@ interface PendingMediaRequest {
 }
 
 let workerInstance: Worker | null = null;
+let idleTimer: NodeJS.Timeout | null = null;
+let terminatingPromise: Promise<void> | null = null;
 let nextRequestId = 1;
 const pendingRequests = new Map<number, PendingMediaRequest>();
 
+function clearIdleTimer(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleUnload(): void {
+  clearIdleTimer();
+  const idleMs = getMediaWorkerIdleMs();
+  if (idleMs <= 0 || !workerInstance) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (pendingRequests.size === 0 && workerInstance) {
+      void terminateMediaWorker('idle');
+    }
+  }, idleMs);
+  if (typeof idleTimer.unref === 'function') {
+    idleTimer.unref();
+  }
+}
+
 function updateRefState(): void {
-  if (!workerInstance) return;
+  if (!workerInstance) {
+    clearIdleTimer();
+    return;
+  }
   if (pendingRequests.size > 0) {
+    clearIdleTimer();
     workerInstance.ref();
   } else {
     workerInstance.unref();
+    scheduleIdleUnload();
   }
+}
+
+export async function terminateMediaWorker(reason = 'shutdown'): Promise<void> {
+  clearIdleTimer();
+  if (terminatingPromise) {
+    await terminatingPromise;
+    return;
+  }
+  if (reason === 'idle' && pendingRequests.size > 0) {
+    return;
+  }
+  const w = workerInstance;
+  if (!w) return;
+
+  workerInstance = null;
+  terminatingPromise = (async () => {
+    try {
+      await w.terminate();
+    } catch {
+      // ignore terminate errors
+    }
+    if (reason === 'idle') {
+      console.log('[MediaWorker] Unloaded idle media worker');
+    }
+  })().finally(() => {
+    terminatingPromise = null;
+  });
+
+  await terminatingPromise;
 }
 
 function ensureMediaWorker(): Worker {
   if (workerInstance) return workerInstance;
 
-  const workerUrl = new URL('./mediaWorker.ts', import.meta.url);
+  const { url: workerUrl, execArgv } = resolveWorkerEntry('mediaWorker', import.meta.url);
   const w = new Worker(workerUrl, {
-    execArgv: process.execArgv,
+    execArgv,
   });
 
   w.on('message', (msg: Record<string, unknown>) => {
@@ -47,6 +106,7 @@ function ensureMediaWorker(): Worker {
 
   const handleFatal = (err: Error) => {
     if (workerInstance === w) {
+      clearIdleTimer();
       workerInstance = null;
     }
     for (const [, pending] of pendingRequests.entries()) {
@@ -74,21 +134,32 @@ function ensureMediaWorker(): Worker {
   return w;
 }
 
-export function processStandardImageInWorker(
-  filePath: string,
-  thumbAbsPath: string
+async function sendMediaRequest(
+  payload: Record<string, unknown>
 ): Promise<{ width: number; height: number }> {
+  if (terminatingPromise) {
+    await terminatingPromise;
+  }
   return new Promise((resolve, reject) => {
     const w = ensureMediaWorker();
     const requestId = nextRequestId++;
     pendingRequests.set(requestId, { resolve, reject });
     updateRefState();
     w.postMessage({
-      type: 'process_standard_image',
+      ...payload,
       requestId,
-      filePath,
-      thumbAbsPath,
     });
+  });
+}
+
+export function processStandardImageInWorker(
+  filePath: string,
+  thumbAbsPath: string
+): Promise<{ width: number; height: number }> {
+  return sendMediaRequest({
+    type: 'process_standard_image',
+    filePath,
+    thumbAbsPath,
   });
 }
 
@@ -97,17 +168,10 @@ export function processHeicFallbackInWorker(
   thumbAbsPath: string,
   previewAbsPath: string | null
 ): Promise<{ width: number; height: number }> {
-  return new Promise((resolve, reject) => {
-    const w = ensureMediaWorker();
-    const requestId = nextRequestId++;
-    pendingRequests.set(requestId, { resolve, reject });
-    updateRefState();
-    w.postMessage({
-      type: 'process_heic_fallback',
-      requestId,
-      filePath,
-      thumbAbsPath,
-      previewAbsPath,
-    });
+  return sendMediaRequest({
+    type: 'process_heic_fallback',
+    filePath,
+    thumbAbsPath,
+    previewAbsPath,
   });
 }

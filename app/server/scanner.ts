@@ -16,6 +16,8 @@ export {
   uploadIgnoredPaths,
   markPathAsUploadIngesting,
   startFolderWatchers,
+  stopFolderWatchers,
+  getActiveWatcherCount,
   type ScanProgress,
 } from './scanner/ingester.ts';
 

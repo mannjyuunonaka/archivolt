@@ -130,6 +130,33 @@ async function ensureAssetDownloaded(
   return destPath;
 }
 
+function disposeTensorSafe(t: unknown): void {
+  try {
+    const disposable = t as { dispose?: () => void } | null | undefined;
+    if (disposable && typeof disposable.dispose === 'function') {
+      disposable.dispose();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function disposeTensorMap(map: Record<string, unknown> | null | undefined): void {
+  if (!map) return;
+  for (const val of Object.values(map)) {
+    disposeTensorSafe(val);
+  }
+}
+
+async function releaseSessionSafe(session: ort.InferenceSession | null | undefined): Promise<void> {
+  if (!session) return;
+  try {
+    await session.release();
+  } catch {
+    // ignore
+  }
+}
+
 // Serialize all GPU/CPU ONNX session.run calls inside this dedicated worker thread
 let workerInferenceQueue: Promise<unknown> = Promise.resolve();
 
@@ -242,10 +269,21 @@ async function ensureVisionSession(): Promise<ClipVisionState> {
             new Float32Array(CLIP_INPUT_FLOATS),
             [1, 3, CLIP_IMAGE_SIZE, CLIP_IMAGE_SIZE]
           );
-          const warmOut = await session.run({ [inputName]: warmTensor });
-          const embeds = warmOut[outputName];
-          if (!embeds || embeds.dims[embeds.dims.length - 1] !== CLIP_EMBEDDING_DIM) {
-            throw new Error(`Unexpected vision output shape: ${JSON.stringify(embeds?.dims)}`);
+          let warmOut: ort.InferenceSession.OnnxValueMapType | null = null;
+          let dimsValid = false;
+          let badDims: readonly number[] | undefined;
+          try {
+            warmOut = await session.run({ [inputName]: warmTensor });
+            const embeds = warmOut[outputName];
+            badDims = embeds?.dims;
+            dimsValid = Boolean(embeds && embeds.dims[embeds.dims.length - 1] === CLIP_EMBEDDING_DIM);
+          } finally {
+            disposeTensorSafe(warmTensor);
+            disposeTensorMap(warmOut);
+          }
+          if (!dimsValid) {
+            await releaseSessionSafe(session);
+            throw new Error(`Unexpected vision output shape: ${JSON.stringify(badDims)}`);
           }
 
           console.log(`[AI Worker] Initialized ${CLIP_MODEL_VERSION} vision using ${cand.label}`);
@@ -377,8 +415,17 @@ async function handleEmbedThumbnails(
           CLIP_IMAGE_SIZE,
           CLIP_IMAGE_SIZE,
         ]);
-        const outMap = await activeState.session.run({ [activeState.inputName]: inputTensor });
-        return outMap[activeState.outputName].data as Float32Array;
+        let outMap: ort.InferenceSession.OnnxValueMapType | null = null;
+        try {
+          outMap = await activeState.session.run({ [activeState.inputName]: inputTensor });
+          const raw = outMap[activeState.outputName].data as Float32Array;
+          const copied = new Float32Array(raw.length);
+          copied.set(raw);
+          return copied;
+        } finally {
+          disposeTensorSafe(inputTensor);
+          disposeTensorMap(outMap);
+        }
       };
 
       let rawOutput: Float32Array;
@@ -387,8 +434,10 @@ async function handleEmbedThumbnails(
       } catch (err) {
         if (state.isGpu && !visionForceCpu) {
           console.warn('[AI Worker] Vision GPU error; falling back to CPU:', err);
+          const prevSession = visionState?.session;
           visionForceCpu = true;
           visionState = null;
+          await releaseSessionSafe(prevSession);
           state = await ensureVisionSession();
           rawOutput = await runSerializedOnnx(() => runMicro(state));
         } else {
@@ -677,10 +726,21 @@ async function ensureTextSession(): Promise<ClipTextState> {
             mask[1] = 1n;
             warmFeeds.attention_mask = new ort.Tensor('int64', mask, [1, CLIP_CONTEXT_LENGTH]);
           }
-          const warmOut = await session.run(warmFeeds);
-          const embeds = warmOut[outputName];
-          if (!embeds || embeds.dims[embeds.dims.length - 1] !== CLIP_EMBEDDING_DIM) {
-            throw new Error(`Unexpected text output shape: ${JSON.stringify(embeds?.dims)}`);
+          let warmOut: ort.InferenceSession.OnnxValueMapType | null = null;
+          let dimsValid = false;
+          let badDims: readonly number[] | undefined;
+          try {
+            warmOut = await session.run(warmFeeds);
+            const embeds = warmOut[outputName];
+            badDims = embeds?.dims;
+            dimsValid = Boolean(embeds && embeds.dims[embeds.dims.length - 1] === CLIP_EMBEDDING_DIM);
+          } finally {
+            disposeTensorMap(warmFeeds);
+            disposeTensorMap(warmOut);
+          }
+          if (!dimsValid) {
+            await releaseSessionSafe(session);
+            throw new Error(`Unexpected text output shape: ${JSON.stringify(badDims)}`);
           }
 
           console.log(`[AI Worker] Initialized ${CLIP_MODEL_VERSION} text using ${cand.label}`);
@@ -738,8 +798,17 @@ async function handleEmbedTextTemplates(requestId: number, templates: string[]):
         [batchSize, CLIP_CONTEXT_LENGTH]
       );
     }
-    const outMap = await activeState.session.run(feeds);
-    return outMap[activeState.outputName].data as Float32Array;
+    let outMap: ort.InferenceSession.OnnxValueMapType | null = null;
+    try {
+      outMap = await activeState.session.run(feeds);
+      const raw = outMap[activeState.outputName].data as Float32Array;
+      const copied = new Float32Array(raw.length);
+      copied.set(raw);
+      return copied;
+    } finally {
+      disposeTensorMap(feeds);
+      disposeTensorMap(outMap);
+    }
   };
 
   let rawOut: Float32Array;
@@ -747,8 +816,10 @@ async function handleEmbedTextTemplates(requestId: number, templates: string[]):
     rawOut = await runSerializedOnnx(() => runBatch(state));
   } catch (err) {
     if (state.isGpu && !textForceCpu) {
+      const prevSession = textState?.session;
       textForceCpu = true;
       textState = null;
+      await releaseSessionSafe(prevSession);
       state = await ensureTextSession();
       rawOut = await runSerializedOnnx(() => runBatch(state));
     } else {
@@ -784,9 +855,22 @@ async function handleEmbedTextTemplates(requestId: number, templates: string[]):
 
 interface WorkerRequestMessage {
   requestId: number;
-  action: 'warmup_vision' | 'embed_thumbnails' | 'embed_text_templates';
+  action: 'warmup_vision' | 'embed_thumbnails' | 'embed_text_templates' | 'shutdown';
   items?: Array<{ fileId: number; thumbAbsPath: string }>;
   templates?: string[];
+}
+
+async function handleShutdown(): Promise<void> {
+  await runSerializedOnnx(async () => {
+    const prevVision = visionState?.session;
+    const prevText = textState?.session;
+    visionState = null;
+    textState = null;
+    tokenizerData = null;
+    bpeCache.clear();
+    await releaseSessionSafe(prevVision);
+    await releaseSessionSafe(prevText);
+  });
 }
 
 parentPort?.on('message', (msg: WorkerRequestMessage) => {
@@ -806,6 +890,13 @@ parentPort?.on('message', (msg: WorkerRequestMessage) => {
         await handleEmbedThumbnails(msg.requestId, msg.items || []);
       } else if (msg.action === 'embed_text_templates') {
         await handleEmbedTextTemplates(msg.requestId, msg.templates || []);
+      } else if (msg.action === 'shutdown') {
+        await handleShutdown();
+        parentPort?.postMessage({
+          type: 'response',
+          requestId: msg.requestId,
+          ok: true,
+        });
       } else {
         throw new Error(`Unknown worker action: ${String((msg as { action?: unknown }).action)}`);
       }

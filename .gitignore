@@ -3,6 +3,8 @@ node_modules/
 app/node_modules/
 dist/
 app/dist/
+dist-server/
+app/dist-server/
 .vite/
 app/.vite/
 
@@ -29,7 +31,7 @@ desktop.ini
 # Personal Environment Scripts, Backups & Internal Workspace Notes
 *.bat
 *.vbs
-scripts/
+/scripts/
 RESTORE_GUIDE.md
 spec.md
 PACKAGING_NOTES.md

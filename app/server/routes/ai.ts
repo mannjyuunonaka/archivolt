@@ -155,7 +155,7 @@ router.post('/ai/embed-job/stop', (_req, res) => {
 // 2. Background Batch CLIP Vector Computation API (SSD THUMBNAILS_DIR WebP only)
 router.post('/ai/embed-batch', async (req, res) => {
   if (isAiBatchJobRunning()) {
-    const counts = getEmbeddingCounts();
+    const counts = getEmbeddingCounts(CLIP_MODEL_VERSION);
     const providerInfo = getClipProviderSummary();
     res.status(409).json({
       ok: false,
@@ -231,7 +231,7 @@ router.post('/ai/embed-batch', async (req, res) => {
 
     if (candidates.length === 0) {
       sessionSkippedMissingThumbIds.clear();
-      const counts = getEmbeddingCounts();
+      const counts = getEmbeddingCounts(CLIP_MODEL_VERSION);
       res.json({
         ok: true,
         success: true,
@@ -290,7 +290,7 @@ router.post('/ai/embed-batch', async (req, res) => {
     }
 
     const nextCursorId = candidates[candidates.length - 1].id;
-    const counts = getEmbeddingCounts();
+    const counts = getEmbeddingCounts(CLIP_MODEL_VERSION);
 
     // Remaining rows strictly after nextCursorId (so missing-thumbnail rows never cause an infinite client loop)
     const remainingAfterCursor =
@@ -1482,7 +1482,11 @@ router.post('/ai/models/active', (req, res) => {
       res.status(400).json({ error: '選択されたモデルの ONNX ファイルが未配置です' });
       return;
     }
+    const prevModelId = getActiveEmbeddingModelId();
     setActiveEmbeddingModelId(modelId);
+    if (prevModelId !== modelId) {
+      dropModelVectorIndexFromMemory(prevModelId);
+    }
     const spec = EMBEDDING_MODELS[modelId];
     ensureVectorIndexLoaded(spec.id, spec.dim);
     res.json(buildAiModelsPayload());

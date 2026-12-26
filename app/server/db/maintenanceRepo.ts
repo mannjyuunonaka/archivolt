@@ -375,12 +375,15 @@ export function syncAnimationFlagsWithDb(db: Database.Database): {
       const fullPath = path.join(r.folder_path, r.relative_path);
       try {
         const fd = fs.openSync(fullPath, 'r');
-        const buf = Buffer.alloc(64);
-        fs.readSync(fd, buf, 0, 64, 0);
-        fs.closeSync(fd);
-        const str = buf.toString('latin1');
-        if (str.includes('ANIM') || (str.includes('VP8X') && Boolean(buf[20] & 0x02))) {
-          animWebpIds.push(r.id);
+        try {
+          const buf = Buffer.alloc(64);
+          fs.readSync(fd, buf, 0, 64, 0);
+          const str = buf.toString('latin1');
+          if (str.includes('ANIM') || (str.includes('VP8X') && Boolean(buf[20] & 0x02))) {
+            animWebpIds.push(r.id);
+          }
+        } finally {
+          fs.closeSync(fd);
         }
       } catch {
         // ignore missing or unreadable file

@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import chokidar, { type FSWatcher } from 'chokidar';
 import { db, repairStacksIntegrity } from '../db.ts';
 import {
   THUMBNAILS_DIR,
   resolvePortableFolderPath,
   normalizeSlashes,
 } from '../paths.ts';
+import {
+  createFolderWatchers,
+  type FolderWatcherController,
+} from './folderWatcher.ts';
 import { scheduleAutoAiIndexing } from '../aiAutoScheduler.ts';
 import { notifyAllTaskerScanComplete } from '../alltaskerNotifier.ts';
 import {
@@ -401,125 +404,63 @@ export function markPathAsUploadIngesting(absPath: string): void {
   }, 10000);
 }
 
-let activeWatcher: FSWatcher | null = null;
+let activeWatcherController: FolderWatcherController | null = null;
+
+export function getActiveWatcherCount(): number {
+  return activeWatcherController ? activeWatcherController.getActiveWatcherCount() : 0;
+}
+
+export function stopFolderWatchers(): void {
+  if (activeWatcherController) {
+    activeWatcherController.stop();
+    activeWatcherController = null;
+  }
+}
 
 export function startFolderWatchers(): void {
-  if (activeWatcher) {
-    void activeWatcher.close();
-  }
+  stopFolderWatchers();
 
   const folders = db
     .prepare('SELECT id, path FROM watched_folders WHERE enabled = 1')
     .all() as Array<{ id: number; path: string }>;
 
-  const watchMap = new Map<string, number>();
-  const watchPaths: string[] = [];
+  const watchTargets = folders
+    .map((folder) => ({
+      id: folder.id,
+      rootAbs: resolvePortableFolderPath(folder.path),
+    }))
+    .filter((target) => fs.existsSync(target.rootAbs));
 
-  for (const folder of folders) {
-    const abs = resolvePortableFolderPath(folder.path);
-    if (fs.existsSync(abs)) {
-      watchPaths.push(abs);
-      watchMap.set(abs, folder.id);
-    }
-  }
+  if (watchTargets.length === 0) return;
 
-  if (watchPaths.length === 0) return;
-
-  activeWatcher = chokidar.watch(watchPaths, {
-    ignoreInitial: true,
-    persistent: true,
-    awaitWriteFinish: {
-      stabilityThreshold: 800,
-      pollInterval: 200,
+  activeWatcherController = createFolderWatchers(watchTargets, {
+    shouldIgnorePath: (normPath) => uploadIgnoredPaths.has(normPath),
+    onFilePresent: async (folderId, rootAbs, filePath) => {
+      await ingestSingleFile(folderId, rootAbs, filePath);
+      scheduleAutoAiIndexing('watcher', 8000);
     },
-  });
-
-  activeWatcher.on('add', async (filePath) => {
-    const normPath = path.normalize(filePath);
-    if (uploadIgnoredPaths.has(normPath)) {
-      return;
-    }
-    if (isJellyfinArtworkOrMetadata(filePath)) return;
-    for (const [rootAbs, folderId] of watchMap.entries()) {
-      if (filePath.startsWith(rootAbs)) {
-        try {
-          await ingestSingleFile(folderId, rootAbs, filePath);
-          scheduleAutoAiIndexing('watcher', 8000);
-        } catch (err) {
-          console.error('[Watcher] Error ingesting added file:', err);
+    onFileMissing: (folderId, _rootAbs, _filePath, relativePath) => {
+      const row = db
+        .prepare('SELECT id, is_deleted, stack_id FROM files WHERE folder_id = ? AND relative_path = ?')
+        .get(folderId, relativePath) as
+        | { id: number; is_deleted: number; stack_id: number | null }
+        | undefined;
+      if (row && row.is_deleted === 0) {
+        const nowIso = new Date().toISOString();
+        db.prepare(
+          `UPDATE files
+           SET is_deleted = 1,
+               deleted_at = ?,
+               original_path_before_trash = ?
+           WHERE id = ? AND is_deleted = 0`
+        ).run(nowIso, `watcher_unlink:${relativePath}`, row.id);
+        if (row.stack_id) {
+          repairStacksIntegrity([row.stack_id], { dissolveSingleMember: false });
         }
-        break;
+        console.log(
+          `[Watcher] Soft-deleted missing file (metadata/tags/vectors preserved): ${relativePath} (id=${row.id})`
+        );
       }
-    }
-  });
-
-  activeWatcher.on('change', async (filePath) => {
-    const normPath = path.normalize(filePath);
-    if (uploadIgnoredPaths.has(normPath)) {
-      return;
-    }
-    if (isJellyfinArtworkOrMetadata(filePath)) return;
-    for (const [rootAbs, folderId] of watchMap.entries()) {
-      if (filePath.startsWith(rootAbs)) {
-        try {
-          await ingestSingleFile(folderId, rootAbs, filePath);
-          scheduleAutoAiIndexing('watcher', 8000);
-        } catch (err) {
-          console.error('[Watcher] Error ingesting changed file:', err);
-        }
-        break;
-      }
-    }
-  });
-
-  activeWatcher.on('unlink', async (filePath) => {
-    const normPath = path.normalize(filePath);
-    if (uploadIgnoredPaths.has(normPath)) {
-      return;
-    }
-    if (isJellyfinArtworkOrMetadata(filePath)) return;
-
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    if (fs.existsSync(filePath)) {
-      return;
-    }
-
-    for (const [rootAbs, folderId] of watchMap.entries()) {
-      if (filePath.startsWith(rootAbs)) {
-        if (!fs.existsSync(rootAbs)) {
-          console.warn(
-            `[Watcher] Skipped unlink because watched root is temporarily offline: ${rootAbs}`
-          );
-          break;
-        }
-        const relativePath = normalizeSlashes(path.relative(rootAbs, filePath));
-        try {
-          const row = db
-            .prepare('SELECT id, is_deleted, stack_id FROM files WHERE folder_id = ? AND relative_path = ?')
-            .get(folderId, relativePath) as
-            | { id: number; is_deleted: number; stack_id: number | null }
-            | undefined;
-          if (row && row.is_deleted === 0) {
-            const nowIso = new Date().toISOString();
-            db.prepare(
-              `UPDATE files
-               SET is_deleted = 1,
-                   deleted_at = ?,
-                   original_path_before_trash = ?
-               WHERE id = ? AND is_deleted = 0`
-            ).run(nowIso, `watcher_unlink:${relativePath}`, row.id);
-            if (row.stack_id) {
-              repairStacksIntegrity([row.stack_id], { dissolveSingleMember: false });
-            }
-            console.log(
-              `[Watcher] Soft-deleted missing file (metadata/tags/vectors preserved): ${relativePath} (id=${row.id})`
-            );
-          }
-        } catch (err) {
-          console.warn('[Watcher] Error handling unlinked file:', err);
-        }
-        break;
-      }
-    }
+    },
   });
 }

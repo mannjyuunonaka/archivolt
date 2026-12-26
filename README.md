@@ -27,7 +27,7 @@ Turn any PC or laptop into your own private media hub — organize, search, and 
 
 ## Key Features
 
-- **Non-Destructive Indexing & Offline-Drive Guard**: Watches your existing local or external HDD folders (`chokidar`) without moving, renaming, or altering original files by default. Disconnecting an external drive never wipes your database tags or metadata.
+- **Non-Destructive Indexing & Offline-Drive Guard**: Watches your existing local or external HDD folders (native recursive `fs.watch`, 1 OS handle per watched root) without moving, renaming, or altering original files by default. Disconnecting an external drive never wipes your database tags or metadata.
 - **High-Speed Virtualized Grid**: Smooth scrolling across 40,000+ items (`@tanstack/react-virtual`), square/original aspect toggle, version/series stacks, and custom drag-and-drop ordering.
 - **Hierarchical Tags & Smart Lists**: Multi-level tag trees with automatic ancestor cleanup, descendant-inclusive search, category headings, tag avatars, merge tools, and saved Smart Lists.
 - **Single & Bulk ZIP Download**: Download original files directly from the lightbox or selection tray, including streaming `.zip` archives for multi-file batches.
@@ -84,6 +84,8 @@ npm run verify   # Type-check (tsc --noEmit), production build, and Vitest suite
 | `ARCHIVOLT_MEDIA_DIR` | `<repo>/media` | Default directory for uploads |
 | `MEDIA_PASSWORD` | *(unset)* | Optional initial password (skips interactive first-run setup when set) |
 | `ARCHIVOLT_REQUIRE_LOCAL_KEY` | `0` | Set to `1` to require `X-Archivolt-Local-Key` even for localhost `/api/scan` & `/api/status` |
+| `ARCHIVOLT_AI_WORKER_IDLE_MS` | `300000` | Idle timeout (ms) before unloading ONNX/DirectML AI workers to free GPU/RAM commit (`0` disables auto-unload) |
+| `ARCHIVOLT_LOG_FILE` | *(unset)* | Optional log file path for direct single-process runs (rotates to `.old` above 5 MB on startup) |
 
 ---
 

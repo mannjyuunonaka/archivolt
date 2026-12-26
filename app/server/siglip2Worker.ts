@@ -33,6 +33,33 @@ let textOutputName = 'pooler_output';
 let activeProviderKey: ProviderKey = 'cpu';
 let activeProviderLabel = 'Uninitialized';
 
+function disposeTensorSafe(t: unknown): void {
+  try {
+    const disposable = t as { dispose?: () => void } | null | undefined;
+    if (disposable && typeof disposable.dispose === 'function') {
+      disposable.dispose();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function disposeTensorMap(map: Record<string, unknown> | null | undefined): void {
+  if (!map) return;
+  for (const val of Object.values(map)) {
+    disposeTensorSafe(val);
+  }
+}
+
+async function releaseSessionSafe(session: ort.InferenceSession | null | undefined): Promise<void> {
+  if (!session) return;
+  try {
+    await session.release();
+  } catch {
+    // ignore
+  }
+}
+
 let onnxQueue: Promise<unknown> = Promise.resolve();
 function runSerialized<T>(fn: () => Promise<T>): Promise<T> {
   const next = onnxQueue.then(fn, fn);
@@ -360,19 +387,27 @@ async function embedVisionBatch(
       SIGLIP2_INPUT_SIZE,
       SIGLIP2_INPUT_SIZE,
     ]);
-    const outMap = await runSerialized(() => s.run({ [visionInputName]: inputTensor }));
-    const outTensor = outMap[visionOutputName] || Object.values(outMap)[0];
-    const raw = outTensor.data as Float32Array;
-    const dim = Math.floor(raw.length / batchSize);
+    await runSerialized(async () => {
+      let outMap: ort.InferenceSession.OnnxValueMapType | null = null;
+      try {
+        outMap = await s.run({ [visionInputName]: inputTensor });
+        const outTensor = outMap[visionOutputName] || Object.values(outMap)[0];
+        const raw = outTensor.data as Float32Array;
+        const dim = Math.floor(raw.length / batchSize);
 
-    for (let b = 0; b < batchSize; b++) {
-      const vec = new Float32Array(dim);
-      vec.set(raw.subarray(b * dim, (b + 1) * dim));
-      l2NormalizeInPlace(vec);
-      if (vec.length === SIGLIP2_DIM) {
-        results.push({ fileId: prepared[b].fileId, embedding: vec });
+        for (let b = 0; b < batchSize; b++) {
+          const vec = new Float32Array(dim);
+          vec.set(raw.subarray(b * dim, (b + 1) * dim));
+          l2NormalizeInPlace(vec);
+          if (vec.length === SIGLIP2_DIM) {
+            results.push({ fileId: prepared[b].fileId, embedding: vec });
+          }
+        }
+      } finally {
+        disposeTensorSafe(inputTensor);
+        disposeTensorMap(outMap);
       }
-    }
+    });
   }
 
   return results;
@@ -399,19 +434,27 @@ async function embedTextTemplates(templates: string[]): Promise<Float32Array> {
     feeds.attention_mask = new ort.Tensor('int64', mask, [batchSize, SIGLIP2_MAX_SEQ_LEN]);
   }
 
-  const outMap = await runSerialized(() => s.run(feeds));
-  const outTensor = outMap[textOutputName] || Object.values(outMap)[0];
-  const raw = outTensor.data as Float32Array;
-  const dim = Math.floor(raw.length / batchSize);
+  return runSerialized(async () => {
+    let outMap: ort.InferenceSession.OnnxValueMapType | null = null;
+    try {
+      outMap = await s.run(feeds);
+      const outTensor = outMap[textOutputName] || Object.values(outMap)[0];
+      const raw = outTensor.data as Float32Array;
+      const dim = Math.floor(raw.length / batchSize);
 
-  const avg = new Float32Array(dim);
-  for (let b = 0; b < batchSize; b++) {
-    const v = new Float32Array(dim);
-    v.set(raw.subarray(b * dim, (b + 1) * dim));
-    l2NormalizeInPlace(v);
-    for (let d = 0; d < dim; d++) avg[d] += v[d];
-  }
-  return l2NormalizeInPlace(avg);
+      const avg = new Float32Array(dim);
+      for (let b = 0; b < batchSize; b++) {
+        const v = new Float32Array(dim);
+        v.set(raw.subarray(b * dim, (b + 1) * dim));
+        l2NormalizeInPlace(v);
+        for (let d = 0; d < dim; d++) avg[d] += v[d];
+      }
+      return l2NormalizeInPlace(avg);
+    } finally {
+      disposeTensorMap(feeds);
+      disposeTensorMap(outMap);
+    }
+  });
 }
 
 if (parentPort) {
@@ -468,6 +511,24 @@ if (parentPort) {
           },
           [vec.buffer as ArrayBuffer]
         );
+        return;
+      }
+
+      if (msg.type === 'shutdown') {
+        await runSerialized(async () => {
+          const prevVision = visionSession;
+          const prevText = textSession;
+          visionSession = null;
+          textSession = null;
+          cachedTokenizer = null;
+          await releaseSessionSafe(prevVision);
+          await releaseSessionSafe(prevText);
+        });
+        parentPort!.postMessage({
+          type: 'response',
+          requestId,
+          ok: true,
+        });
         return;
       }
 

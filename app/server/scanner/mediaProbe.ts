@@ -104,11 +104,14 @@ export function isAnimatedImage(filePath: string, ext: string): boolean {
   if (lower === '.webp') {
     try {
       const fd = fs.openSync(filePath, 'r');
-      const buf = Buffer.alloc(64);
-      fs.readSync(fd, buf, 0, 64, 0);
-      fs.closeSync(fd);
-      const str = buf.toString('latin1');
-      return str.includes('ANIM') || (str.includes('VP8X') && Boolean(buf[20] & 0x02));
+      try {
+        const buf = Buffer.alloc(64);
+        fs.readSync(fd, buf, 0, 64, 0);
+        const str = buf.toString('latin1');
+        return str.includes('ANIM') || (str.includes('VP8X') && Boolean(buf[20] & 0x02));
+      } finally {
+        fs.closeSync(fd);
+      }
     } catch {
       return false;
     }

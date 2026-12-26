@@ -1,8 +1,10 @@
 import { Worker } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MODELS_DIR } from './paths.ts';
 import { CLIP_EMBEDDING_DIM } from './db.ts';
+import { getAiWorkerIdleMs, resolveWorkerEntry } from './workerPaths.ts';
 
 export type ExecutionProviderKey = 'cuda' | 'dml' | 'cpu';
 
@@ -16,6 +18,8 @@ interface PendingWorkerRequest {
 }
 
 let workerInstance: Worker | null = null;
+let idleTimer: NodeJS.Timeout | null = null;
+let terminatingPromise: Promise<void> | null = null;
 let nextRequestId = 1;
 const pendingRequests = new Map<number, PendingWorkerRequest>();
 
@@ -35,21 +39,109 @@ export function isVisionModelFileReady(): boolean {
   }
 }
 
+function clearIdleTimer(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleUnload(): void {
+  clearIdleTimer();
+  const idleMs = getAiWorkerIdleMs();
+  if (idleMs <= 0 || !workerInstance) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (pendingRequests.size === 0 && workerInstance) {
+      void terminateAiWorker('idle');
+    }
+  }, idleMs);
+  if (typeof idleTimer.unref === 'function') {
+    idleTimer.unref();
+  }
+}
+
 function updateRefState(): void {
-  if (!workerInstance) return;
+  if (!workerInstance) {
+    clearIdleTimer();
+    return;
+  }
   if (pendingRequests.size > 0) {
+    clearIdleTimer();
     workerInstance.ref();
   } else {
     workerInstance.unref();
+    scheduleIdleUnload();
   }
+}
+
+export async function terminateAiWorker(reason = 'shutdown'): Promise<void> {
+  clearIdleTimer();
+  if (terminatingPromise) {
+    await terminatingPromise;
+    return;
+  }
+  if (reason === 'idle' && pendingRequests.size > 0) {
+    return;
+  }
+  const w = workerInstance;
+  if (!w) return;
+
+  workerInstance = null;
+  cachedVisionProvider = null;
+
+  terminatingPromise = (async () => {
+    const shutdownReqId = nextRequestId++;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        w.off('message', onMsg);
+        w.off('exit', done);
+        resolve();
+      };
+      const onMsg = (msg: Record<string, unknown>) => {
+        if (msg.type === 'response' && Number(msg.requestId) === shutdownReqId) {
+          done();
+        }
+      };
+      const timeout = setTimeout(done, 2000);
+      if (typeof timeout.unref === 'function') {
+        timeout.unref();
+      }
+      w.on('message', onMsg);
+      w.once('exit', done);
+      try {
+        w.postMessage({ action: 'shutdown', requestId: shutdownReqId });
+      } catch {
+        done();
+      }
+    });
+
+    try {
+      await w.terminate();
+    } catch {
+      // ignore terminate errors
+    }
+
+    if (reason === 'idle') {
+      console.log('[AI Worker Client] Unloaded idle CLIP worker to release DirectML/ONNX memory');
+    }
+  })().finally(() => {
+    terminatingPromise = null;
+  });
+
+  await terminatingPromise;
 }
 
 function ensureAiWorker(): Worker {
   if (workerInstance) return workerInstance;
 
-  const workerUrl = new URL('./aiWorker.ts', import.meta.url);
+  const { url: workerUrl, execArgv } = resolveWorkerEntry('aiWorker', import.meta.url);
   const w = new Worker(workerUrl, {
-    execArgv: process.execArgv,
+    execArgv,
     workerData: { modelsDir: MODELS_DIR },
   });
 
@@ -86,6 +178,7 @@ function ensureAiWorker(): Worker {
 
   const rejectAllPending = (reason: Error) => {
     if (workerInstance === w) {
+      clearIdleTimer();
       workerInstance = null;
       cachedVisionProvider = null;
     }
@@ -113,10 +206,13 @@ function ensureAiWorker(): Worker {
   return w;
 }
 
-function sendWorkerRequest(
+async function sendWorkerRequest(
   payload: Record<string, unknown>,
   onProgress?: (doneCount: number) => void
 ): Promise<Record<string, unknown>> {
+  if (terminatingPromise) {
+    await terminatingPromise;
+  }
   const w = ensureAiWorker();
   const requestId = nextRequestId++;
   return new Promise((resolve, reject) => {
@@ -143,7 +239,7 @@ export function getWorkerVisionProviderSummary(): {
     process.platform === 'win32' &&
     fs.existsSync(
       path.resolve(
-        path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')),
+        path.dirname(fileURLToPath(import.meta.url)),
         '../node_modules/onnxruntime-node/bin/napi-v6/win32/x64/DirectML.dll'
       )
     );

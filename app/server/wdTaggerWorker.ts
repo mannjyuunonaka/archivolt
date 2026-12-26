@@ -45,6 +45,33 @@ let inputName = 'input';
 let outputName = 'output';
 let tagEntries: CsvTagEntry[] | null = null;
 
+function disposeTensorSafe(t: unknown): void {
+  try {
+    const disposable = t as { dispose?: () => void } | null | undefined;
+    if (disposable && typeof disposable.dispose === 'function') {
+      disposable.dispose();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function disposeTensorMap(map: Record<string, unknown> | null | undefined): void {
+  if (!map) return;
+  for (const val of Object.values(map)) {
+    disposeTensorSafe(val);
+  }
+}
+
+async function releaseSessionSafe(session: ort.InferenceSession | null | undefined): Promise<void> {
+  if (!session) return;
+  try {
+    await session.release();
+  } catch {
+    // ignore
+  }
+}
+
 // Strictly serialize ONNX GPU calls so DirectML never races
 let onnxQueue: Promise<unknown> = Promise.resolve();
 function runSerialized<T>(fn: () => Promise<T>): Promise<T> {
@@ -232,34 +259,42 @@ async function runPredictBatch(
       3,
     ]);
 
-    const outputMap = await runSerialized(() => s.run({ [inputName]: inputTensor }));
-    const outTensor = outputMap[outputName] || Object.values(outputMap)[0];
-    const probs = outTensor.data as Float32Array;
-    const numTags = Math.min(entries.length, Math.floor(probs.length / batchSize));
+    await runSerialized(async () => {
+      let outputMap: ort.InferenceSession.OnnxValueMapType | null = null;
+      try {
+        outputMap = await s.run({ [inputName]: inputTensor });
+        const outTensor = outputMap[outputName] || Object.values(outputMap)[0];
+        const probs = outTensor.data as Float32Array;
+        const numTags = Math.min(entries.length, Math.floor(probs.length / batchSize));
 
-    for (let b = 0; b < batchSize; b++) {
-      const offset = b * numTags;
-      const picked: WdPredictedTag[] = [];
-      for (let t = 0; t < numTags; t++) {
-        const entry = entries[t];
-        if (entry.category === 'rating') continue;
-        const score = probs[offset + t];
-        const minTh = entry.category === 'character' ? characterThreshold : generalThreshold;
-        if (score >= minTh) {
-          picked.push({
-            name: entry.name,
-            rawName: entry.rawName,
-            category: entry.category,
-            score: +score.toFixed(4),
+        for (let b = 0; b < batchSize; b++) {
+          const offset = b * numTags;
+          const picked: WdPredictedTag[] = [];
+          for (let t = 0; t < numTags; t++) {
+            const entry = entries[t];
+            if (entry.category === 'rating') continue;
+            const score = probs[offset + t];
+            const minTh = entry.category === 'character' ? characterThreshold : generalThreshold;
+            if (score >= minTh) {
+              picked.push({
+                name: entry.name,
+                rawName: entry.rawName,
+                category: entry.category,
+                score: +score.toFixed(4),
+              });
+            }
+          }
+          picked.sort((a, bTag) => bTag.score - a.score);
+          results.push({
+            fileId: prepared[b].fileId,
+            tags: picked.slice(0, maxTags),
           });
         }
+      } finally {
+        disposeTensorSafe(inputTensor);
+        disposeTensorMap(outputMap);
       }
-      picked.sort((a, bTag) => bTag.score - a.score);
-      results.push({
-        fileId: prepared[b].fileId,
-        tags: picked.slice(0, maxTags),
-      });
-    }
+    });
   }
 
   return results;
@@ -301,6 +336,21 @@ if (parentPort) {
           predictions,
           provider: activeProviderLabel,
           isGpu: activeProviderKey === 'cuda' || activeProviderKey === 'dml',
+        });
+        return;
+      }
+
+      if (msg.type === 'shutdown') {
+        await runSerialized(async () => {
+          const prevSession = session;
+          session = null;
+          tagEntries = null;
+          await releaseSessionSafe(prevSession);
+        });
+        parentPort!.postMessage({
+          type: 'response',
+          requestId,
+          ok: true,
         });
         return;
       }

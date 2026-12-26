@@ -3,6 +3,7 @@ import cors from 'cors';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
+import type http from 'node:http';
 import sharp from 'sharp';
 import { getFfmpegGpuCapabilities } from './ffmpegGpu.ts';
 import {
@@ -14,6 +15,7 @@ import {
   ensureDirectories,
 } from './paths.ts';
 import {
+  db,
   initDatabase,
   listDatabaseBackups,
   rotateDatabaseBackups,
@@ -25,9 +27,14 @@ import {
   scanAllWatchedFolders,
   scanState,
   startFolderWatchers,
+  stopFolderWatchers,
   generateDemoMediaIfEmpty,
 } from './scanner.ts';
-import { initAiAutoScheduler } from './aiAutoScheduler.ts';
+import { initAiAutoScheduler, stopAiAutoScheduler } from './aiAutoScheduler.ts';
+import { terminateAiWorker } from './aiWorkerClient.ts';
+import { terminateSiglip2Worker } from './siglip2Client.ts';
+import { terminateWdTaggerWorker } from './wdTaggerClient.ts';
+import { terminateMediaWorker } from './mediaWorkerClient.ts';
 import systemRouter, {
   extractTokenFromReq,
   getLocalIpAddresses,
@@ -60,7 +67,86 @@ process.on('unhandledRejection', (reason: unknown) => {
   console.error('[Process] Unhandled Rejection:', reason);
 });
 
+const MAX_LOG_FILE_BYTES = 5 * 1024 * 1024;
+let logFileStream: fs.WriteStream | null = null;
+
+function setupLogFileRedirect(): void {
+  const rawLogFile = process.env.ARCHIVOLT_LOG_FILE?.trim();
+  if (!rawLogFile) return;
+
+  try {
+    const logPath = path.resolve(rawLogFile);
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    if (fs.existsSync(logPath) && fs.statSync(logPath).size > MAX_LOG_FILE_BYTES) {
+      const oldPath = `${logPath}.old`;
+      try {
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      } catch {
+        // ignore rotation cleanup failure
+      }
+      fs.renameSync(logPath, oldPath);
+    }
+
+    const stream = fs.createWriteStream(logPath, { flags: 'a' });
+    logFileStream = stream;
+
+    const origStdoutWrite = process.stdout.write.bind(process.stdout);
+    const origStderrWrite = process.stderr.write.bind(process.stderr);
+
+    const writeChunk = (
+      targetStream: fs.WriteStream,
+      chunk: Uint8Array | string,
+      encoding?: BufferEncoding | ((err?: Error | null) => void),
+      cb?: (err?: Error | null) => void
+    ): boolean => {
+      const done = typeof encoding === 'function' ? encoding : cb;
+      if (targetStream.writable && !targetStream.destroyed) {
+        if (typeof encoding === 'string') {
+          targetStream.write(chunk, encoding, done);
+        } else {
+          targetStream.write(chunk, done);
+        }
+        return true;
+      }
+      done?.();
+      return true;
+    };
+
+    process.stdout.write = ((
+      chunk: Uint8Array | string,
+      encoding?: BufferEncoding | ((err?: Error | null) => void),
+      cb?: (err?: Error | null) => void
+    ) => {
+      try {
+        return writeChunk(stream, chunk, encoding, cb);
+      } catch {
+        return origStdoutWrite(chunk, encoding as BufferEncoding, cb);
+      }
+    }) as typeof process.stdout.write;
+
+    process.stderr.write = ((
+      chunk: Uint8Array | string,
+      encoding?: BufferEncoding | ((err?: Error | null) => void),
+      cb?: (err?: Error | null) => void
+    ) => {
+      try {
+        return writeChunk(stream, chunk, encoding, cb);
+      } catch {
+        return origStderrWrite(chunk, encoding as BufferEncoding, cb);
+      }
+    }) as typeof process.stderr.write;
+
+    stream.on('error', () => {
+      process.stdout.write = origStdoutWrite;
+      process.stderr.write = origStderrWrite;
+    });
+  } catch (err) {
+    console.warn('[Server] Failed to initialize log file redirect:', err);
+  }
+}
+
 ensureDirectories();
+setupLogFileRedirect();
 initDatabase();
 
 /** ローカルPC・LAN・Tailscale内の安全なOriginのみCORS許可する */
@@ -314,6 +400,10 @@ if (fs.existsSync(distDir)) {
 const PORT = Number(process.env.PORT || 3000);
 
 async function bootstrap() {
+  let fallbackServer: http.Server | null = null;
+  let bootstrapTimer: NodeJS.Timeout | null = null;
+  let periodicBackupTimer: NodeJS.Timeout | null = null;
+
   // HTTPサーバーを最優先で即時起動し、ブラウザ・スマホ／タブレットからの接続待ちタイムアウトを防ぐ
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     const ips = getLocalIpAddresses();
@@ -326,88 +416,160 @@ async function bootstrap() {
     }
     console.log(`============================================================\n`);
     void notifyAllTaskerStartup({ port: PORT });
+
+    if (process.env.ENABLE_FALLBACK_5173 === '1' && PORT !== 5173) {
+      fallbackServer = app.listen(5173, '0.0.0.0', () => {
+        console.log(`🔗 Port 5173 alias active (serving built web app & API on :5173 as well)`);
+      });
+      fallbackServer.on('error', () => {
+        fallbackServer = null;
+        // Ignore if 5173 is already occupied
+      });
+    }
+
+    // 起動時バックアップ・フォルダ監視・初期スキャン等は待受成功後にのみ非同期実行（二重起動保護）
+    bootstrapTimer = setTimeout(async () => {
+      bootstrapTimer = null;
+      try {
+        await generateDemoMediaIfEmpty();
+      } catch (err) {
+        console.warn('[Bootstrap] Demo media check warning:', err);
+      }
+
+      // Automatic startup backup with 10-generation rotation
+      try {
+        rotateDatabaseBackups(10);
+        const existingBackups = listDatabaseBackups();
+        const latestMs =
+          existingBackups.length > 0 ? new Date(existingBackups[0].createdAt).getTime() : 0;
+        // Create startup backup if none exists or latest is older than 5 minutes
+        if (Date.now() - latestMs > 5 * 60 * 1000) {
+          const b = runTrackedBackup(undefined, 'startup');
+          console.log(`[AutoBackup] Created startup DB backup: ${b.filename} (${Math.round(b.size / 1024)} KB)`);
+        }
+      } catch (err) {
+        console.warn('[AutoBackup] Startup backup skipped:', err);
+      }
+
+      // Periodic automatic backup every 6 hours (retaining max 10 generations)
+      periodicBackupTimer = setInterval(() => {
+        try {
+          const b = runTrackedBackup(undefined, 'periodic');
+          console.log(`[AutoBackup] Periodic DB backup saved: ${b.filename}`);
+        } catch (err) {
+          console.warn('[AutoBackup] Periodic backup warning:', err);
+        }
+      }, 6 * 60 * 60 * 1000);
+      if (typeof periodicBackupTimer.unref === 'function') {
+        periodicBackupTimer.unref();
+      }
+
+      try {
+        const cleanup = cleanupRedundantAncestorFileTags();
+        if (cleanup.removedCount > 0) {
+          console.log(
+            `[TagHierarchy] Cleaned up ${cleanup.removedCount} redundant ancestor tag(s) across ${cleanup.affectedFiles} file(s).`
+          );
+        }
+      } catch (err) {
+        console.warn('[TagHierarchy] Ancestor cleanup warning:', err);
+      }
+
+      try {
+        const removedCount = await cleanupGhostRecordsDbAsync();
+        if (removedCount > 0) {
+          console.log(`[Bootstrap] Cleaned up ${removedCount} orphan ghost record(s).`);
+        }
+      } catch (err) {
+        console.warn('[Bootstrap] Ghost record cleanup warning:', err);
+      }
+
+      startFolderWatchers();
+      initAiAutoScheduler({ isScanActive: () => scanState.isScanning });
+      void getFfmpegGpuCapabilities();
+      void scanAllWatchedFolders();
+    }, 1000);
+    if (typeof bootstrapTimer.unref === 'function') {
+      bootstrapTimer.unref();
+    }
+  });
+
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.log(`[Server] Port ${PORT} is already in use; exiting duplicate instance.`);
+      try {
+        if (db.open) db.close();
+      } catch {
+        // ignore close errors
+      }
+      if (logFileStream) {
+        logFileStream.end(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+      return;
+    }
+    console.error('[Server] HTTP server error:', err);
+    process.exit(1);
   });
 
   let isShuttingDown = false;
   const handleShutdownSignal = (signal: string) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
-    const forceExitTimer = setTimeout(() => process.exit(0), 2500);
+
+    const forceExitTimer = setTimeout(() => {
+      try {
+        if (db.open) db.close();
+      } catch {
+        // ignore
+      }
+      process.exit(0);
+    }, 4000);
     forceExitTimer.unref();
-    void notifyAllTaskerShutdown(signal).finally(() => {
-      httpServer.close(() => process.exit(0));
+
+    stopFolderWatchers();
+    stopAiAutoScheduler();
+    if (bootstrapTimer) {
+      clearTimeout(bootstrapTimer);
+      bootstrapTimer = null;
+    }
+    if (periodicBackupTimer) {
+      clearInterval(periodicBackupTimer);
+      periodicBackupTimer = null;
+    }
+    if (fallbackServer) {
+      try {
+        fallbackServer.close();
+      } catch {
+        // ignore
+      }
+      fallbackServer = null;
+    }
+
+    void Promise.allSettled([
+      terminateAiWorker('shutdown'),
+      terminateSiglip2Worker('shutdown'),
+      terminateWdTaggerWorker('shutdown'),
+      terminateMediaWorker('shutdown'),
+      notifyAllTaskerShutdown(signal),
+    ]).finally(() => {
+      httpServer.close(() => {
+        try {
+          if (db.open) db.close();
+        } catch {
+          // ignore
+        }
+        if (logFileStream) {
+          logFileStream.end(() => process.exit(0));
+        } else {
+          process.exit(0);
+        }
+      });
     });
   };
   process.once('SIGINT', () => handleShutdownSignal('SIGINT'));
   process.once('SIGTERM', () => handleShutdownSignal('SIGTERM'));
-
-  if (process.env.ENABLE_FALLBACK_5173 === '1' && PORT !== 5173) {
-    const fallbackServer = app.listen(5173, '0.0.0.0', () => {
-      console.log(`🔗 Port 5173 alias active (serving built web app & API on :5173 as well)`);
-    });
-    fallbackServer.on('error', () => {
-      // Ignore if 5173 is already occupied
-    });
-  }
-
-  // 起動時バックアップ・フォルダ監視・初期スキャン等は待受開始後に非同期実行
-  setTimeout(async () => {
-    try {
-      await generateDemoMediaIfEmpty();
-    } catch (err) {
-      console.warn('[Bootstrap] Demo media check warning:', err);
-    }
-
-    // Automatic startup backup with 10-generation rotation
-    try {
-      rotateDatabaseBackups(10);
-      const existingBackups = listDatabaseBackups();
-      const latestMs =
-        existingBackups.length > 0 ? new Date(existingBackups[0].createdAt).getTime() : 0;
-      // Create startup backup if none exists or latest is older than 5 minutes
-      if (Date.now() - latestMs > 5 * 60 * 1000) {
-        const b = runTrackedBackup(undefined, 'startup');
-        console.log(`[AutoBackup] Created startup DB backup: ${b.filename} (${Math.round(b.size / 1024)} KB)`);
-      }
-    } catch (err) {
-      console.warn('[AutoBackup] Startup backup skipped:', err);
-    }
-
-    // Periodic automatic backup every 6 hours (retaining max 10 generations)
-    setInterval(() => {
-      try {
-        const b = runTrackedBackup(undefined, 'periodic');
-        console.log(`[AutoBackup] Periodic DB backup saved: ${b.filename}`);
-      } catch (err) {
-        console.warn('[AutoBackup] Periodic backup warning:', err);
-      }
-    }, 6 * 60 * 60 * 1000);
-
-    try {
-      const cleanup = cleanupRedundantAncestorFileTags();
-      if (cleanup.removedCount > 0) {
-        console.log(
-          `[TagHierarchy] Cleaned up ${cleanup.removedCount} redundant ancestor tag(s) across ${cleanup.affectedFiles} file(s).`
-        );
-      }
-    } catch (err) {
-      console.warn('[TagHierarchy] Ancestor cleanup warning:', err);
-    }
-
-    try {
-      const removedCount = await cleanupGhostRecordsDbAsync();
-      if (removedCount > 0) {
-        console.log(`[Bootstrap] Cleaned up ${removedCount} orphan ghost record(s).`);
-      }
-    } catch (err) {
-      console.warn('[Bootstrap] Ghost record cleanup warning:', err);
-    }
-
-    startFolderWatchers();
-    initAiAutoScheduler({ isScanActive: () => scanState.isScanning });
-    void getFfmpegGpuCapabilities();
-    void scanAllWatchedFolders();
-  }, 1000);
 }
 
 void bootstrap();

@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { MODELS_DIR } from './paths.ts';
 import { SIGLIP2_EMBEDDING_DIM } from './aiModels.ts';
+import { getAiWorkerIdleMs, resolveWorkerEntry } from './workerPaths.ts';
 
 interface PendingReq {
   resolve: (msg: Record<string, unknown>) => void;
@@ -8,6 +9,8 @@ interface PendingReq {
 }
 
 let workerInstance: Worker | null = null;
+let idleTimer: NodeJS.Timeout | null = null;
+let terminatingPromise: Promise<void> | null = null;
 let nextRequestId = 1;
 const pendingRequests = new Map<number, PendingReq>();
 
@@ -17,18 +20,109 @@ let cachedProvider = {
   modelLoaded: false,
 };
 
+function clearIdleTimer(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleUnload(): void {
+  clearIdleTimer();
+  const idleMs = getAiWorkerIdleMs();
+  if (idleMs <= 0 || !workerInstance) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (pendingRequests.size === 0 && workerInstance) {
+      void terminateSiglip2Worker('idle');
+    }
+  }, idleMs);
+  if (typeof idleTimer.unref === 'function') {
+    idleTimer.unref();
+  }
+}
+
 function updateRefState(): void {
-  if (!workerInstance) return;
-  if (pendingRequests.size > 0) workerInstance.ref();
-  else workerInstance.unref();
+  if (!workerInstance) {
+    clearIdleTimer();
+    return;
+  }
+  if (pendingRequests.size > 0) {
+    clearIdleTimer();
+    workerInstance.ref();
+  } else {
+    workerInstance.unref();
+    scheduleIdleUnload();
+  }
+}
+
+export async function terminateSiglip2Worker(reason = 'shutdown'): Promise<void> {
+  clearIdleTimer();
+  if (terminatingPromise) {
+    await terminatingPromise;
+    return;
+  }
+  if (reason === 'idle' && pendingRequests.size > 0) {
+    return;
+  }
+  const w = workerInstance;
+  if (!w) return;
+
+  workerInstance = null;
+  cachedProvider.modelLoaded = false;
+
+  terminatingPromise = (async () => {
+    const shutdownReqId = nextRequestId++;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        w.off('message', onMsg);
+        w.off('exit', done);
+        resolve();
+      };
+      const onMsg = (msg: Record<string, unknown>) => {
+        if (msg.type === 'response' && Number(msg.requestId) === shutdownReqId) {
+          done();
+        }
+      };
+      const timeout = setTimeout(done, 2000);
+      if (typeof timeout.unref === 'function') {
+        timeout.unref();
+      }
+      w.on('message', onMsg);
+      w.once('exit', done);
+      try {
+        w.postMessage({ type: 'shutdown', requestId: shutdownReqId });
+      } catch {
+        done();
+      }
+    });
+
+    try {
+      await w.terminate();
+    } catch {
+      // ignore terminate errors
+    }
+
+    if (reason === 'idle') {
+      console.log('[SigLIP2 Client] Unloaded idle SigLIP 2 worker to release DirectML/ONNX memory');
+    }
+  })().finally(() => {
+    terminatingPromise = null;
+  });
+
+  await terminatingPromise;
 }
 
 function ensureSiglip2Worker(): Worker {
   if (workerInstance) return workerInstance;
 
-  const workerUrl = new URL('./siglip2Worker.ts', import.meta.url);
+  const { url: workerUrl, execArgv } = resolveWorkerEntry('siglip2Worker', import.meta.url);
   const w = new Worker(workerUrl, {
-    execArgv: process.execArgv,
+    execArgv,
     workerData: { modelsDir: MODELS_DIR },
   });
 
@@ -53,6 +147,7 @@ function ensureSiglip2Worker(): Worker {
 
   const handleFatal = (err: Error) => {
     if (workerInstance === w) {
+      clearIdleTimer();
       workerInstance = null;
       cachedProvider.modelLoaded = false;
     }
@@ -76,18 +171,27 @@ function ensureSiglip2Worker(): Worker {
   return w;
 }
 
+async function sendSiglip2Request(
+  payload: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (terminatingPromise) {
+    await terminatingPromise;
+  }
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    const w = ensureSiglip2Worker();
+    const requestId = nextRequestId++;
+    pendingRequests.set(requestId, { resolve, reject });
+    updateRefState();
+    w.postMessage({ ...payload, requestId });
+  });
+}
+
 export function getSiglip2ProviderSummary() {
   return { ...cachedProvider };
 }
 
 export async function warmupSiglip2VisionInWorker(): Promise<{ provider: string; isGpu: boolean }> {
-  const res = await new Promise<Record<string, unknown>>((resolve, reject) => {
-    const w = ensureSiglip2Worker();
-    const requestId = nextRequestId++;
-    pendingRequests.set(requestId, { resolve, reject });
-    updateRefState();
-    w.postMessage({ type: 'warmup_vision', requestId });
-  });
+  const res = await sendSiglip2Request({ type: 'warmup_vision' });
   return {
     provider: String(res.provider || cachedProvider.provider),
     isGpu: Boolean(res.isGpu),
@@ -98,13 +202,7 @@ export async function embedSiglip2ThumbnailsInWorker(
   items: Array<{ fileId: number; thumbAbsPath: string }>
 ): Promise<Array<{ fileId: number; embedding: Float32Array }>> {
   if (items.length === 0) return [];
-  const res = await new Promise<Record<string, unknown>>((resolve, reject) => {
-    const w = ensureSiglip2Worker();
-    const requestId = nextRequestId++;
-    pendingRequests.set(requestId, { resolve, reject });
-    updateRefState();
-    w.postMessage({ type: 'embed_vision', requestId, items });
-  });
+  const res = await sendSiglip2Request({ type: 'embed_vision', items });
 
   const count = Number(res.count || 0);
   const fileIds = new Int32Array(res.fileIds as ArrayBuffer);
@@ -124,13 +222,7 @@ export async function embedSiglip2TextInWorker(
 ): Promise<{ embedding: Float32Array; provider: string }> {
   const cleaned = rawQuery.trim();
   const templates = [cleaned, `a photo of ${cleaned}`, `an illustration of ${cleaned}`];
-  const res = await new Promise<Record<string, unknown>>((resolve, reject) => {
-    const w = ensureSiglip2Worker();
-    const requestId = nextRequestId++;
-    pendingRequests.set(requestId, { resolve, reject });
-    updateRefState();
-    w.postMessage({ type: 'embed_text', requestId, templates });
-  });
+  const res = await sendSiglip2Request({ type: 'embed_text', templates });
 
   return {
     embedding: new Float32Array(res.vector as ArrayBuffer),
