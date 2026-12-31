@@ -11,11 +11,7 @@ interface UseGridSelectionAndShortcutsOptions {
   cleanupUnselectedDanglingFiles: (deselectedIds: number[]) => void;
   handleToggleFavorite: (fileId: number, isFavorite?: boolean) => Promise<void>;
   previewFile: MediaFileItem | null;
-  isUploadOpen: boolean;
-  isSaveSmartOpen: boolean;
-  isFolderModalOpen: boolean;
-  isMergeModalOpen: boolean;
-  isBookMetaModalOpen: boolean;
+  hasAnyModalOpen: boolean;
 }
 
 /**
@@ -31,11 +27,7 @@ export function useGridSelectionAndShortcuts({
   cleanupUnselectedDanglingFiles,
   handleToggleFavorite,
   previewFile,
-  isUploadOpen,
-  isSaveSmartOpen,
-  isFolderModalOpen,
-  isMergeModalOpen,
-  isBookMetaModalOpen,
+  hasAnyModalOpen,
 }: UseGridSelectionAndShortcutsOptions) {
   const [selectedFilesCache, setSelectedFilesCache] = useState<Map<number, MediaFileItem>>(
     new Map()
@@ -71,43 +63,55 @@ export function useGridSelectionAndShortcuts({
 
   const handleToggleSelectFile = useCallback(
     (id: number, shiftKey?: boolean) => {
-      setSelectedIds((prev) => {
-        const currentAnchor = lastSelectedIdRef.current;
-        const currentDisplayFiles = displayFilesRef.current;
-        if (shiftKey) {
-          if (currentAnchor === null || prev.size === 0) {
-            setLastSelectedId(id);
-            return new Set([id]);
-          }
-          const idx1 = currentDisplayFiles.findIndex((f) => f.id === currentAnchor);
-          const idx2 = currentDisplayFiles.findIndex((f) => f.id === id);
-          if (idx1 === -1 || idx2 === -1) {
-            setLastSelectedId(id);
-            return new Set([id]);
-          }
-          const next = new Set(prev);
-          const step = idx1 <= idx2 ? 1 : -1;
-          for (let i = idx1; ; i += step) {
-            next.add(currentDisplayFiles[i].id);
-            if (i === idx2) break;
-          }
-          return next;
-        }
-
-        const next = new Set(prev);
-        if (next.has(id)) {
-          next.delete(id);
-          cleanupUnselectedDanglingFiles([id]);
-          if (currentAnchor === id) {
-            const remaining = Array.from(next);
-            setLastSelectedId(remaining.length > 0 ? remaining[remaining.length - 1] : null);
-          }
-        } else {
-          next.add(id);
+      const prev = selectedIdsRef.current;
+      const currentAnchor = lastSelectedIdRef.current;
+      const currentDisplayFiles = displayFilesRef.current;
+      if (shiftKey) {
+        if (currentAnchor === null || prev.size === 0) {
+          const next = new Set([id]);
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
           setLastSelectedId(id);
+          return;
         }
-        return next;
-      });
+        const idx1 = currentDisplayFiles.findIndex((f) => f.id === currentAnchor);
+        const idx2 = currentDisplayFiles.findIndex((f) => f.id === id);
+        if (idx1 === -1 || idx2 === -1) {
+          const next = new Set([id]);
+          selectedIdsRef.current = next;
+          setSelectedIds(next);
+          setLastSelectedId(id);
+          return;
+        }
+        const next = new Set(prev);
+        const step = idx1 <= idx2 ? 1 : -1;
+        for (let i = idx1; ; i += step) {
+          next.add(currentDisplayFiles[i].id);
+          if (i === idx2) break;
+        }
+        selectedIdsRef.current = next;
+        setSelectedIds(next);
+        return;
+      }
+
+      const next = new Set(prev);
+      let deselectedId: number | null = null;
+      if (next.has(id)) {
+        next.delete(id);
+        deselectedId = id;
+        if (currentAnchor === id) {
+          const remaining = Array.from(next);
+          setLastSelectedId(remaining.length > 0 ? remaining[remaining.length - 1] : null);
+        }
+      } else {
+        next.add(id);
+        setLastSelectedId(id);
+      }
+      selectedIdsRef.current = next;
+      setSelectedIds(next);
+      if (deselectedId !== null) {
+        cleanupUnselectedDanglingFiles([deselectedId]);
+      }
     },
     [cleanupUnselectedDanglingFiles, setLastSelectedId, setSelectedIds]
   );
@@ -178,41 +182,28 @@ export function useGridSelectionAndShortcuts({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (hasAnyModalOpen || previewFile) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) {
+        return;
+      }
       const activeEl = document.activeElement;
       const isInput =
         activeEl instanceof HTMLInputElement ||
         activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement ||
         (activeEl instanceof HTMLElement && activeEl.isContentEditable);
       if (isInput) return;
 
       if (e.key === 'Escape') {
-        if (
-          selectedIds.size > 0 &&
-          !previewFile &&
-          !isUploadOpen &&
-          !isSaveSmartOpen &&
-          !isFolderModalOpen &&
-          !isMergeModalOpen &&
-          !isBookMetaModalOpen
-        ) {
+        if (selectedIds.size > 0) {
           handleClearSelection();
         }
       } else if (e.key === 'f' || e.key === 'F') {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (
-          !isUploadOpen &&
-          !isSaveSmartOpen &&
-          !isFolderModalOpen &&
-          !isMergeModalOpen &&
-          !isBookMetaModalOpen
-        ) {
-          if (previewFile) {
-            void handleToggleFavorite(previewFile.id);
-          } else if (selectedIds.size > 0) {
-            const firstId = selectedIds.values().next().value;
-            if (firstId !== undefined) {
-              void handleToggleFavorite(firstId);
-            }
+        if (selectedIds.size > 0) {
+          const firstId = selectedIds.values().next().value;
+          if (firstId !== undefined) {
+            void handleToggleFavorite(firstId);
           }
         }
       }
@@ -222,11 +213,7 @@ export function useGridSelectionAndShortcuts({
   }, [
     selectedIds,
     previewFile,
-    isUploadOpen,
-    isSaveSmartOpen,
-    isFolderModalOpen,
-    isMergeModalOpen,
-    isBookMetaModalOpen,
+    hasAnyModalOpen,
     handleClearSelection,
     handleToggleFavorite,
   ]);

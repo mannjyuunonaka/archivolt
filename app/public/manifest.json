@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Archivolt",
   "short_name": "Archivolt",
-  "description": "ローカル完結型メディア・資料アーカイブ管理システム",
+  "description": "Local-first media and document archive manager",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -38,20 +38,20 @@
   ],
   "shortcuts": [
     {
-      "name": "お気に入り",
-      "short_name": "お気に入り",
+      "name": "Favorites",
+      "short_name": "Favorites",
       "url": "/?fav=1",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "PDF本棚",
-      "short_name": "PDF本棚",
+      "name": "PDF Bookshelf",
+      "short_name": "PDF Bookshelf",
       "url": "/?type=pdf",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "タグ管理",
-      "short_name": "タグ管理",
+      "name": "Tag Manager",
+      "short_name": "Tag Manager",
       "url": "/#tag-manager",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }

@@ -1,15 +1,19 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
+import type http from 'node:http';
 import https from 'node:https';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn, type ChildProcess } from 'node:child_process';
 import sharp from 'sharp';
 import * as ort from 'onnxruntime-node';
 
 sharp.cache(false);
 
-const execFileAsync = promisify(execFile);
+const DOWNLOAD_SOCKET_TIMEOUT_MS = 60_000;
+const CURL_MAX_TIME_SEC = 600;
+const activeDownloadProcs = new Set<ChildProcess>();
+const activeDownloadRequests = new Set<http.ClientRequest>();
+let isWorkerShuttingDown = false;
 
 const MODELS_DIR: string = String(
   (workerData as { modelsDir?: string } | undefined)?.modelsDir || ''
@@ -53,39 +57,184 @@ for (let v = 0; v < 256; v++) {
   LUT_B[v] = (s - 0.40821073) / 0.27577711;
 }
 
+function unlinkQuietly(filePath: string): void {
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
+function abortActiveDownloads(): void {
+  for (const proc of activeDownloadProcs) {
+    try {
+      proc.kill('SIGKILL');
+    } catch {
+      // ignore
+    }
+  }
+  activeDownloadProcs.clear();
+  for (const req of activeDownloadRequests) {
+    try {
+      req.destroy(new Error('AI worker shutting down'));
+    } catch {
+      // ignore
+    }
+  }
+  activeDownloadRequests.clear();
+}
+
+function runTrackedCurlDownload(url: string, tmpPath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (isWorkerShuttingDown) {
+      reject(new Error('AI worker shutting down'));
+      return;
+    }
+
+    const proc = spawn(
+      'curl.exe',
+      [
+        '-L',
+        '--fail',
+        '--silent',
+        '--show-error',
+        '--connect-timeout',
+        '30',
+        '--max-time',
+        String(CURL_MAX_TIME_SEC),
+        '-o',
+        tmpPath,
+        url,
+      ],
+      { windowsHide: true, stdio: 'ignore' }
+    );
+    activeDownloadProcs.add(proc);
+
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      activeDownloadProcs.delete(proc);
+      if (err) reject(err);
+      else resolve();
+    };
+
+    const killTimer = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      finish(new Error('curl.exe download timed out'));
+    }, CURL_MAX_TIME_SEC * 1000 + 5000);
+    if (typeof killTimer.unref === 'function') {
+      killTimer.unref();
+    }
+
+    proc.once('error', (err) => finish(err instanceof Error ? err : new Error(String(err))));
+    proc.once('exit', (code, signal) => {
+      if (code === 0) finish();
+      else finish(new Error(`curl.exe exited with code ${code} signal ${signal ?? 'none'}`));
+    });
+  });
+}
+
 function downloadFileFollowRedirects(
   url: string,
   destTmpPath: string,
   maxRedirects = 8
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (isWorkerShuttingDown) {
+      reject(new Error('AI worker shutting down'));
+      return;
+    }
     if (maxRedirects <= 0) {
       reject(new Error('Too many redirects while downloading CLIP ONNX asset'));
       return;
     }
-    https
-      .get(url, { headers: { 'User-Agent': 'ArchivoltMediaManager/1.0' } }, (res) => {
+
+    let settled = false;
+    let outStream: fs.WriteStream | null = null;
+    let activeRes: http.IncomingMessage | null = null;
+
+    const req = https.get(
+      url,
+      {
+        headers: { 'User-Agent': 'ArchivoltMediaManager/1.0' },
+        timeout: DOWNLOAD_SOCKET_TIMEOUT_MS,
+      },
+      (res) => {
+        activeRes = res;
         const status = res.statusCode ?? 0;
         if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
           res.resume();
+          activeDownloadRequests.delete(req);
           const nextUrl = new URL(res.headers.location, url).toString();
           downloadFileFollowRedirects(nextUrl, destTmpPath, maxRedirects - 1).then(resolve, reject);
           return;
         }
         if (status < 200 || status >= 300) {
           res.resume();
-          reject(new Error(`Download failed with HTTP ${status}`));
+          fail(new Error(`Download failed with HTTP ${status}`));
           return;
         }
+
         const out = fs.createWriteStream(destTmpPath);
-        res.pipe(out);
-        out.on('finish', () => out.close(() => resolve()));
-        out.on('error', (err) => {
-          out.destroy();
-          reject(err);
+        outStream = out;
+
+        res.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
+        res.on('aborted', () => fail(new Error('Download response aborted before completion')));
+        out.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
+        out.on('finish', () => {
+          out.close((closeErr) => {
+            if (settled) return;
+            settled = true;
+            activeDownloadRequests.delete(req);
+            if (closeErr) {
+              unlinkQuietly(destTmpPath);
+              reject(closeErr);
+            } else {
+              resolve();
+            }
+          });
         });
-      })
-      .on('error', reject);
+
+        res.pipe(out);
+      }
+    );
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      activeDownloadRequests.delete(req);
+      try {
+        activeRes?.destroy();
+      } catch {
+        // ignore
+      }
+      try {
+        outStream?.destroy();
+      } catch {
+        // ignore
+      }
+      try {
+        req.destroy();
+      } catch {
+        // ignore
+      }
+      unlinkQuietly(destTmpPath);
+      reject(err);
+    };
+
+    activeDownloadRequests.add(req);
+    req.setTimeout(DOWNLOAD_SOCKET_TIMEOUT_MS, () => {
+      fail(new Error(`Download timed out after ${DOWNLOAD_SOCKET_TIMEOUT_MS}ms of inactivity`));
+    });
+    req.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
   });
 }
 
@@ -97,37 +246,45 @@ async function ensureAssetDownloaded(
   if (fs.existsSync(destPath) && fs.statSync(destPath).size >= minBytes) {
     return destPath;
   }
-  fs.mkdirSync(path.dirname(destPath), { recursive: true });
-  const tmpPath = `${destPath}.tmp`;
-  try {
-    if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-  } catch {
-    // ignore
+  if (isWorkerShuttingDown) {
+    throw new Error('AI worker shutting down');
   }
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  const tmpPath = `${destPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  let renamed = false;
 
-  let downloaded = false;
-  if (process.platform === 'win32') {
-    try {
-      await execFileAsync(
-        'curl.exe',
-        ['-L', '--fail', '--silent', '--show-error', '-o', tmpPath, url],
-        { timeout: 10 * 60 * 1000 }
-      );
-      if (fs.existsSync(tmpPath) && fs.statSync(tmpPath).size >= minBytes) {
-        downloaded = true;
+  try {
+    let downloaded = false;
+    if (process.platform === 'win32') {
+      try {
+        await runTrackedCurlDownload(url, tmpPath);
+        if (fs.existsSync(tmpPath) && fs.statSync(tmpPath).size >= minBytes) {
+          downloaded = true;
+        } else {
+          unlinkQuietly(tmpPath);
+        }
+      } catch {
+        unlinkQuietly(tmpPath);
+        if (isWorkerShuttingDown) {
+          throw new Error('AI worker shutting down');
+        }
+        // fallback to node:https
       }
-    } catch {
-      // fallback to node:https
+    }
+    if (!downloaded) {
+      await downloadFileFollowRedirects(url, tmpPath);
+    }
+    if (!fs.existsSync(tmpPath) || fs.statSync(tmpPath).size < minBytes) {
+      throw new Error(`Downloaded ONNX asset incomplete: ${destPath}`);
+    }
+    fs.renameSync(tmpPath, destPath);
+    renamed = true;
+    return destPath;
+  } finally {
+    if (!renamed) {
+      unlinkQuietly(tmpPath);
     }
   }
-  if (!downloaded) {
-    await downloadFileFollowRedirects(url, tmpPath);
-  }
-  if (!fs.existsSync(tmpPath) || fs.statSync(tmpPath).size < minBytes) {
-    throw new Error(`Downloaded ONNX asset incomplete: ${destPath}`);
-  }
-  fs.renameSync(tmpPath, destPath);
-  return destPath;
 }
 
 function disposeTensorSafe(t: unknown): void {
@@ -285,6 +442,10 @@ async function ensureVisionSession(): Promise<ClipVisionState> {
             await releaseSessionSafe(session);
             throw new Error(`Unexpected vision output shape: ${JSON.stringify(badDims)}`);
           }
+          if (isWorkerShuttingDown) {
+            await releaseSessionSafe(session);
+            throw new Error('AI worker shutting down');
+          }
 
           console.log(`[AI Worker] Initialized ${CLIP_MODEL_VERSION} vision using ${cand.label}`);
           visionState = {
@@ -434,10 +595,14 @@ async function handleEmbedThumbnails(
       } catch (err) {
         if (state.isGpu && !visionForceCpu) {
           console.warn('[AI Worker] Vision GPU error; falling back to CPU:', err);
-          const prevSession = visionState?.session;
-          visionForceCpu = true;
-          visionState = null;
-          await releaseSessionSafe(prevSession);
+          await runSerializedOnnx(async () => {
+            visionForceCpu = true;
+            if (visionState && visionState.session === state.session) {
+              const prevSession = visionState.session;
+              visionState = null;
+              await releaseSessionSafe(prevSession);
+            }
+          });
           state = await ensureVisionSession();
           rawOutput = await runSerializedOnnx(() => runMicro(state));
         } else {
@@ -742,6 +907,10 @@ async function ensureTextSession(): Promise<ClipTextState> {
             await releaseSessionSafe(session);
             throw new Error(`Unexpected text output shape: ${JSON.stringify(badDims)}`);
           }
+          if (isWorkerShuttingDown) {
+            await releaseSessionSafe(session);
+            throw new Error('AI worker shutting down');
+          }
 
           console.log(`[AI Worker] Initialized ${CLIP_MODEL_VERSION} text using ${cand.label}`);
           textState = {
@@ -816,10 +985,14 @@ async function handleEmbedTextTemplates(requestId: number, templates: string[]):
     rawOut = await runSerializedOnnx(() => runBatch(state));
   } catch (err) {
     if (state.isGpu && !textForceCpu) {
-      const prevSession = textState?.session;
-      textForceCpu = true;
-      textState = null;
-      await releaseSessionSafe(prevSession);
+      await runSerializedOnnx(async () => {
+        textForceCpu = true;
+        if (textState && textState.session === state.session) {
+          const prevSession = textState.session;
+          textState = null;
+          await releaseSessionSafe(prevSession);
+        }
+      });
       state = await ensureTextSession();
       rawOut = await runSerializedOnnx(() => runBatch(state));
     } else {
@@ -861,6 +1034,16 @@ interface WorkerRequestMessage {
 }
 
 async function handleShutdown(): Promise<void> {
+  isWorkerShuttingDown = true;
+  abortActiveDownloads();
+
+  const inFlightInits: Array<Promise<unknown>> = [];
+  if (visionInitPromise) inFlightInits.push(visionInitPromise);
+  if (textInitPromise) inFlightInits.push(textInitPromise);
+  if (inFlightInits.length > 0) {
+    await Promise.allSettled(inFlightInits);
+  }
+
   await runSerializedOnnx(async () => {
     const prevVision = visionState?.session;
     const prevText = textState?.session;

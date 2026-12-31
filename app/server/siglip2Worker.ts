@@ -22,8 +22,10 @@ const tokenizerJsonPath = path.join(modelDir, 'tokenizer.json');
 
 let visionSession: ort.InferenceSession | null = null;
 let visionPromise: Promise<ort.InferenceSession> | null = null;
+let visionForceCpu = false;
 let textSession: ort.InferenceSession | null = null;
 let textPromise: Promise<ort.InferenceSession> | null = null;
+let isWorkerShuttingDown = false;
 
 let visionInputName = 'pixel_values';
 let visionOutputName = 'pooler_output';
@@ -246,88 +248,142 @@ function emitProviderState(): void {
 async function ensureVisionSession(): Promise<ort.InferenceSession> {
   if (visionSession) return visionSession;
   if (visionPromise) return visionPromise;
+  if (isWorkerShuttingDown) {
+    throw new Error('SigLIP 2 worker is shutting down');
+  }
 
-  visionPromise = (async () => {
-    if (!fs.existsSync(visionModelPath)) {
-      throw new Error(`SigLIP 2 vision_model.onnx not found: ${visionModelPath}`);
-    }
-    const candidates: Array<{ key: ProviderKey; label: string }> = [
-      { key: 'dml', label: 'GPU (DirectML)' },
-      { key: 'cpu', label: 'CPU (ONNX)' },
-    ];
-    let lastErr: unknown = null;
-    for (const cand of candidates) {
-      try {
-        const opts: ort.InferenceSession.SessionOptions =
-          cand.key === 'dml'
-            ? {
-                executionProviders: ['dml'],
-                enableMemPattern: false,
-                executionMode: 'sequential',
-                graphOptimizationLevel: 'all',
-              }
-            : { executionProviders: ['cpu'], graphOptimizationLevel: 'all' };
+  let created: Promise<ort.InferenceSession> | null = null;
+  created = (async () => {
+    try {
+      if (!fs.existsSync(visionModelPath)) {
+        throw new Error(`SigLIP 2 vision_model.onnx not found: ${visionModelPath}`);
+      }
+      const candidates: Array<{ key: ProviderKey; label: string }> = visionForceCpu
+        ? [{ key: 'cpu', label: 'CPU (ONNX)' }]
+        : [
+            { key: 'dml', label: 'GPU (DirectML)' },
+            { key: 'cpu', label: 'CPU (ONNX)' },
+          ];
+      let lastErr: unknown = null;
+      for (const cand of candidates) {
+        let s: ort.InferenceSession | null = null;
+        try {
+          const opts: ort.InferenceSession.SessionOptions =
+            cand.key === 'dml'
+              ? {
+                  executionProviders: ['dml'],
+                  enableMemPattern: false,
+                  executionMode: 'sequential',
+                  graphOptimizationLevel: 'all',
+                }
+              : { executionProviders: ['cpu'], graphOptimizationLevel: 'all' };
 
-        const s = await ort.InferenceSession.create(visionModelPath, opts);
-        visionInputName = s.inputNames[0] || 'pixel_values';
-        visionOutputName =
-          s.outputNames.find((n) => n.includes('pooler') || n.includes('embed')) ||
-          s.outputNames[s.outputNames.length - 1] ||
-          'pooler_output';
-        visionSession = s;
-        activeProviderKey = cand.key;
-        activeProviderLabel = cand.label;
-        console.log(
-          `[SigLIP2 Worker] Initialized vision_model.onnx using ${cand.label} (in=${visionInputName}, out=${visionOutputName})`
-        );
-        emitProviderState();
-        return s;
-      } catch (err) {
-        lastErr = err;
-        console.warn(`[SigLIP2 Worker] Vision provider ${cand.key} failed:`, err);
+          s = await ort.InferenceSession.create(visionModelPath, opts);
+          const inName = s.inputNames[0] || 'pixel_values';
+          const outName =
+            s.outputNames.find((n) => n.includes('pooler') || n.includes('embed')) ||
+            s.outputNames[s.outputNames.length - 1] ||
+            'pooler_output';
+
+          // Warmup inference to validate DirectML/CPU kernel execution before caching session
+          const warmTensor = new ort.Tensor(
+            'float32',
+            new Float32Array(3 * SIGLIP2_INPUT_SIZE * SIGLIP2_INPUT_SIZE),
+            [1, 3, SIGLIP2_INPUT_SIZE, SIGLIP2_INPUT_SIZE]
+          );
+          let warmOut: ort.InferenceSession.OnnxValueMapType | null = null;
+          let dimsValid = false;
+          try {
+            warmOut = await s.run({ [inName]: warmTensor });
+            const outTensor = warmOut[outName] || Object.values(warmOut)[0];
+            dimsValid = Boolean(outTensor && outTensor.data && (outTensor.data as Float32Array).length >= SIGLIP2_DIM);
+          } finally {
+            disposeTensorSafe(warmTensor);
+            disposeTensorMap(warmOut);
+          }
+          if (!dimsValid) {
+            await releaseSessionSafe(s);
+            s = null;
+            throw new Error('SigLIP 2 vision warmup returned unexpected output shape');
+          }
+          if (isWorkerShuttingDown) {
+            await releaseSessionSafe(s);
+            s = null;
+            throw new Error('SigLIP 2 worker is shutting down');
+          }
+
+          visionInputName = inName;
+          visionOutputName = outName;
+          visionSession = s;
+          activeProviderKey = cand.key;
+          activeProviderLabel = cand.label;
+          console.log(
+            `[SigLIP2 Worker] Initialized vision_model.onnx using ${cand.label} (in=${visionInputName}, out=${visionOutputName})`
+          );
+          emitProviderState();
+          return s;
+        } catch (err) {
+          if (s) {
+            await releaseSessionSafe(s);
+          }
+          lastErr = err;
+          console.warn(`[SigLIP2 Worker] Vision provider ${cand.key} failed:`, err);
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+    } finally {
+      if (visionPromise === created) {
+        visionPromise = null;
       }
     }
-    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   })();
 
-  try {
-    return await visionPromise;
-  } finally {
-    visionPromise = null;
-  }
+  visionPromise = created;
+  return created;
 }
 
 async function ensureTextSession(): Promise<ort.InferenceSession> {
   if (textSession) return textSession;
   if (textPromise) return textPromise;
+  if (isWorkerShuttingDown) {
+    throw new Error('SigLIP 2 worker is shutting down');
+  }
 
-  textPromise = (async () => {
-    if (!fs.existsSync(textModelPath)) {
-      throw new Error(`SigLIP 2 text_model.onnx not found: ${textModelPath}`);
+  let created: Promise<ort.InferenceSession> | null = null;
+  created = (async () => {
+    try {
+      if (!fs.existsSync(textModelPath)) {
+        throw new Error(`SigLIP 2 text_model.onnx not found: ${textModelPath}`);
+      }
+      loadTokenizer();
+      // Run INT8 text encoder on CPU to keep GPU VRAM dedicated to vision/tagger inference
+      const s = await ort.InferenceSession.create(textModelPath, {
+        executionProviders: ['cpu'],
+        graphOptimizationLevel: 'all',
+      });
+      if (isWorkerShuttingDown) {
+        await releaseSessionSafe(s);
+        throw new Error('SigLIP 2 worker is shutting down');
+      }
+      textInputName = s.inputNames[0] || 'input_ids';
+      textOutputName =
+        s.outputNames.find((n) => n.includes('pooler') || n.includes('embed')) ||
+        s.outputNames[s.outputNames.length - 1] ||
+        'pooler_output';
+      textSession = s;
+      console.log(
+        `[SigLIP2 Worker] Initialized text_model.onnx on CPU (in=${textInputName}, out=${textOutputName})`
+      );
+      return s;
+    } finally {
+      if (textPromise === created) {
+        textPromise = null;
+      }
     }
-    loadTokenizer();
-    // Run INT8 text encoder on CPU to keep GPU VRAM dedicated to vision/tagger inference
-    const s = await ort.InferenceSession.create(textModelPath, {
-      executionProviders: ['cpu'],
-      graphOptimizationLevel: 'all',
-    });
-    textInputName = s.inputNames[0] || 'input_ids';
-    textOutputName =
-      s.outputNames.find((n) => n.includes('pooler') || n.includes('embed')) ||
-      s.outputNames[s.outputNames.length - 1] ||
-      'pooler_output';
-    textSession = s;
-    console.log(
-      `[SigLIP2 Worker] Initialized text_model.onnx on CPU (in=${textInputName}, out=${textOutputName})`
-    );
-    return s;
   })();
 
-  try {
-    return await textPromise;
-  } finally {
-    textPromise = null;
-  }
+  textPromise = created;
+  return created;
 }
 
 async function preprocessThumbToSiglip2Tensor(thumbAbsPath: string): Promise<Float32Array> {
@@ -358,7 +414,7 @@ async function preprocessThumbToSiglip2Tensor(thumbAbsPath: string): Promise<Flo
 async function embedVisionBatch(
   items: Array<{ fileId: number; thumbAbsPath: string }>
 ): Promise<Array<{ fileId: number; embedding: Float32Array }>> {
-  const s = await ensureVisionSession();
+  let s = await ensureVisionSession();
   const plane = 3 * SIGLIP2_INPUT_SIZE * SIGLIP2_INPUT_SIZE;
   const results: Array<{ fileId: number; embedding: Float32Array }> = [];
 
@@ -381,33 +437,57 @@ async function embedVisionBatch(
       batchData.set(prepared[b].tensor, b * plane);
     }
 
-    const inputTensor = new ort.Tensor('float32', batchData, [
-      batchSize,
-      3,
-      SIGLIP2_INPUT_SIZE,
-      SIGLIP2_INPUT_SIZE,
-    ]);
-    await runSerialized(async () => {
+    const runChunkOnSession = async (activeSession: ort.InferenceSession): Promise<Float32Array> => {
+      const inputTensor = new ort.Tensor('float32', batchData, [
+        batchSize,
+        3,
+        SIGLIP2_INPUT_SIZE,
+        SIGLIP2_INPUT_SIZE,
+      ]);
       let outMap: ort.InferenceSession.OnnxValueMapType | null = null;
       try {
-        outMap = await s.run({ [visionInputName]: inputTensor });
+        outMap = await activeSession.run({ [visionInputName]: inputTensor });
         const outTensor = outMap[visionOutputName] || Object.values(outMap)[0];
         const raw = outTensor.data as Float32Array;
-        const dim = Math.floor(raw.length / batchSize);
-
-        for (let b = 0; b < batchSize; b++) {
-          const vec = new Float32Array(dim);
-          vec.set(raw.subarray(b * dim, (b + 1) * dim));
-          l2NormalizeInPlace(vec);
-          if (vec.length === SIGLIP2_DIM) {
-            results.push({ fileId: prepared[b].fileId, embedding: vec });
-          }
-        }
+        const copied = new Float32Array(raw.length);
+        copied.set(raw);
+        return copied;
       } finally {
         disposeTensorSafe(inputTensor);
         disposeTensorMap(outMap);
       }
-    });
+    };
+
+    let raw: Float32Array;
+    try {
+      raw = await runSerialized(() => runChunkOnSession(s));
+    } catch (err) {
+      if (activeProviderKey !== 'cpu' && !visionForceCpu) {
+        console.warn('[SigLIP2 Worker] Vision GPU inference error; falling back to CPU:', err);
+        const failedSession = s;
+        await runSerialized(async () => {
+          visionForceCpu = true;
+          if (visionSession === failedSession) {
+            visionSession = null;
+            await releaseSessionSafe(failedSession);
+          }
+        });
+        s = await ensureVisionSession();
+        raw = await runSerialized(() => runChunkOnSession(s));
+      } else {
+        throw err;
+      }
+    }
+
+    const dim = Math.floor(raw.length / batchSize);
+    for (let b = 0; b < batchSize; b++) {
+      const vec = new Float32Array(dim);
+      vec.set(raw.subarray(b * dim, (b + 1) * dim));
+      l2NormalizeInPlace(vec);
+      if (vec.length === SIGLIP2_DIM) {
+        results.push({ fileId: prepared[b].fileId, embedding: vec });
+      }
+    }
   }
 
   return results;
@@ -515,6 +595,13 @@ if (parentPort) {
       }
 
       if (msg.type === 'shutdown') {
+        isWorkerShuttingDown = true;
+        const inFlightInits: Array<Promise<unknown>> = [];
+        if (visionPromise) inFlightInits.push(visionPromise);
+        if (textPromise) inFlightInits.push(textPromise);
+        if (inFlightInits.length > 0) {
+          await Promise.allSettled(inFlightInits);
+        }
         await runSerialized(async () => {
           const prevVision = visionSession;
           const prevText = textSession;

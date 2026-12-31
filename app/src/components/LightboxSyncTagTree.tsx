@@ -1,5 +1,6 @@
-import React, { useMemo, useRef, useState, useLayoutEffect } from 'react';
+import React, { useMemo, useRef, useState, useLayoutEffect, useEffect } from 'react';
 import {
+  ArrowUpDown,
   Check,
   ChevronDown,
   ChevronRight,
@@ -9,8 +10,10 @@ import {
   X,
 } from 'lucide-react';
 import type { TagItem, TagTreeNode } from '../types.ts';
-import { buildTagTree } from './Sidebar.tsx';
-import { PRESET_TAG_COLORS } from '../constants/tagColors.ts';
+import { buildTagTree } from '../utils/tagTree.ts';
+import { buildClientTagTaxonomy } from '../utils/tagTaxonomy.ts';
+import { PRESET_TAG_COLORS, getTagColorName } from '../constants/tagColors.ts';
+import { useI18n } from '../i18n/index.ts';
 
 export interface LightboxSyncTagTreeProps {
   tags: TagItem[];
@@ -30,6 +33,10 @@ export interface LightboxSyncTagTreeProps {
   ) => Promise<void>;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
   fileId: number;
+  focusTagRequest?: { id: number; nonce: number } | null;
+  sortCountOverrides?: ReadonlyMap<number, number>;
+  hasPendingSortOrderChange?: boolean;
+  onRefreshSortOrder?: () => void;
 }
 
 export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
@@ -44,7 +51,12 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
   onCreateTag,
   searchInputRef,
   fileId,
+  focusTagRequest,
+  sortCountOverrides,
+  hasPendingSortOrderChange = false,
+  onRefreshSortOrder,
 }) => {
+  const { t, locale } = useI18n();
   const [search, setSearch] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newTagName, setNewTagName] = useState('');
@@ -54,15 +66,71 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const savedScrollTopRef = useRef<number>(0);
 
-  // 画像移動後もタグツリーのスクロール位置を厳密に維持する
+  const tagTree = useMemo(
+    () => buildTagTree(tags, { sortCountOverrides, locale }),
+    [tags, sortCountOverrides, locale]
+  );
+
+  // 画像移動・タグ更新・再描画後もタグツリーのスクロール位置を厳密に維持する
   useLayoutEffect(() => {
     const el = scrollContainerRef.current;
     if (el && el.scrollTop !== savedScrollTopRef.current) {
       el.scrollTop = savedScrollTopRef.current;
     }
-  }, [fileId]);
+  }, [fileId, tagTree, assignedTagIds]);
 
-  const tagTree = useMemo(() => buildTagTree(tags), [tags]);
+  const handlePreventMouseFocusScroll = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLElement && activeEl !== e.currentTarget) {
+      activeEl.blur();
+    }
+  };
+
+  const clientTaxonomy = useMemo(() => buildClientTagTaxonomy(tags), [tags]);
+
+  // Jump/expand target facet root cleanly with proper rAF cleanup (container-local scroll only)
+  useEffect(() => {
+    if (!focusTagRequest) return;
+    const targetId = focusTagRequest.id;
+    const parentMap = new Map<number, number | null>(tags.map((t) => [t.id, t.parent_id]));
+    const toExpand: number[] = [targetId];
+    const seen = new Set<number>([targetId]);
+    let cur = parentMap.get(targetId) ?? null;
+    while (cur !== null && !seen.has(cur)) {
+      seen.add(cur);
+      toExpand.push(cur);
+      cur = parentMap.get(cur) ?? null;
+    }
+    for (const id of toExpand) {
+      if (!expandedIds.has(id)) {
+        onToggleExpand(id);
+      }
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      const el = container.querySelector<HTMLElement>(`[data-sync-tag-id="${targetId}"]`);
+      if (el) {
+        const containerRect = container.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        const rawTop =
+          container.scrollTop +
+          (elRect.top - containerRect.top) -
+          (container.clientHeight - elRect.height) / 2;
+        const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+        const targetTop = Math.max(0, Math.min(maxScrollTop, rawTop));
+        savedScrollTopRef.current = targetTop;
+        container.scrollTo({ top: targetTop, behavior: 'smooth' });
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+    // Intentionally trigger only when focusTagRequest nonce changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusTagRequest?.nonce]);
 
   const { matchedTagIds, ancestorTagIds, isSearching } = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -80,7 +148,9 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
     tags.forEach((t) => parentMap.set(t.id, t.parent_id));
 
     tags.forEach((t) => {
-      if (t.name.toLowerCase().includes(q)) {
+      const taxMeta = clientTaxonomy.byId.get(t.id);
+      const haystack = `${t.name}\n${t.aliases || ''}\n${taxMeta?.parentPath || ''}`.toLowerCase();
+      if (haystack.includes(q)) {
         matched.add(t.id);
         let curr = t.parent_id;
         while (curr !== null && parentMap.has(curr)) {
@@ -91,7 +161,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
     });
 
     return { matchedTagIds: matched, ancestorTagIds: ancestors, isSearching: true };
-  }, [tags, search]);
+  }, [tags, search, clientTaxonomy]);
 
   const effectiveExpandedIds = useMemo(() => {
     if (!isSearching) return expandedIds;
@@ -111,9 +181,11 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
     const isAssigned = assignedTagIds.has(node.id);
     const isMatch = isSearching && matchedTagIds.has(node.id);
     const displayCount = node.recursive_count ?? node.direct_count ?? node.count;
+    const taxMeta = clientTaxonomy.byId.get(node.id);
+    const showParentHint = Boolean(taxMeta?.immediateParentName && (taxMeta.isDuplicateName || isMatch));
 
     return (
-      <div key={node.id} className="select-none">
+      <div key={node.id} data-sync-tag-id={node.id} className="select-none">
         <div
           style={{ paddingLeft: `${6 + Math.min(node.depth, 6) * 14}px` }}
           onContextMenu={(e) => {
@@ -135,8 +207,9 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
           {isCategoryFolder ? (
             <button
               type="button"
+              onMouseDown={handlePreventMouseFocusScroll}
               onClick={() => onToggleExpand(node.id)}
-              title={`分類見出し: #${node.name}（クリックで開閉）`}
+              title={t('syncTree.categoryTitle', { name: node.name })}
               className="flex items-center gap-1.5 min-w-0 flex-1 text-left py-0.5 cursor-pointer"
             >
               <span className="p-0.5 rounded shrink-0">
@@ -156,12 +229,12 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                 {node.name}
               </span>
               {node.pin_position === 'top' && (
-                <span title="最上部に固定中" className="text-[10px] text-amber-400 shrink-0">
+                <span title={t('syncTree.pinnedTop')} className="text-[10px] text-amber-400 shrink-0">
                   📌
                 </span>
               )}
               {node.pin_position === 'bottom' && (
-                <span title="最下部に固定中" className="text-[10px] text-purple-400 shrink-0">
+                <span title={t('syncTree.pinnedBottom')} className="text-[10px] text-purple-400 shrink-0">
                   ⚓
                 </span>
               )}
@@ -177,12 +250,13 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                 {hasChildren ? (
                   <button
                     type="button"
+                    onMouseDown={handlePreventMouseFocusScroll}
                     onClick={(e) => {
                       e.stopPropagation();
                       onToggleExpand(node.id);
                     }}
                     className="p-0.5 rounded hover:bg-white/10 shrink-0 cursor-pointer"
-                    title={isExpanded ? '折りたたむ' : '展開する'}
+                    title={isExpanded ? t('syncTree.collapse') : t('syncTree.expand')}
                   >
                     {isExpanded ? (
                       <ChevronDown
@@ -202,11 +276,12 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
 
                 <button
                   type="button"
+                  onMouseDown={handlePreventMouseFocusScroll}
                   onClick={() => onToggleTag(node.id, isAssigned)}
                   title={
                     isAssigned
-                      ? `#${node.name}（付与済み — クリックで解除）`
-                      : `#${node.name}（未付与 — クリックで付与）`
+                      ? t('syncTree.assignedTitle', { name: node.name })
+                      : t('syncTree.unassignedTitle', { name: node.name })
                   }
                   className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5 cursor-pointer"
                 >
@@ -229,24 +304,34 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                     />
                   )}
                   <span className="truncate">#{node.name}</span>
+                  {showParentHint && (
+                    <span className="text-[10px] text-zinc-500 truncate max-w-[80px] shrink-0">
+                      ({taxMeta?.immediateParentName})
+                    </span>
+                  )}
                 </button>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
                 {typeof displayCount === 'number' && (
-                  <span className="text-[10px] font-mono text-zinc-500">
+                  <span className="text-[10px] font-mono tabular-nums-ui text-zinc-500">
                     {displayCount}
                   </span>
                 )}
                 <button
                   type="button"
+                  onMouseDown={handlePreventMouseFocusScroll}
                   onClick={() => onToggleTag(node.id, isAssigned)}
                   className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
                     isAssigned
                       ? 'bg-blue-500 text-white'
                       : 'border border-zinc-600/80 text-transparent group-hover:border-zinc-400'
                   }`}
-                  aria-label={isAssigned ? `${node.name} を外す` : `${node.name} を付与`}
+                  aria-label={
+                    isAssigned
+                      ? t('syncTree.removeAria', { name: node.name })
+                      : t('syncTree.assignAria', { name: node.name })
+                  }
                 >
                   <Check className="w-3 h-3 stroke-[3]" />
                 </button>
@@ -266,17 +351,28 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
     <div className="flex flex-col flex-1 min-h-0 rounded-xl bg-[#16161b] border border-[#2a2a32] overflow-hidden">
       {/* 固定ヘッダー（検索・全開/全閉） */}
       <div className="px-2.5 py-2 border-b border-[#26262e] space-y-1.5 shrink-0 bg-[#19191f]">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
-            <TagIcon className="w-3.5 h-3.5 text-blue-400" />
-            <span>タグ一覧 (サイドバー同期)</span>
+        <div className="flex items-center justify-between gap-1.5 min-w-0">
+          <span className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5 min-w-0">
+            <TagIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <span className="truncate">{t('syncTree.heading')}</span>
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
+            {hasPendingSortOrderChange && onRefreshSortOrder && (
+              <button
+                type="button"
+                onClick={onRefreshSortOrder}
+                title={t('syncTree.refreshSortTitle')}
+                className="px-1.5 py-0.5 rounded text-[10px] flex items-center gap-0.5 transition-colors border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer"
+              >
+                <ArrowUpDown className="w-2.5 h-2.5 shrink-0" />
+                <span>{t('syncTree.refreshSort')}</span>
+              </button>
+            )}
             {onCreateTag && (
               <button
                 type="button"
                 onClick={() => setShowCreateForm((v) => !v)}
-                title="拡大ビュワーを閉じずに新しいタグを作成"
+                title={t('syncTree.newTagTitle')}
                 className={`px-1.5 py-0.5 rounded text-[10px] flex items-center gap-0.5 transition-colors border cursor-pointer ${
                   showCreateForm
                     ? 'bg-blue-600/30 border-blue-500/60 text-blue-200'
@@ -284,7 +380,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                 }`}
               >
                 <Plus className="w-3 h-3" />
-                <span>新規</span>
+                <span>{t('syncTree.newTag')}</span>
               </button>
             )}
             <button
@@ -298,12 +394,12 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
               }}
               title={
                 expandedIds.size > 0
-                  ? 'すべての階層を折りたたむ (ルートのみ)'
-                  : 'すべての階層を展開する'
+                  ? t('syncTree.collapseAllTitle')
+                  : t('syncTree.expandAllTitle')
               }
               className="px-1.5 py-0.5 rounded text-[10px] text-zinc-400 hover:text-zinc-100 hover:bg-[#28282e] transition-colors border border-zinc-700/60 cursor-pointer"
             >
-              {expandedIds.size > 0 ? '全閉' : '全開'}
+              {expandedIds.size > 0 ? t('syncTree.collapseAll') : t('syncTree.expandAll')}
             </button>
           </div>
         </div>
@@ -333,7 +429,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
               type="text"
               value={newTagName}
               onChange={(e) => setNewTagName(e.target.value)}
-              placeholder="新しいタグ名…"
+              placeholder={t('syncTree.newTagPlaceholder')}
               autoFocus
               className="w-full px-2 py-1 text-xs rounded bg-[#222229] border border-[#32323c] text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
             />
@@ -342,7 +438,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
               onChange={(e) => setNewTagParentId(e.target.value ? Number(e.target.value) : '')}
               className="w-full px-2 py-1 text-[11px] rounded bg-[#222229] border border-[#32323c] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
             >
-              <option value="">親なし（ルート）</option>
+              <option value="">{t('syncTree.noParentRoot')}</option>
               {tags.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.is_category ? '📁 ' : ''}#{t.name}
@@ -360,7 +456,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                       newTagColor === c.hex ? 'ring-2 ring-white scale-110' : 'opacity-75 hover:opacity-100'
                     }`}
                     style={{ backgroundColor: c.hex }}
-                    title={c.name}
+                    title={getTagColorName(c, locale)}
                   />
                 ))}
               </div>
@@ -370,14 +466,14 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                   onClick={() => setShowCreateForm(false)}
                   className="px-2 py-0.5 rounded text-[10px] bg-zinc-800 text-zinc-300 hover:bg-zinc-700 cursor-pointer"
                 >
-                  中止
+                  {t('syncTree.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isCreating || !newTagName.trim()}
                   className="px-2 py-0.5 rounded text-[10px] bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-50 cursor-pointer"
                 >
-                  作成
+                  {t('syncTree.create')}
                 </button>
               </div>
             </div>
@@ -397,7 +493,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                 else e.currentTarget.blur();
               }
             }}
-            placeholder="タグを絞り込み… (/)"
+            placeholder={t('syncTree.searchPlaceholder')}
             className="w-full pl-7 pr-6 py-1 text-xs rounded-md bg-[#222229] border border-[#32323c] text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
           />
           {search && (
@@ -405,7 +501,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
               type="button"
               onClick={() => setSearch('')}
               className="p-0.5 text-zinc-400 hover:text-white absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
-              title="検索をクリア"
+              title={t('syncTree.clearSearch')}
             >
               <X className="w-3 h-3" />
             </button>
@@ -419,13 +515,14 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
         onScroll={(e) => {
           savedScrollTopRef.current = e.currentTarget.scrollTop;
         }}
+        style={{ overflowAnchor: 'none' }}
         className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-1.5 space-y-0.5"
       >
         {tagTree.length > 0 ? (
           tagTree.map((node) => renderNode(node))
         ) : (
           <div className="text-xs text-zinc-500 text-center py-4">
-            タグがまだありません
+            {t('syncTree.empty')}
           </div>
         )}
       </div>

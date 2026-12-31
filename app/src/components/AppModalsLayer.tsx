@@ -4,6 +4,7 @@ import type {
   MediaFileItem,
   TagItem,
   TagPresetItem,
+  TagUpdatePayload,
   WatchedFolderItem,
   UploadDefaultFolders,
   BookMetaSuggestions,
@@ -12,7 +13,9 @@ import type {
   AiStatusResponse,
 } from '../types.ts';
 import type { useUploadQueue } from '../hooks/useUploadQueue.ts';
+import type { SingleFileTagToggleResult } from '../hooks/useFileTagBatchActions.ts';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
+import { t } from '../i18n/index.ts';
 
 const MediaLightbox = lazyWithRetry(() =>
   import('./MediaLightbox.tsx').then((m) => ({ default: m.MediaLightbox }))
@@ -20,6 +23,11 @@ const MediaLightbox = lazyWithRetry(() =>
 const ViewerSettingsModal = lazyWithRetry(() =>
   import('./modals/ViewerSettingsModal.tsx').then((m) => ({
     default: m.ViewerSettingsModal,
+  }))
+);
+const AiHubModal = lazyWithRetry(() =>
+  import('./modals/AiHubModal.tsx').then((m) => ({
+    default: m.AiHubModal,
   }))
 );
 const UploadModal = lazyWithRetry(() =>
@@ -111,6 +119,9 @@ interface AppModalsLayerProps {
   isViewerSettingsOpen: boolean;
   setIsViewerSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   viewerSettingsInitialTab?: 'gestures' | 'shortcuts' | 'ai';
+  isAiHubOpen: boolean;
+  setIsAiHubOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  onRunTagAiSearch?: (tagName: string, includeAlreadyTagged: boolean) => void;
   aiSimilarTargetFile: MediaFileItem | null;
   setAiSimilarTargetFile: React.Dispatch<React.SetStateAction<MediaFileItem | null>>;
   tagCropModal: TagCropModalState;
@@ -120,6 +131,7 @@ interface AppModalsLayerProps {
     React.SetStateAction<{ message: string; undo?: () => Promise<void> } | null>
   >;
   showToast: (message: string) => void;
+  fetchTags: () => Promise<void>;
   refreshAll: () => Promise<void>;
   handleLoadMore: () => Promise<void>;
   handleApplyTagPreset: (presetId: number) => Promise<void>;
@@ -130,7 +142,7 @@ interface AppModalsLayerProps {
     tagId: number,
     hasTag: boolean,
     options?: { expandStacks?: boolean }
-  ) => Promise<void>;
+  ) => Promise<SingleFileTagToggleResult>;
   handleDismissMediaFromList: (mediaId: number) => void;
   handleTrashSingle: (fileId: number) => Promise<void>;
   handleRotateFile: (fileId: number, nextRotation: number) => Promise<void>;
@@ -139,10 +151,7 @@ interface AppModalsLayerProps {
   handleJumpToTag: (tagId: number, append?: boolean) => void;
   handleToggleExcludeTag: (tagId: number) => void;
   handleOpenTagCropModal: (tag: TagItem, imageUrl: string, fileId?: number) => void;
-  handleUpdateTag?: (
-    id: number,
-    payload: { is_exclusive?: boolean; is_category?: boolean }
-  ) => Promise<void>;
+  handleUpdateTag?: (id: number, payload: TagUpdatePayload) => Promise<void>;
   handleOpenStackManager: (file: MediaFileItem) => void;
   handleStackUpdated: (stackId: number, updatedFiles: MediaFileItem[]) => void;
   handleStackDissolved: (stackId: number) => void;
@@ -212,6 +221,9 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = React.memo(({
   isViewerSettingsOpen,
   setIsViewerSettingsOpen,
   viewerSettingsInitialTab = 'gestures',
+  isAiHubOpen,
+  setIsAiHubOpen,
+  onRunTagAiSearch,
   aiSimilarTargetFile,
   setAiSimilarTargetFile,
   tagCropModal,
@@ -219,6 +231,7 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = React.memo(({
   setExternalEditingTag,
   setActionToast,
   showToast,
+  fetchTags,
   refreshAll,
   handleLoadMore,
   handleApplyTagPreset,
@@ -271,6 +284,8 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = React.memo(({
           onToggleExcludeTag={handleToggleExcludeTag}
           onOpenTagEditModal={(tag) => setExternalEditingTag(tag)}
           onOpenTagCropModal={handleOpenTagCropModal}
+          onUpdateTag={handleUpdateTag}
+          onRefreshTags={fetchTags}
           onOpenStackManager={handleOpenStackManager}
           onStackUpdated={handleStackUpdated}
           onStackDissolved={handleStackDissolved}
@@ -360,7 +375,7 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = React.memo(({
               setBookMetaSuggestions(nextSuggestions);
             }
             setActionToast({
-              message: `📖 ${updates.length}件の本棚・巻数設定を保存しました`,
+              message: t('toast.bookMetaSaved', { count: updates.length }),
             });
           }}
         />
@@ -426,7 +441,11 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = React.memo(({
           onClose={() => setIsMergeModalOpen(false)}
           onMerged={(res) => {
             setActionToast({
-              message: `✨ ${res.mergedCount}件のタグを「#${res.targetTagName}」へ統合しました (${res.affectedMediaCount}件のメディアに反映)`,
+              message: t('toast.tagsMerged', {
+                mergedCount: res.mergedCount,
+                targetName: res.targetTagName,
+                affectedCount: res.affectedMediaCount,
+              }),
             });
           }}
           onRefreshAll={refreshAll}
@@ -486,7 +505,7 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = React.memo(({
               prev.map((t) => (t.id === updatedTag.id ? { ...t, ...updatedTag } : t))
             );
             setActionToast({
-              message: `✂️ タグ「#${updatedTag.name}」のアイコン範囲を設定しました！`,
+              message: t('toast.tagAvatarSet', { name: updatedTag.name }),
             });
             void refreshAll();
           }}
@@ -501,8 +520,31 @@ export const AppModalsLayer: React.FC<AppModalsLayerProps> = React.memo(({
           onClose={() => setIsViewerSettingsOpen(false)}
           tags={tags}
           onUpdateTag={handleUpdateTag}
+          onRefreshTags={fetchTags}
           onNotify={showToast}
           initialTab={viewerSettingsInitialTab}
+        />
+      </Suspense>
+    )}
+
+    {isAiHubOpen && (
+      <Suspense fallback={null}>
+        <AiHubModal
+          isOpen={isAiHubOpen}
+          onClose={() => setIsAiHubOpen(false)}
+          tags={tags}
+          onUpdateTag={handleUpdateTag}
+          onRefreshTags={fetchTags}
+          onRunTagAiSearch={onRunTagAiSearch}
+          onOpenDuplicateModal={() => setIsDuplicateModalOpen(true)}
+          onOpenFileInLightbox={(file) => {
+            setIsAiHubOpen(false);
+            setPreviewFile(file);
+          }}
+          onToggleFileTag={(fileId, tagId, hasTag) =>
+            handleSingleFileTagToggle(fileId, tagId, hasTag)
+          }
+          onNotify={showToast}
         />
       </Suspense>
     )}

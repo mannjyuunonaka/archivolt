@@ -9,8 +9,8 @@ app/dist-server/
 app/.vite/
 
 # User Media, Database, Thumbnails, AI Models & Auth Secrets
-data/
-media/
+/data/
+/media/
 app/data/
 app/media/
 *.sqlite

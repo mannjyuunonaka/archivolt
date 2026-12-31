@@ -16,6 +16,7 @@ import type {
 } from '../types.ts';
 import { rehydrateMediaFile } from '../utils/appQueryState.ts';
 import { fetchWithRetry } from '../utils/resilientFetch.ts';
+import { t } from '../i18n/index.ts';
 
 interface UseMediaLibraryDataOptions {
   authChecked: boolean;
@@ -459,11 +460,11 @@ export function useMediaLibraryData({
     };
 
     const handleOffline = () => {
-      setActionToast({ message: '📡 オフラインになりました — 通信復帰後に自動同期します' });
+      setActionToast({ message: t('hook.offlineBanner') });
     };
 
     const handleOnline = () => {
-      setActionToast({ message: '✅ 通信が復帰しました' });
+      setActionToast({ message: t('hook.onlineBanner') });
       void syncLightweightOnResume();
     };
 

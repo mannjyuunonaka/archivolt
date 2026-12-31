@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { TagItem } from '../types.ts';
 import { useTagTreeExpandedState } from './useTagTreeExpandedState.ts';
+import { t } from '../i18n/index.ts';
 
 export type TagAction =
   | {
@@ -31,7 +32,12 @@ export type TagAction =
       type: 'DELETE';
       tag: TagItem;
       affectedChildren?: Array<{ id: number; oldParentId: number | null }>;
+      deletedChildren?: TagItem[];
       fileIds?: number[];
+    }
+  | {
+      type: 'BATCH_COLOR';
+      updates: Array<{ id: number; oldColor: string; newColor: string }>;
     };
 
 interface UseTagManagerOptions {
@@ -98,7 +104,7 @@ export function useTagManager({
             ...(oldSortOrder !== undefined ? { sort_order: oldSortOrder } : {}),
           }),
         });
-        showToast?.('タグの移動を元に戻しました');
+        showToast?.(t('hook.tagUndoMove'));
       } catch (err) {
         console.error('[Undo] Move rollback error:', err);
       }
@@ -113,7 +119,7 @@ export function useTagManager({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: oldName }),
         });
-        showToast?.('タグ名の変更を元に戻しました');
+        showToast?.(t('hook.tagUndoRename'));
       } catch (err) {
         console.error('[Undo] Rename rollback error:', err);
       }
@@ -145,17 +151,18 @@ export function useTagManager({
             })),
           }),
         });
-        showToast?.('並び替えを元に戻しました');
+        showToast?.(t('hook.tagUndoReorder'));
       } catch (err) {
         console.error('[Undo] Reorder rollback error:', err);
       }
     } else if (lastAction.type === 'DELETE') {
-      const { tag, affectedChildren, fileIds = [] } = lastAction;
+      const { tag, affectedChildren, deletedChildren, fileIds = [] } = lastAction;
 
       // 1. 0ミリ秒でローカルStateを元の完全なTagItemで即時復元
       setTags((prev) => {
-        const withoutTag = prev.filter((t) => t.id !== tag.id);
-        const restored = [...withoutTag, tag];
+        const restoreIds = new Set<number>([tag.id, ...(deletedChildren?.map((c) => c.id) ?? [])]);
+        const withoutRestored = prev.filter((t) => !restoreIds.has(t.id));
+        const restored = [...withoutRestored, tag, ...(deletedChildren ?? [])];
         if (affectedChildren && affectedChildren.length > 0) {
           const affSet = new Set(affectedChildren.map((a) => a.id));
           return restored.map((t) =>
@@ -170,7 +177,7 @@ export function useTagManager({
         expandTag(tag.parent_id);
       }
 
-      showToast?.(`削除したタグ「#${tag.name}」を復元しました`);
+      showToast?.(t('hook.tagRestored', { name: tag.name }));
 
       // 2. バックエンドへ元のIDと親、fileIds で完全復元
       try {
@@ -185,6 +192,27 @@ export function useTagManager({
         });
       } catch (err) {
         console.error('[Undo] Tag restore API error:', err);
+      }
+    } else if (lastAction.type === 'BATCH_COLOR') {
+      const { updates } = lastAction;
+      const oldColorMap = new Map(updates.map((u) => [u.id, u.oldColor]));
+      setTags((prev) =>
+        prev.map((t) => {
+          const oldColor = oldColorMap.get(t.id);
+          return oldColor !== undefined ? { ...t, color: oldColor } : t;
+        })
+      );
+      try {
+        await fetch('/api/tags/batch-color', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            updates: updates.map((u) => ({ id: u.id, color: u.oldColor })),
+          }),
+        });
+        showToast?.(t('hook.tagUndoBatchColor'));
+      } catch (err) {
+        console.error('[Undo] Batch color rollback error:', err);
       }
     }
   }, [expandTag, setTags, showToast]);
@@ -250,7 +278,7 @@ export function useTagManager({
 
       // トースト通知連動（Undoボタン付き）
       if (showToastWithUndo) {
-        showToastWithUndo(`タグ「#${current.name}」を移動しました`, handleUndo);
+        showToastWithUndo(t('hook.tagMoved', { name: current.name }), handleUndo);
       }
 
       // バックグラウンド非同期API実行（成功時も再フェッチは停止）
@@ -277,7 +305,7 @@ export function useTagManager({
               : t
           )
         );
-        showToast?.('タグの移動に失敗したため元に戻しました');
+        showToast?.(t('hook.tagMoveRollback'));
       }
     },
     [tags, pushHistory, setTags, expandTag, showToastWithUndo, handleUndo, showToast]
@@ -287,7 +315,7 @@ export function useTagManager({
   const reorderTagsOptimistic = useCallback(
     async (
       updates: Array<{ id: number; parent_id?: number | null; sort_order: number }>,
-      msg: string = '並び順を更新しました'
+      msg?: string
     ) => {
       if (updates.length === 0) return;
 
@@ -340,7 +368,7 @@ export function useTagManager({
       }
 
       if (showToastWithUndo) {
-        showToastWithUndo(msg, handleUndo);
+        showToastWithUndo(msg ?? t('hook.tagOrderUpdated'), handleUndo);
       }
 
       // バックグラウンド実行
@@ -362,7 +390,7 @@ export function useTagManager({
             return t;
           })
         );
-        showToast?.('並び替えに失敗したため元に戻しました');
+        showToast?.(t('hook.tagReorderRollback'));
       }
     },
     [tags, pushHistory, setTags, expandTag, showToastWithUndo, handleUndo, showToast]
@@ -383,7 +411,7 @@ export function useTagManager({
       );
 
       if (showToastWithUndo) {
-        showToastWithUndo(`タグ名を「#${newName}」に変更しました`, handleUndo);
+        showToastWithUndo(t('hook.tagRenamed', { name: newName }), handleUndo);
       }
 
       try {
@@ -397,7 +425,7 @@ export function useTagManager({
         setTags((prev) =>
           prev.map((t) => (t.id === tagId ? { ...t, name: oldName } : t))
         );
-        showToast?.('名前変更に失敗したため元に戻しました');
+        showToast?.(t('hook.tagRenameRollback'));
       }
     },
     [tags, pushHistory, setTags, showToastWithUndo, handleUndo, showToast]
@@ -428,9 +456,14 @@ export function useTagManager({
         type: 'DELETE',
         tag,
         affectedChildren,
+        deletedChildren,
         fileIds: [],
       };
       pushHistory(actionItem);
+
+      const deletedChildIds = deletedChildren
+        ? new Set(deletedChildren.map((c) => c.id))
+        : null;
 
       // 0ミリ秒でUI更新
       setTags((prev) => {
@@ -442,12 +475,12 @@ export function useTagManager({
               t.parent_id === tag.id ? { ...t, parent_id: tag.parent_id } : t
             );
         } else {
-          return prev.filter((t) => t.id !== tag.id);
+          return prev.filter((t) => t.id !== tag.id && !deletedChildIds?.has(t.id));
         }
       });
 
       if (showToastWithUndo) {
-        showToastWithUndo(`タグ「#${tag.name}」を削除しました`, handleUndo);
+        showToastWithUndo(t('hook.tagDeletedHash', { name: tag.name }), handleUndo);
       }
 
       try {
@@ -462,7 +495,94 @@ export function useTagManager({
         }
       } catch (err) {
         console.error('[Optimistic] Delete failed:', err);
-        showToast?.('タグの削除に失敗しました');
+        showToast?.(t('hook.tagDeleteFailed'));
+      }
+    },
+    [tags, pushHistory, setTags, showToastWithUndo, handleUndo, showToast]
+  );
+
+  // 9. 楽観的一括カラー変更（子孫含むオプション・Ctrl+Z Undo対応）
+  const batchColorTagsOptimistic = useCallback(
+    async (tagIds: number[], color: string, includeDescendants: boolean = false) => {
+      const cleanColor = color.trim();
+      if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(cleanColor)) return;
+      const seedIds = Array.from(
+        new Set(tagIds.filter((id) => Number.isInteger(id) && id > 0))
+      );
+      if (seedIds.length === 0) return;
+
+      const targetIdSet = new Set<number>(seedIds);
+      if (includeDescendants) {
+        const childrenMap = new Map<number, number[]>();
+        for (const t of tags) {
+          if (t.parent_id !== null && t.parent_id !== undefined && t.parent_id !== t.id) {
+            const list = childrenMap.get(t.parent_id);
+            if (list) list.push(t.id);
+            else childrenMap.set(t.parent_id, [t.id]);
+          }
+        }
+        const stack = [...seedIds];
+        while (stack.length > 0) {
+          const cur = stack.pop()!;
+          const kids = childrenMap.get(cur);
+          if (!kids) continue;
+          for (const k of kids) {
+            if (!targetIdSet.has(k)) {
+              targetIdSet.add(k);
+              stack.push(k);
+            }
+          }
+        }
+      }
+
+      const historyUpdates: Array<{ id: number; oldColor: string; newColor: string }> = [];
+      for (const t of tags) {
+        if (targetIdSet.has(t.id)) {
+          historyUpdates.push({
+            id: t.id,
+            oldColor: t.color || '#3b82f6',
+            newColor: cleanColor,
+          });
+        }
+      }
+      if (historyUpdates.length === 0) return;
+
+      pushHistory({ type: 'BATCH_COLOR', updates: historyUpdates });
+
+      setTags((prev) =>
+        prev.map((t) => (targetIdSet.has(t.id) ? { ...t, color: cleanColor } : t))
+      );
+
+      if (showToastWithUndo) {
+        showToastWithUndo(
+          t('hook.tagBatchColorChanged', { count: historyUpdates.length }),
+          handleUndo
+        );
+      }
+
+      try {
+        const res = await fetch('/api/tags/batch-color', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tagIds: seedIds,
+            color: cleanColor,
+            includeDescendants,
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+      } catch (err) {
+        console.error('[Optimistic] Batch color failed, rolling back:', err);
+        const rollbackMap = new Map(historyUpdates.map((u) => [u.id, u.oldColor]));
+        setTags((prev) =>
+          prev.map((t) => {
+            const oldColor = rollbackMap.get(t.id);
+            return oldColor !== undefined ? { ...t, color: oldColor } : t;
+          })
+        );
+        showToast?.(t('hook.tagBatchColorRollback'));
       }
     },
     [tags, pushHistory, setTags, showToastWithUndo, handleUndo, showToast]
@@ -479,6 +599,7 @@ export function useTagManager({
     reorderTagsOptimistic,
     renameTagOptimistic,
     deleteTagOptimistic,
+    batchColorTagsOptimistic,
     handleUndo,
     canUndo: historyRef.current.length > 0,
   };

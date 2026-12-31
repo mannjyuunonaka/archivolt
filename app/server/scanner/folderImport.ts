@@ -12,6 +12,7 @@ import {
 } from '../paths.ts';
 import { runFfmpegToTempFile } from './mediaProbe.ts';
 import { scanAllWatchedFolders } from './ingester.ts';
+import { getDefaultServerLocale, pickLocale } from '../i18n.ts';
 
 /**
  * Generates initial demo images and sample video ONLY if the library is completely empty.
@@ -23,6 +24,9 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
 
   console.log('[DemoSeed] Generating initial sample images and video for prototype verification...');
 
+  const locale = getDefaultServerLocale();
+  const L = (ja: string, en: string) => pickLocale(locale, ja, en);
+
   const folderCount = (
     db.prepare('SELECT COUNT(*) as cnt FROM watched_folders').get() as { cnt: number }
   ).cnt;
@@ -30,10 +34,22 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
     const insertFolder = db.prepare(
       'INSERT OR IGNORE INTO watched_folders (name, path, is_default_inbox, enabled) VALUES (?, ?, ?, 1)'
     );
-    insertFolder.run('インボックス (Upload)', toPortableFolderPath(INBOX_DIR), 1);
-    insertFolder.run('サンプル写真', toPortableFolderPath(ICLOUD_PHOTOS_DIR), 0);
-    insertFolder.run('サンプル動画', toPortableFolderPath(JELLYFIN_VIDEOS_DIR), 0);
+    insertFolder.run(L('インボックス (Upload)', 'Inbox (Upload)'), toPortableFolderPath(INBOX_DIR), 1);
+    insertFolder.run(L('サンプル写真', 'Sample Photos'), toPortableFolderPath(ICLOUD_PHOTOS_DIR), 0);
+    insertFolder.run(L('サンプル動画', 'Sample Videos'), toPortableFolderPath(JELLYFIN_VIDEOS_DIR), 0);
   }
+
+  const tagFavorite = L('お気に入り', 'Favorite');
+  const tagSample = L('サンプル', 'Sample');
+  const tagSampleVideo = L('サンプル動画', 'Sample Video');
+  const tagNight = L('夜景', 'Night View');
+  const tagNature = L('自然・空', 'Nature & Sky');
+  const tagIndoor = L('室内', 'Indoor');
+  const tagPortrait = L('人物・ポートレート', 'Portrait');
+  const tagCafe = L('料理・カフェ', 'Food & Cafe');
+  const tagLater = L('あとで整理', 'Sort Later');
+  const tagLandscape = L('風景', 'Landscape');
+  const tagArch = L('建築', 'Architecture');
 
   const existingTagCount = (
     db.prepare('SELECT COUNT(*) as cnt FROM tags').get() as { cnt: number }
@@ -43,25 +59,25 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
       'INSERT INTO tags (name, parent_id, color, is_pinned, sort_order, hide_unclassified_badge) VALUES (?, ?, ?, ?, ?, 1)'
     );
     const seedTags: Array<{ name: string; color: string; pinned: number; order: number }> = [
-      { name: 'お気に入り', color: '#f59e0b', pinned: 1, order: 10 },
-      { name: 'サンプル', color: '#3b82f6', pinned: 1, order: 20 },
-      { name: 'サンプル動画', color: '#8b5cf6', pinned: 1, order: 30 },
-      { name: '夜景', color: '#6366f1', pinned: 0, order: 40 },
-      { name: '自然・空', color: '#10b981', pinned: 0, order: 50 },
-      { name: '室内', color: '#14b8a6', pinned: 0, order: 60 },
-      { name: '人物・ポートレート', color: '#ec4899', pinned: 0, order: 70 },
-      { name: '料理・カフェ', color: '#f97316', pinned: 0, order: 80 },
-      { name: 'あとで整理', color: '#64748b', pinned: 1, order: 90 },
+      { name: tagFavorite, color: '#f59e0b', pinned: 1, order: 10 },
+      { name: tagSample, color: '#3b82f6', pinned: 1, order: 20 },
+      { name: tagSampleVideo, color: '#8b5cf6', pinned: 1, order: 30 },
+      { name: tagNight, color: '#6366f1', pinned: 0, order: 40 },
+      { name: tagNature, color: '#10b981', pinned: 0, order: 50 },
+      { name: tagIndoor, color: '#14b8a6', pinned: 0, order: 60 },
+      { name: tagPortrait, color: '#ec4899', pinned: 0, order: 70 },
+      { name: tagCafe, color: '#f97316', pinned: 0, order: 80 },
+      { name: tagLater, color: '#64748b', pinned: 1, order: 90 },
     ];
     for (const t of seedTags) {
       insertTag.run(t.name, null, t.color, t.pinned, t.order);
     }
     const sampleParent = db
       .prepare('SELECT id FROM tags WHERE name = ? LIMIT 1')
-      .get('サンプル') as { id: number } | undefined;
+      .get(tagSample) as { id: number } | undefined;
     if (sampleParent) {
-      insertTag.run('風景', sampleParent.id, '#0ea5e9', 0, 10);
-      insertTag.run('建築', sampleParent.id, '#94a3b8', 0, 20);
+      insertTag.run(tagLandscape, sampleParent.id, '#0ea5e9', 0, 10);
+      insertTag.run(tagArch, sampleParent.id, '#94a3b8', 0, 20);
     }
   }
 
@@ -76,7 +92,7 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
       accent: '#38bdf8',
       title: 'Tokyo Night Skyline',
       subtitle: 'Archivolt Sample • 16:10 Landscape',
-      tagNames: ['お気に入り', '夜景', 'サンプル'],
+      tagNames: [tagFavorite, tagNight, tagSample],
     },
     {
       name: 'minimal_architectural_interior.webp',
@@ -88,7 +104,7 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
       accent: '#f59e0b',
       title: 'Warm Minimalist Interior',
       subtitle: 'Archivolt Sample • 4:5 Portrait',
-      tagNames: ['室内', 'サンプル'],
+      tagNames: [tagIndoor, tagSample],
     },
     {
       name: 'alpine_aurora_peaks.webp',
@@ -100,7 +116,7 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
       accent: '#34d399',
       title: 'Aurora Mountain Peaks',
       subtitle: 'Archivolt Sample • 16:9 Wide',
-      tagNames: ['お気に入り', '自然・空', 'サンプル'],
+      tagNames: [tagFavorite, tagNature, tagSample],
     },
     {
       name: 'portrait_studio_lighting.webp',
@@ -112,7 +128,7 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
       accent: '#c084fc',
       title: 'Studio Portrait Session',
       subtitle: 'Archivolt Sample • 3:4 Portrait',
-      tagNames: ['人物・ポートレート', '室内', 'サンプル'],
+      tagNames: [tagPortrait, tagIndoor, tagSample],
     },
     {
       name: 'specialty_latte_art.webp',
@@ -124,7 +140,7 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
       accent: '#fb923c',
       title: 'Morning Espresso &amp; Latte',
       subtitle: 'Archivolt Sample • 1:1 Square',
-      tagNames: ['料理・カフェ', 'サンプル'],
+      tagNames: [tagCafe, tagSample],
     },
     {
       name: 'cyberpunk_alley_rain.webp',
@@ -136,7 +152,7 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
       accent: '#f472b6',
       title: 'Neon Rain Reflections',
       subtitle: 'Archivolt Sample • 10:16 Vertical',
-      tagNames: ['お気に入り', '夜景', 'あとで整理'],
+      tagNames: [tagFavorite, tagNight, tagLater],
     },
     {
       name: 'untagged_sunset_horizon.webp',
@@ -230,7 +246,7 @@ export async function generateDemoMediaIfEmpty(): Promise<void> {
     .prepare('SELECT id FROM files WHERE filename = ?')
     .get('sample_cinematic_demo_1080p.mp4') as { id: number } | undefined;
   if (videoRow) {
-    for (const tName of ['お気に入り', 'サンプル動画', '夜景']) {
+    for (const tName of [tagFavorite, tagSampleVideo, tagNight]) {
       const tid = tagMap.get(tName);
       if (tid) insertFileTag.run(videoRow.id, tid);
     }

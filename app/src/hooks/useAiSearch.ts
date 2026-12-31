@@ -8,6 +8,7 @@ import type {
   SearchQueryState,
 } from '../types.ts';
 import { getClientErrorMessage } from '../types.ts';
+import { t } from '../i18n/index.ts';
 import type { ActivePageView } from '../utils/appQueryState.ts';
 import { fetchWithRetry } from '../utils/resilientFetch.ts';
 
@@ -176,7 +177,7 @@ export function useAiSearch({
           usedTagPrototypes: Boolean(data.usedTagPrototypes),
         });
       } catch (err) {
-        onToast(`⚠️ AI検索エラー: ${getClientErrorMessage(err)}`);
+        onToast(t('hook.aiSearchErrorWithMsg', { msg: getClientErrorMessage(err) }));
       } finally {
         setIsAiTextSearching(false);
       }
@@ -203,11 +204,11 @@ export function useAiSearch({
         handleAiStatusSync(data);
         onToast(
           enabled
-            ? '⚡ AI自動維持（省負荷・トリガー/定期）をONにしました'
-            : '⏸️ AI自動維持をOFFにしました'
+            ? t('hook.aiAutoEnabledLong')
+            : t('hook.aiAutoDisabledLong')
         );
       } catch (err) {
-        onToast(`⚠️ 設定更新エラー: ${getClientErrorMessage(err)}`);
+        onToast(t('hook.settingsUpdateErrorWithMsg', { msg: getClientErrorMessage(err) }));
       }
     },
     [handleAiStatusSync, onToast]
@@ -223,9 +224,9 @@ export function useAiSearch({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as AiStatusResponse;
       handleAiStatusSync(data);
-      onToast(`⚡ GPUタグ優先AI解析を開始しました (${data.provider})`);
+      onToast(t('hook.aiBatchStartedWithProvider', { provider: data.provider }));
     } catch (err) {
-      onToast(`⚠️ AI解析開始エラー: ${getClientErrorMessage(err)}`);
+      onToast(t('hook.aiBatchStartErrorWithMsg', { msg: getClientErrorMessage(err) }));
     }
   }, [handleAiStatusSync, onToast]);
 

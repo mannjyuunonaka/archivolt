@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { MediaFileItem } from '../../types.ts';
 import type { SwipeAxis } from '../../hooks/useViewerPreferences.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 interface LightboxFavoriteFabProps {
   file: MediaFileItem;
@@ -22,21 +23,24 @@ export const LightboxFavoriteFab: React.FC<LightboxFavoriteFabProps> = React.mem
   file,
   onToggleFavorite,
   stopTouchPropagation,
-}) => (
+}) => {
+  const { t } = useI18n();
+  return (
   <div
     className="absolute right-3 sm:right-4 bottom-16 lg:bottom-6 pb-safe z-20"
     onTouchStart={stopTouchPropagation}
     onTouchMove={stopTouchPropagation}
     onTouchEnd={stopTouchPropagation}
     onMouseDown={stopTouchPropagation}
+    onDoubleClick={stopTouchPropagation}
     onClick={stopTouchPropagation}
   >
     <button
       type="button"
       onClick={() => void onToggleFavorite(file.id, !Boolean(file.is_favorite))}
       className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
-      title="お気に入り (F)"
-      aria-label="お気に入り"
+      title={t('lightbox.favoriteTitle')}
+      aria-label={t('lightbox.favorite')}
       aria-pressed={Boolean(file.is_favorite)}
     >
       <div
@@ -53,11 +57,12 @@ export const LightboxFavoriteFab: React.FC<LightboxFavoriteFabProps> = React.mem
         />
       </div>
       <span className="text-[10px] text-white/85 font-medium drop-shadow">
-        お気に入り
+        {t('lightbox.favorite')}
       </span>
     </button>
   </div>
-));
+  );
+});
 
 interface LightboxImageStageProps {
   file: MediaFileItem;
@@ -122,6 +127,7 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
   onVerticalTouchEnd,
   stopTouchPropagation,
 }) => {
+  const { t } = useI18n();
   if (isStackExpanded && isVerticalScrollMode && stackSiblings.length > 1) {
     return (
       <div
@@ -143,10 +149,10 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
             onSetIsStackExpanded(false);
           }}
           className="absolute top-3 left-3 sm:top-4 sm:left-4 z-30 px-3.5 py-1.5 rounded-full bg-black/85 hover:bg-black text-white border border-white/25 backdrop-blur-md shadow-2xl flex items-center gap-1.5 text-xs font-semibold active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
-          title="スタックを終了してカバー表示に戻る (ESC)"
+          title={t('lightbox.exitStackTitle')}
         >
           <X className="w-4 h-4 text-zinc-300" />
-          <span>スタック終了</span>
+          <span>{t('lightbox.exitStack')}</span>
         </button>
 
         {stackSiblings.map((sibling, sIdx) => {
@@ -196,7 +202,7 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
               {isCover && (
                 <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 px-3 py-1 rounded-full bg-amber-500/90 text-amber-950 font-bold text-xs flex items-center gap-1 shadow-xl backdrop-blur-xs select-none pointer-events-auto">
                   <Crown className="w-3.5 h-3.5 fill-amber-950" />
-                  <span>代表カバー</span>
+                  <span>{t('lightbox.coverBadge')}</span>
                 </div>
               )}
 
@@ -213,10 +219,10 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
                       ? 'bg-black/40 text-zinc-600 border-white/5 cursor-not-allowed opacity-30'
                       : 'bg-black/85 hover:bg-indigo-600 text-white border-white/25 hover:border-indigo-400 active:scale-95'
                   }`}
-                  title="前に移動 (上へ)"
+                  title={t('lightbox.movePrevTitle')}
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span className="text-xs">前へ</span>
+                  <span className="text-xs">{t('lightbox.prev')}</span>
                 </button>
 
                 <button
@@ -228,9 +234,9 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
                       ? 'bg-black/40 text-zinc-600 border-white/5 cursor-not-allowed opacity-30'
                       : 'bg-black/85 hover:bg-indigo-600 text-white border-white/25 hover:border-indigo-400 active:scale-95'
                   }`}
-                  title="次に移動 (下へ)"
+                  title={t('lightbox.moveNextTitle')}
                 >
-                  <span className="text-xs">次へ</span>
+                  <span className="text-xs">{t('lightbox.next')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -332,15 +338,20 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
         {isStackExpanded && !isVerticalScrollMode && stackSiblings.length > 1 && (
           <button
             type="button"
+            onTouchStart={stopTouchPropagation}
+            onTouchMove={stopTouchPropagation}
+            onTouchEnd={stopTouchPropagation}
+            onMouseDown={stopTouchPropagation}
+            onDoubleClick={stopTouchPropagation}
             onClick={(e) => {
               e.stopPropagation();
               onSetIsStackExpanded(false);
             }}
             className="absolute top-3 left-3 sm:top-4 sm:left-4 z-30 px-3.5 py-1.5 rounded-full bg-black/85 hover:bg-black text-white border border-white/25 backdrop-blur-md shadow-2xl flex items-center gap-1.5 text-xs font-semibold active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
-            title="スタックを終了してカバー表示に戻る (ESC)"
+            title={t('lightbox.exitStackTitle')}
           >
             <X className="w-4 h-4 text-zinc-300" />
-            <span>スタック終了</span>
+            <span>{t('lightbox.exitStack')}</span>
           </button>
         )}
 
@@ -359,13 +370,18 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
         {isStackExpanded && !isVerticalScrollMode && Boolean(file.is_stack_cover) && (
           <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 px-3 py-1 rounded-full bg-amber-500/90 text-amber-950 font-bold text-xs flex items-center gap-1 shadow-xl backdrop-blur-xs select-none pointer-events-auto">
             <Crown className="w-3.5 h-3.5 fill-amber-950" />
-            <span>代表カバー</span>
+            <span>{t('lightbox.coverBadge')}</span>
           </div>
         )}
 
         {stackSiblings.length > 1 && !isStackExpanded && (
           <div
             className="absolute bottom-16 sm:bottom-10 left-1/2 -translate-x-1/2 z-20 pointer-events-auto"
+            onTouchStart={stopTouchPropagation}
+            onTouchMove={stopTouchPropagation}
+            onTouchEnd={stopTouchPropagation}
+            onMouseDown={stopTouchPropagation}
+            onDoubleClick={stopTouchPropagation}
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -380,10 +396,10 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
                 onSetIsStackExpanded(true);
               }}
               className="px-4 py-2 rounded-full bg-black/85 hover:bg-indigo-600/90 text-white border border-white/25 hover:border-indigo-400 backdrop-blur-md shadow-2xl flex items-center gap-2 text-xs sm:text-sm font-semibold active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer group"
-              title="タップしてスタックの全画像を展開・閲覧"
+              title={t('lightbox.expandStackTitle')}
             >
               <Layers className="w-4 h-4 text-indigo-400 group-hover:scale-110 transition-transform" />
-              <span>スタック全 {stackSiblings.length} 枚を見る</span>
+              <span>{t('lightbox.viewAllStack', { count: stackSiblings.length })}</span>
               <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-white group-hover:translate-x-0.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]" />
             </button>
           </div>

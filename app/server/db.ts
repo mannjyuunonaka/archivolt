@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { DB_PATH, ensureDirectories } from './paths.ts';
+import type { ServerLocale } from './i18n.ts';
 import {
   AUTH_CONFIG_PATH,
   hashPasswordScrypt,
@@ -44,6 +45,8 @@ import type { WdPredictedTag } from './wdTaggerWorker.ts';
 import type { DbTagBadge, DbFileRow, QueriedMediaFileItem } from './db/types.ts';
 import {
   DB_MAINTENANCE_CHUNK_SIZE,
+  BackupDestinationError,
+  validateBackupDestDirWithDb,
   checkpointWalWithDb,
   getOrphanDbStatsWithDb,
   runDatabaseMaintenanceWithDb,
@@ -215,6 +218,8 @@ export function initDatabase(): void {
       source_work TEXT DEFAULT NULL,
       series_name TEXT DEFAULT NULL,
       volume_number REAL DEFAULT NULL,
+      ai_reviewed_at TEXT DEFAULT NULL,
+      ai_review_level INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(folder_id, relative_path)
     );
@@ -239,6 +244,11 @@ export function initDatabase(): void {
       sort_rule TEXT NOT NULL DEFAULT 'manual',
       pin_position TEXT NOT NULL DEFAULT 'none',
       hide_unclassified_badge INTEGER NOT NULL DEFAULT 1,
+      description TEXT NOT NULL DEFAULT '',
+      aliases TEXT NOT NULL DEFAULT '',
+      facet_role TEXT NOT NULL DEFAULT '',
+      media_scope TEXT NOT NULL DEFAULT '',
+      media_domain TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -295,6 +305,18 @@ export function initDatabase(): void {
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (file_id, model_version)
     );
+
+    CREATE TABLE IF NOT EXISTS tag_wd_correlations (
+      tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+      wd_tag_name TEXT NOT NULL,
+      wd_category TEXT NOT NULL DEFAULT 'general',
+      cooccur_count INTEGER NOT NULL,
+      pmi_score REAL NOT NULL,
+      lift_score REAL NOT NULL,
+      precision_score REAL NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (tag_id, wd_tag_name)
+    );
   `);
 
   // 既存 DB 向け冪等カラムマイグレーション ＆ データバックフィル
@@ -318,6 +340,8 @@ export function initDatabase(): void {
     if (!fileColNames.has('source_work')) db.exec('ALTER TABLE files ADD COLUMN source_work TEXT DEFAULT NULL;');
     if (!fileColNames.has('series_name')) db.exec('ALTER TABLE files ADD COLUMN series_name TEXT DEFAULT NULL;');
     if (!fileColNames.has('volume_number')) db.exec('ALTER TABLE files ADD COLUMN volume_number REAL DEFAULT NULL;');
+    if (!fileColNames.has('ai_reviewed_at')) db.exec('ALTER TABLE files ADD COLUMN ai_reviewed_at TEXT DEFAULT NULL;');
+    if (!fileColNames.has('ai_review_level')) db.exec('ALTER TABLE files ADD COLUMN ai_review_level INTEGER NOT NULL DEFAULT 0;');
 
     const tagCols = db.prepare('PRAGMA table_info(tags)').all() as Array<{ name: string }>;
     const tagColNames = new Set(tagCols.map((c) => c.name));
@@ -345,6 +369,21 @@ export function initDatabase(): void {
     }
     if (!tagColNames.has('hide_unclassified_badge')) {
       db.exec('ALTER TABLE tags ADD COLUMN hide_unclassified_badge INTEGER NOT NULL DEFAULT 1;');
+    }
+    if (!tagColNames.has('description')) {
+      db.exec("ALTER TABLE tags ADD COLUMN description TEXT NOT NULL DEFAULT '';");
+    }
+    if (!tagColNames.has('aliases')) {
+      db.exec("ALTER TABLE tags ADD COLUMN aliases TEXT NOT NULL DEFAULT '';");
+    }
+    if (!tagColNames.has('facet_role')) {
+      db.exec("ALTER TABLE tags ADD COLUMN facet_role TEXT NOT NULL DEFAULT '';");
+    }
+    if (!tagColNames.has('media_scope')) {
+      db.exec("ALTER TABLE tags ADD COLUMN media_scope TEXT NOT NULL DEFAULT '';");
+    }
+    if (!tagColNames.has('media_domain')) {
+      db.exec("ALTER TABLE tags ADD COLUMN media_domain TEXT NOT NULL DEFAULT '';");
     }
     const hideUnclassifiedMigrated = db
       .prepare(
@@ -465,6 +504,8 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_tags_parent_sort ON tags(parent_id, sort_order, name);
     CREATE INDEX IF NOT EXISTS idx_ignored_duplicates_b ON ignored_duplicates(file_id_b, file_id_a);
     CREATE INDEX IF NOT EXISTS idx_file_embeddings_model ON file_embeddings(model_version);
+    CREATE INDEX IF NOT EXISTS idx_tag_wd_corr_wd ON tag_wd_correlations(wd_tag_name);
+    CREATE INDEX IF NOT EXISTS idx_tag_wd_corr_tag ON tag_wd_correlations(tag_id, pmi_score DESC);
   `);
 
   runDatabaseMaintenance({ runWalCheckpoint: true });
@@ -535,11 +576,17 @@ export function queryFiles(options: SearchQueryOptions): QueryFilesResult {
   return queryFilesWithDb(db, options);
 }
 
+export {
+  BackupDestinationError,
+  validateBackupDestDirWithDb,
+};
+
 export function createDatabaseBackup(
   customDestDir?: string,
-  maxGenerations = 10
+  maxGenerations = 10,
+  locale?: ServerLocale
 ): { filename: string; backupPath: string; size: number; createdAt: string; rotatedOut: string[] } {
-  return createDatabaseBackupWithDb(db, customDestDir, maxGenerations);
+  return createDatabaseBackupWithDb(db, customDestDir, maxGenerations, locale);
 }
 
 export function getMediaFileById(fileId: number): QueriedMediaFileItem | null {
@@ -561,8 +608,12 @@ export async function cleanupGhostRecordsAsync(): Promise<number> {
   return cleanupGhostRecordsAsyncWithDb(db);
 }
 
-export function createMediaStack(fileIds: number[], coverFileId?: number): number {
-  return createMediaStackWithDb(db, fileIds, coverFileId);
+export function createMediaStack(
+  fileIds: number[],
+  coverFileId?: number,
+  locale?: ServerLocale
+): number {
+  return createMediaStackWithDb(db, fileIds, coverFileId, locale);
 }
 
 export function addToMediaStack(stackId: number, fileIds: number[]): void {

@@ -63,12 +63,60 @@ function isVitestRuntime(): boolean {
   return process.env.VITEST === 'true';
 }
 
-function normalizeHttpUrl(raw: unknown, fallback: string): string {
+function isAllowedLocalOrLanHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host.endsWith('.local')
+  ) {
+    return true;
+  }
+  if (host.startsWith('192.168.') || host.startsWith('10.')) {
+    return true;
+  }
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) {
+    return true;
+  }
+  // Tailscale CGNAT (100.64.0.0/10) & Tailscale MagicDNS (*.ts.net)
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || host.endsWith('.ts.net')) {
+    return true;
+  }
+  return false;
+}
+
+export function isAllowedAllTaskerApiUrl(raw: unknown): boolean {
+  const value = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (parsed.username || parsed.password) {
+      return false;
+    }
+    const allowExternal =
+      process.env.ARCHIVOLT_ALLTASKER_ALLOW_EXTERNAL === '1' ||
+      process.env.ARCHIVOLT_ALLTASKER_ALLOW_EXTERNAL === 'true';
+    if (allowExternal) return true;
+    return isAllowedLocalOrLanHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function normalizeHttpUrl(raw: unknown, fallback: string, restrictToLan = false): string {
   const value = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
   if (!value) return fallback;
   try {
     const parsed = new URL(value);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      if (restrictToLan && !isAllowedAllTaskerApiUrl(value)) {
+        return fallback;
+      }
       return parsed.toString().replace(/\/+$/, '');
     }
   } catch {
@@ -87,7 +135,7 @@ function getDefaultConfig(): AllTaskerNotifierConfig {
   const port = process.env.PORT || '3000';
   return {
     enabled: defaultEnabled,
-    apiUrl: normalizeHttpUrl(process.env.ALLTASKER_API_URL, 'http://127.0.0.1:8090'),
+    apiUrl: normalizeHttpUrl(process.env.ALLTASKER_API_URL, 'http://127.0.0.1:8090', true),
     webUrl: normalizeHttpUrl(process.env.ARCHIVOLT_PUBLIC_URL, `http://127.0.0.1:${port}`),
     notifyOnStartupShutdown: true,
     notifyOnScan: true,
@@ -110,7 +158,8 @@ function sanitizeConfig(
 
   return {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled,
-    apiUrl: raw.apiUrl !== undefined ? normalizeHttpUrl(raw.apiUrl, base.apiUrl) : base.apiUrl,
+    apiUrl:
+      raw.apiUrl !== undefined ? normalizeHttpUrl(raw.apiUrl, base.apiUrl, true) : base.apiUrl,
     webUrl: raw.webUrl !== undefined ? normalizeHttpUrl(raw.webUrl, base.webUrl) : base.webUrl,
     notifyOnStartupShutdown:
       typeof raw.notifyOnStartupShutdown === 'boolean'
@@ -243,10 +292,10 @@ export async function sendAllTaskerMessage(
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => '');
+      await response.text().catch(() => '');
       failedCount += 1;
       lastErrorAt = new Date().toISOString();
-      lastErrorMessage = `HTTP ${response.status}${errorText ? `: ${errorText.slice(0, 200)}` : ''}`;
+      lastErrorMessage = `HTTP ${response.status}`;
       return { sent: false, status: response.status, error: lastErrorMessage };
     }
 
@@ -262,11 +311,14 @@ export async function sendAllTaskerMessage(
     lastSuccessAt = new Date().toISOString();
     return { sent: true, status: response.status, messageId };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+    console.warn('[AllTasker] Notification request failed:', rawMsg);
+    const safeMsg = isTimeout ? 'Request timed out' : 'Network request failed';
     failedCount += 1;
     lastErrorAt = new Date().toISOString();
-    lastErrorMessage = msg;
-    return { sent: false, error: msg };
+    lastErrorMessage = safeMsg;
+    return { sent: false, error: safeMsg };
   }
 }
 
@@ -323,8 +375,8 @@ export async function notifyAllTaskerScanComplete(params: {
 
   return sendAllTaskerMessage({
     kind: 'info',
-    title: `フォルダスキャン完了 (+${params.processedFiles.toLocaleString()} 件処理)`,
-    body: `監視フォルダのスキャンが完了しました（処理: ${params.processedFiles.toLocaleString()} 件 / 対象総数: ${params.totalFiles.toLocaleString()} 件${durationSec}）。`,
+    title: `フォルダスキャン完了 (+${params.processedFiles.toLocaleString('ja-JP')} 件処理)`,
+    body: `監視フォルダのスキャンが完了しました（処理: ${params.processedFiles.toLocaleString('ja-JP')} 件 / 対象総数: ${params.totalFiles.toLocaleString('ja-JP')} 件${durationSec}）。`,
     url: config.webUrl,
     meta: {
       event: 'scan_complete',
@@ -356,8 +408,8 @@ export async function notifyAllTaskerAiJobComplete(params: {
 
   return sendAllTaskerMessage({
     kind: 'info',
-    title: `${params.engine} AI解析${stateLabel} (${params.processedCount.toLocaleString()} 件)`,
-    body: `${params.engine} バッチ処理が${stateLabel}しました（処理件数: ${params.processedCount.toLocaleString()} 件${speedText}${triggerText}）。`,
+    title: `${params.engine} AI解析${stateLabel} (${params.processedCount.toLocaleString('ja-JP')} 件)`,
+    body: `${params.engine} バッチ処理が${stateLabel}しました（処理件数: ${params.processedCount.toLocaleString('ja-JP')} 件${speedText}${triggerText}）。`,
     url: config.webUrl,
     meta: {
       event: 'ai_job_complete',
@@ -388,7 +440,7 @@ export async function notifyAllTaskerBackupComplete(params: {
   return sendAllTaskerMessage({
     kind: 'info',
     title: `DB ${triggerLabel}完了 (${params.filename})`,
-    body: `データベースバックアップ ${params.filename} (${sizeKb.toLocaleString()} KB) を保存しました。`,
+    body: `データベースバックアップ ${params.filename} (${sizeKb.toLocaleString('ja-JP')} KB) を保存しました。`,
     url: config.webUrl,
     meta: {
       event: 'backup_complete',

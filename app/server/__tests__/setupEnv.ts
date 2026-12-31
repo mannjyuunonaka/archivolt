@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll } from 'vitest';
 
-// Isolate every test file from production data and media directories
+// Isolate every test file from production D:\MediaManager\data and E:\MediaVault
 const testRootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'archivolt-vitest-'));
 const testDataDir = path.join(testRootDir, 'data');
 const testMediaDir = path.join(testRootDir, 'media');

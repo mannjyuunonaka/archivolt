@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   GitBranch,
   ChevronRight,
+  ArrowUpDown,
 } from 'lucide-react';
 import type {
   TagItem,
@@ -18,6 +19,14 @@ import { HierarchicalTagPicker } from '../HierarchicalTagPicker.tsx';
 import { useTagTreeExpandedState } from '../../hooks/useTagTreeExpandedState.ts';
 import type { UseUploadQueueReturn } from '../../hooks/useUploadQueue.ts';
 import { UploadQueueListView } from '../UploadProgressPanel.tsx';
+import { useI18n } from '../../i18n/index.ts';
+import {
+  sortUploadFiles,
+  readStoredUploadOrderPrefs,
+  writeStoredUploadOrderPrefs,
+  type UploadSortMode,
+  type UploadTimestampDirection,
+} from '../../utils/uploadOrder.ts';
 
 export interface UploadModalProps {
   isOpen: boolean;
@@ -49,6 +58,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   uploadQueue,
   onClose,
 }) => {
+  const { t, intlLocale } = useI18n();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<Set<number>>(new Set());
   const [targetFolderId, setTargetFolderId] = useState<number | 'auto'>('auto');
@@ -56,7 +66,32 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [uploadSourceWork, setUploadSourceWork] = useState('');
   const [uploadSeriesName, setUploadSeriesName] = useState('');
   const [uploadVolumeStart, setUploadVolumeStart] = useState('');
+  const [uploadSortMode, setUploadSortMode] = useState<UploadSortMode>(
+    () => readStoredUploadOrderPrefs().sortMode
+  );
+  const [stabilizeTimestamps, setStabilizeTimestamps] = useState<boolean>(
+    () => readStoredUploadOrderPrefs().stabilizeTimestamps
+  );
+  const [timestampDirection, setTimestampDirection] = useState<UploadTimestampDirection>(
+    () => readStoredUploadOrderPrefs().timestampDirection
+  );
   const [errorMsg, setErrorMsg] = useState('');
+
+  const persistOrderPrefs = (patch: {
+    sortMode?: UploadSortMode;
+    stabilizeTimestamps?: boolean;
+    timestampDirection?: UploadTimestampDirection;
+  }) => {
+    const next = {
+      sortMode: patch.sortMode ?? uploadSortMode,
+      stabilizeTimestamps: patch.stabilizeTimestamps ?? stabilizeTimestamps,
+      timestampDirection: patch.timestampDirection ?? timestampDirection,
+    };
+    setUploadSortMode(next.sortMode);
+    setStabilizeTimestamps(next.stabilizeTimestamps);
+    setTimestampDirection(next.timestampDirection);
+    writeStoredUploadOrderPrefs(next);
+  };
   const [isDragOverDropzone, setIsDragOverDropzone] = useState(false);
   const [viewTab, setViewTab] = useState<'form' | 'progress'>('form');
 
@@ -102,6 +137,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       setUploadSourceWork('');
       setUploadSeriesName('');
       setUploadVolumeStart('');
+      const storedOrder = readStoredUploadOrderPrefs();
+      setUploadSortMode(storedOrder.sortMode);
+      setStabilizeTimestamps(storedOrder.stabilizeTimestamps);
+      setTimestampDirection(storedOrder.timestampDirection);
       if (filesList.length > 0) {
         setViewTab('form');
       } else if (uploadQueue.items.length > 0) {
@@ -177,6 +216,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     return Array.from(ancestors);
   }, [selectedTagIds, tagMap]);
 
+  const orderedSelectedFiles = useMemo(
+    () => sortUploadFiles(selectedFiles, uploadSortMode, intlLocale),
+    [selectedFiles, uploadSortMode, intlLocale]
+  );
+
   if (!isOpen) return null;
 
   const toggleTag = (id: number) => {
@@ -216,13 +260,16 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         ? Number(uploadVolumeStart.trim())
         : null;
 
-    uploadQueue.enqueueFiles(selectedFiles, {
+    uploadQueue.enqueueFiles(orderedSelectedFiles, {
       tagIds: appliedIds,
       targetFolderId,
       author: uploadAuthor.trim() || undefined,
       sourceWork: uploadSourceWork.trim() || undefined,
       seriesName: uploadSeriesName.trim() || undefined,
       volumeStart: parsedVol,
+      sortMode: 'original',
+      stabilizeTimestamps,
+      timestampDirection,
     });
 
     setSelectedFiles([]);
@@ -251,10 +298,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             <Upload className="w-4 h-4 text-blue-400 shrink-0" />
             <h1 id={titleId} className="text-sm sm:text-base font-bold text-white truncate">
               {activeViewTab === 'progress'
-                ? 'アップロード進捗'
+                ? t('upload.titleProgress')
                 : initialFiles && initialFiles.length > 0
-                ? 'ドロップしたファイルのアップロード'
-                : 'メディアを追加'}
+                ? t('upload.titleDropped')
+                : t('upload.titleAdd')}
             </h1>
           </div>
 
@@ -270,7 +317,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  ファイル追加
+                  {t('upload.tabAdd')}
                 </button>
                 <button
                   type="button"
@@ -282,7 +329,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   }`}
                 >
                   <span>
-                    進捗 ({uploadQueue.summary.doneCount}/{uploadQueue.summary.totalCount})
+                    {t('upload.tabProgress', {
+                      done: uploadQueue.summary.doneCount,
+                      total: uploadQueue.summary.totalCount,
+                    })}
                   </span>
                   {uploadQueue.summary.isUploading && (
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -294,11 +344,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="閉じる"
+              aria-label={t('tagPreview.close')}
               title={
                 uploadQueue.summary.isUploading
-                  ? 'ウィンドウを閉じる（アップロードはバックグラウンドで継続します）'
-                  : '閉じる'
+                  ? t('upload.closeBgTitle')
+                  : t('tagPreview.close')
               }
               className="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
             >
@@ -319,7 +369,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 space-y-1">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>付与タグを確認してください</span>
+                    <span>{t('upload.checkTagsHeading')}</span>
                   </div>
                   <ul className="text-[11px] text-amber-100/90 space-y-0.5 list-disc list-inside">
                     {ambiguityReasons.map((reason, idx) => (
@@ -375,17 +425,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   <div className="py-2">
                     <Upload className="w-6 h-6 text-blue-400 mx-auto mb-1.5" />
                     <div className="text-xs font-medium text-zinc-200">
-                      クリックまたはドラッグ＆ドロップで追加
+                      {t('upload.dropPrompt')}
                     </div>
                     <div className="text-[11px] text-zinc-500 mt-0.5">
-                      画像 / 動画 / PDF（複数選択可）
+                      {t('upload.dropHint')}
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-emerald-300">
-                        {selectedFiles.length} 件選択中（クリック/ドロップで追加）
+                        {t('upload.selectedFilesCount', { count: selectedFiles.length })}
                       </span>
                       <button
                         type="button"
@@ -396,21 +446,22 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         }}
                         className="text-[11px] text-zinc-400 hover:text-rose-300 underline shrink-0"
                       >
-                        クリア
+                        {t('upload.clear')}
                       </button>
                     </div>
                     <div className="max-h-24 overflow-y-auto overscroll-y-contain flex flex-wrap gap-1">
-                      {selectedFiles.slice(0, 12).map((f, i) => (
+                      {orderedSelectedFiles.slice(0, 12).map((f, i) => (
                         <span
                           key={`${f.name}-${i}`}
-                          className="px-2 py-0.5 rounded bg-black/40 text-[10px] text-zinc-300 font-mono truncate max-w-[170px]"
+                          className="px-2 py-0.5 rounded bg-black/40 text-[10px] text-zinc-300 font-mono truncate max-w-[190px] inline-flex items-center gap-1"
                         >
-                          {f.name}
+                          <span className="text-zinc-500 tabular-nums-ui">#{i + 1}</span>
+                          <span className="truncate">{f.name}</span>
                         </span>
                       ))}
-                      {selectedFiles.length > 12 && (
+                      {orderedSelectedFiles.length > 12 && (
                         <span className="px-2 py-0.5 rounded bg-black/40 text-[10px] text-zinc-400">
-                          +他 {selectedFiles.length - 12} 件
+                          {t('upload.moreFiles', { count: orderedSelectedFiles.length - 12 })}
                         </span>
                       )}
                     </div>
@@ -418,13 +469,102 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 )}
               </label>
 
+              {/* Upload Order & Timestamp Stabilization (Always visible for one-click selection) */}
+              <div className="p-2.5 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200 shrink-0">
+                    <ArrowUpDown className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span>{t('upload.orderHeading')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => persistOrderPrefs({ sortMode: 'original' })}
+                    aria-pressed={uploadSortMode === 'original'}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors cursor-pointer shrink-0 ${
+                      uploadSortMode === 'original'
+                        ? 'bg-blue-600/25 border-blue-500/50 text-blue-200 font-semibold'
+                        : 'bg-[#121214] border-[#3f3f46] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {t('upload.orderOriginal')}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ['date-asc', t('upload.orderDateAsc')],
+                      ['name-asc', t('upload.orderNameAsc')],
+                      ['date-desc', t('upload.orderDateDesc')],
+                      ['name-desc', t('upload.orderNameDesc')],
+                    ] as ReadonlyArray<[UploadSortMode, string]>
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => persistOrderPrefs({ sortMode: mode })}
+                      aria-pressed={uploadSortMode === mode}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer truncate ${
+                        uploadSortMode === mode
+                          ? 'bg-blue-600/25 border-blue-500/50 text-blue-200 font-semibold'
+                          : 'bg-[#121214] border-[#3f3f46] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                      title={label}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="flex items-start gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={stabilizeTimestamps}
+                    onChange={(e) => persistOrderPrefs({ stabilizeTimestamps: e.target.checked })}
+                    className="mt-0.5 accent-blue-500 shrink-0 cursor-pointer"
+                  />
+                  <span className="text-[11px] text-zinc-300 leading-snug">
+                    {t('upload.stabilizeTsLabel')}
+                  </span>
+                </label>
+
+                {stabilizeTimestamps && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => persistOrderPrefs({ timestampDirection: 'asc' })}
+                      aria-pressed={timestampDirection === 'asc'}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                        timestampDirection === 'asc'
+                          ? 'bg-blue-600/25 border-blue-500/50 text-blue-200 font-semibold'
+                          : 'bg-[#121214] border-[#3f3f46] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {t('upload.tsDirAsc')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => persistOrderPrefs({ timestampDirection: 'desc' })}
+                      aria-pressed={timestampDirection === 'desc'}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                        timestampDirection === 'desc'
+                          ? 'bg-blue-600/25 border-blue-500/50 text-blue-200 font-semibold'
+                          : 'bg-[#121214] border-[#3f3f46] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {t('upload.tsDirDesc')}
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {/* Destination Folder */}
               {enabledFolders.length > 0 && (
                 <div className="p-2.5 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200 shrink-0">
                       <HardDrive className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                      <span>保存先</span>
+                      <span>{t('upload.destinationLabel')}</span>
                     </div>
                     <select
                       value={targetFolderId}
@@ -435,7 +575,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       className="bg-[#121214] border border-[#3f3f46] rounded-lg px-2 py-1 text-xs text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500 min-w-0 flex-1"
                     >
                       <option value="auto">
-                        自動（既定: {resolvedDefaultFolder?.name ?? 'inbox'}）
+                        {t('upload.autoDestOption', { name: resolvedDefaultFolder?.name ?? 'inbox' })}
                       </option>
                       {enabledFolders.map((folder) => (
                         <option key={folder.id} value={folder.id}>
@@ -448,7 +588,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     resolvedPdfFolder &&
                     resolvedPdfFolder.id !== resolvedDefaultFolder?.id && (
                       <div className="text-[11px] text-zinc-400">
-                        PDF は <code className="text-rose-300">{resolvedPdfFolder.name}</code> へ自動振り分け
+                        {t('upload.pdfRouteHintPre')}
+                        <code className="text-rose-300">{resolvedPdfFolder.name}</code>
+                        {t('upload.pdfRouteHintPost')}
                       </div>
                     )}
                 </div>
@@ -458,9 +600,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               {hasPdf && (
                 <div className="p-2.5 rounded-xl bg-[#18181b] border border-rose-500/30 space-y-2">
                   <div className="text-xs font-semibold text-rose-200 flex items-center justify-between gap-2">
-                    <span>PDF 本棚メタ情報（任意）</span>
+                    <span>{t('upload.pdfMetaHeading')}</span>
                     {selectedFiles.length > 1 && (
-                      <span className="text-[10px] text-zinc-400 font-normal">巻数は連番付与</span>
+                      <span className="text-[10px] text-zinc-400 font-normal">{t('upload.pdfMetaSeqHint')}</span>
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -469,7 +611,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       list="upload-meta-authors"
                       value={uploadAuthor}
                       onChange={(e) => setUploadAuthor(e.target.value)}
-                      placeholder="作者"
+                      placeholder={t('upload.author')}
                       className="px-2 py-1.5 rounded-lg bg-[#121214] border border-[#3f3f46] text-xs text-white"
                     />
                     <input
@@ -477,7 +619,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       list="upload-meta-sources"
                       value={uploadSourceWork}
                       onChange={(e) => setUploadSourceWork(e.target.value)}
-                      placeholder="原作"
+                      placeholder={t('upload.sourceWork')}
                       className="px-2 py-1.5 rounded-lg bg-[#121214] border border-[#3f3f46] text-xs text-white"
                     />
                     <input
@@ -485,7 +627,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       list="upload-meta-series"
                       value={uploadSeriesName}
                       onChange={(e) => setUploadSeriesName(e.target.value)}
-                      placeholder="シリーズ"
+                      placeholder={t('upload.series')}
                       className="px-2 py-1.5 rounded-lg bg-[#121214] border border-[#3f3f46] text-xs text-white"
                     />
                     <input
@@ -493,7 +635,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       step="any"
                       value={uploadVolumeStart}
                       onChange={(e) => setUploadVolumeStart(e.target.value)}
-                      placeholder="巻数 (例: 1)"
+                      placeholder={t('upload.volumePlaceholder')}
                       className="px-2 py-1.5 rounded-lg bg-[#121214] border border-[#3f3f46] text-xs text-white font-mono"
                     />
                   </div>
@@ -524,17 +666,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 <div className="flex items-center justify-between gap-2 shrink-0">
                   <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
                     <GitBranch className="w-3.5 h-3.5 text-blue-400" />
-                    <span>付与するタグ ({selectedTagIds.size}件)</span>
+                    <span>{t('upload.tagsToAssign', { count: selectedTagIds.size })}</span>
                   </span>
                   <div className="flex items-center gap-2">
                     {unselectedAncestorIds.length > 0 && (
                       <button
                         type="button"
                         onClick={handleAddAllAncestors}
-                        title="選択中タグの親階層タグも直接付与します"
+                        title={t('upload.addParentsTitle')}
                         className="text-[11px] px-1.5 py-0.5 rounded bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-blue-200 font-medium transition-colors"
                       >
-                        + 親タグも付与
+                        {t('upload.addParentsBtn')}
                       </button>
                     )}
                     {selectedTagIds.size > 0 && (
@@ -543,7 +685,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                         onClick={() => setSelectedTagIds(new Set())}
                         className="text-[11px] text-zinc-400 hover:text-white underline"
                       >
-                        クリア
+                        {t('upload.clear')}
                       </button>
                     )}
                   </div>
@@ -551,7 +693,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
                 {selectedTagIds.size === 0 ? (
                   <div className="text-xs text-zinc-400 py-1">
-                    未選択（未タグとして登録されます）
+                    {t('upload.noTagsSelected')}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5 overflow-y-auto overscroll-y-contain pr-0.5">
@@ -585,8 +727,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                             type="button"
                             onClick={() => toggleTag(tid)}
                             className="ml-0.5 hover:bg-black/20 rounded p-0.5"
-                            title="このタグを外す"
-                            aria-label={`${tag.name}を外す`}
+                            title={t('upload.removeTagTitle')}
+                            aria-label={t('upload.removeTagAria', { name: tag.name })}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -604,7 +746,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 tags={tags}
                 assignedTagIds={selectedTagIds}
                 onToggleTag={toggleTag}
-                title="タグリストから選択（タップでON/OFF）"
+                title={t('upload.pickerTitle')}
                 className="h-full min-h-0 w-full shadow-none border-[#2e2e34]"
                 listClassName="flex-1 min-h-0"
                 autoFocusSearch={false}
@@ -629,14 +771,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   onClick={() => setViewTab('form')}
                   className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors cursor-pointer"
                 >
-                  さらにファイルを追加
+                  {t('upload.addMoreFiles')}
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
                   className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer"
                 >
-                  {uploadQueue.summary.isUploading ? '閉じてバックグラウンドで続ける' : '閉じる'}
+                  {uploadQueue.summary.isUploading ? t('upload.closeAndContinueBg') : t('tagPreview.close')}
                 </button>
               </>
             ) : (
@@ -646,7 +788,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   onClick={onClose}
                   className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
                 >
-                  {uploadQueue.summary.isUploading ? '閉じて続ける' : 'キャンセル'}
+                  {uploadQueue.summary.isUploading ? t('upload.closeShortBg') : t('tagMgr.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -654,7 +796,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer"
                 >
                   <Upload className="w-4 h-4" />
-                  アップロード ({selectedFiles.length}件)
+                  {t('upload.submitBtn', { count: selectedFiles.length })}
                 </button>
               </>
             )}

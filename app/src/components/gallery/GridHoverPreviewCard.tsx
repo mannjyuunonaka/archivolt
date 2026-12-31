@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Star, Film, BookOpen, Layers } from 'lucide-react';
 import type { MediaFileItem } from '../../types.ts';
 import { releaseVideoElement, syncVideoMuteState } from '../../utils/lightboxMedia.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface HoverAnchorRect {
   left: number;
@@ -115,6 +116,7 @@ export const GridHoverPreviewCard: React.FC<GridHoverPreviewCardProps> = React.m
     isSelected,
     hasBottomDock,
   }) {
+    const { t } = useI18n();
     const media = activeFile || preview?.file || null;
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const [imgFallback, setImgFallback] = useState<'primary' | 'thumbnail'>('primary');
@@ -235,7 +237,7 @@ export const GridHoverPreviewCard: React.FC<GridHoverPreviewCardProps> = React.m
               }`}
             >
               {isSelected && <Check className="w-3 h-3" strokeWidth={3} />}
-              {isSelected ? '選択中' : '未選択'}
+              {isSelected ? t('hover.selected') : t('hover.unselected')}
             </span>
             {Boolean(media.is_favorite) && (
               <span className="p-1 rounded-full bg-black/70 border border-white/15 text-amber-400">
@@ -285,7 +287,7 @@ export const GridHoverPreviewCard: React.FC<GridHoverPreviewCardProps> = React.m
             {isVideo && (media.duration || 0) > 0 && (
               <span>{formatDurationCompact(media.duration || 0)}</span>
             )}
-            {isPdf && (media.page_count || 0) > 0 && <span>{media.page_count}ページ</span>}
+            {isPdf && (media.page_count || 0) > 0 && <span>{t('hover.pages', { count: media.page_count ?? 0 })}</span>}
           </div>
 
           {visibleTags.length > 0 && (

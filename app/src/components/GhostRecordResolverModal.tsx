@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { TagItem } from '../types.ts';
 import { getClientErrorMessage } from '../types.ts';
+import { useI18n } from '../i18n/index.ts';
 
 interface GhostItem {
   id: number;
@@ -49,6 +50,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
   onClose,
   onResolved,
 }) => {
+  const { t } = useI18n();
   const [ghosts, setGhosts] = useState<GhostItem[]>([]);
   const [validFiles, setValidFiles] = useState<ValidFileItem[]>([]);
   const [selectedGhost, setSelectedGhost] = useState<GhostItem | null>(null);
@@ -107,12 +109,12 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
       console.error('[GhostManual] Failed to load ghost data:', e);
       setFeedbackMsg({
         type: 'error',
-        text: `ゴーストデータの取得に失敗しました: ${getClientErrorMessage(e)}`,
+        text: t('ghost.fetchFailed', { error: getClientErrorMessage(e) }),
       });
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [t]);
 
   // モーダルオープン時または再スキャン時の全データ初期化
   const handleFullRefresh = useCallback(() => {
@@ -207,12 +209,17 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
         if (action === 'merge') {
           setFeedbackMsg({
             type: 'success',
-            text: `ゴースト #${ghostId} (${ghostName}) のタグを 実体 #${targetId} (${targetName}) へ統合しました`,
+            text: t('ghost.mergedSuccess', {
+              ghostId,
+              ghostName,
+              targetId: targetId ?? '',
+              targetName: targetName ?? '',
+            }),
           });
         } else {
           setFeedbackMsg({
             type: 'success',
-            text: `ゴースト #${ghostId} (${ghostName}) を削除しました`,
+            text: t('ghost.deletedSuccess', { ghostId, ghostName }),
           });
         }
 
@@ -225,13 +232,13 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
           }
         }
       } else {
-        throw new Error(data.error || '不明なエラーが発生しました');
+        throw new Error(data.error || t('ghost.unknownError'));
       }
     } catch (e: unknown) {
       console.error('[GhostManual] Execute failed:', e);
       setFeedbackMsg({
         type: 'error',
-        text: `処理に失敗しました: ${getClientErrorMessage(e)}`,
+        text: t('ghost.actionFailed', { error: getClientErrorMessage(e) }),
       });
     } finally {
       setIsProcessing(false);
@@ -262,18 +269,18 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
         <div className="flex items-center justify-between px-6 py-3.5 border-b border-zinc-800 bg-zinc-950 shrink-0">
           <div className="flex items-center gap-2.5 text-amber-400 font-semibold text-base">
             <AlertTriangle className="w-5 h-5 text-amber-400" />
-            <span>ゴースト修復ツール（手動ペア選択・統合）</span>
+            <span>{t('ghost.title')}</span>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleFullRefresh}
               disabled={isLoading || isProcessing}
-              title="データを再スキャン"
+              title={t('ghost.rescanTitle')}
               className="px-2.5 py-1.5 hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-              <span>再スキャン</span>
+              <span>{t('dup.rescan')}</span>
             </button>
             <button
               type="button"
@@ -318,19 +325,19 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
           <div className="flex flex-col h-full overflow-hidden bg-zinc-900/60">
             <div className="px-4 py-2.5 bg-zinc-950/80 border-b border-zinc-800 flex items-center justify-between shrink-0">
               <span className="text-xs font-semibold text-rose-400">
-                ① 削除・修復するゴーストを選択 ({ghosts.length}件)
+                {t('ghost.step1Heading', { count: ghosts.length })}
               </span>
-              <span className="text-[11px] text-zinc-500">クリックで選択</span>
+              <span className="text-[11px] text-zinc-500">{t('ghost.clickToSelect')}</span>
             </div>
             <div className="flex-1 overflow-y-auto overscroll-y-contain p-3 space-y-2">
               {isLoading && ghosts.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 text-zinc-500 text-xs gap-2">
                   <RefreshCw className="w-5 h-5 animate-spin text-amber-500" />
-                  <span>スキャン中…</span>
+                  <span>{t('ghost.scanning')}</span>
                 </div>
               ) : ghosts.length === 0 ? (
                 <div className="text-center py-16 text-zinc-500 text-xs">
-                  ゴーストレコードはありません（すべて正常です）
+                  {t('ghost.empty')}
                 </div>
               ) : (
                 ghosts.map((ghost) => {
@@ -348,7 +355,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-mono font-bold text-rose-400">ID: #{ghost.id}</span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-900/40 text-rose-300 border border-rose-800/50 font-medium">
-                          実体なし
+                          {t('ghost.missingBadge')}
                         </span>
                       </div>
                       <div className="text-xs font-mono truncate mt-1 text-zinc-200" title={ghost.filename}>
@@ -356,30 +363,30 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                       </div>
                       {ghost.original_name && ghost.original_name !== ghost.filename && (
                         <div className="text-[11px] text-zinc-400 truncate mt-0.5 font-sans" title={ghost.original_name}>
-                          元名: {ghost.original_name}
+                          {t('ghost.origNamePrefix', { name: ghost.original_name })}
                         </div>
                       )}
                       <div className="flex flex-wrap gap-1 mt-2">
                         {ghost.tags && ghost.tags.length > 0 ? (
-                          ghost.tags.map((t) => (
+                          ghost.tags.map((tagItem) => (
                             <span
-                              key={t.id}
+                              key={tagItem.id}
                               style={
-                                t.color
+                                tagItem.color
                                   ? {
-                                      backgroundColor: `${t.color}25`,
-                                      borderColor: `${t.color}55`,
-                                      color: t.color,
+                                      backgroundColor: `${tagItem.color}25`,
+                                      borderColor: `${tagItem.color}55`,
+                                      color: tagItem.color,
                                     }
                                   : undefined
                               }
                               className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30"
                             >
-                              #{t.name}
+                              #{tagItem.name}
                             </span>
                           ))
                         ) : (
-                          <span className="text-[10px] text-zinc-500">付与タグなし</span>
+                          <span className="text-[10px] text-zinc-500">{t('dup.noTags')}</span>
                         )}
                       </div>
                     </div>
@@ -393,13 +400,13 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
           <div className="flex flex-col h-full overflow-hidden bg-zinc-900/60">
             <div className="px-4 py-2 bg-zinc-950/80 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0">
               <span className="text-xs font-semibold text-emerald-400 shrink-0">
-                ② タグを引き継ぐ実体画像を選択 ({validFiles.length}件表示)
+                {t('ghost.step2Heading', { count: validFiles.length })}
               </span>
               <div className="relative flex-1 max-w-[240px]">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-zinc-500 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="ID またはファイル名…"
+                  placeholder={t('ghost.searchPlaceholder')}
                   value={searchTargetQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   className="w-full bg-zinc-900 border border-zinc-700 rounded-md pl-8 pr-7 py-1 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
@@ -411,7 +418,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                     type="button"
                     onClick={handleClearSearch}
                     className="absolute right-2 top-2 p-0.5 text-zinc-400 hover:text-white rounded hover:bg-zinc-800 transition-colors cursor-pointer"
-                    title="検索クリア"
+                    title={t('ghost.clearSearch')}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -422,11 +429,11 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
               {isValidFilesLoading && validFiles.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 text-zinc-500 text-xs gap-2">
                   <RefreshCw className="w-5 h-5 animate-spin text-emerald-500" />
-                  <span>実体画像を読み込み中…</span>
+                  <span>{t('ghost.loadingValid')}</span>
                 </div>
               ) : validFiles.length === 0 ? (
                 <div className="text-center py-16 text-zinc-500 text-xs">
-                  {searchTargetQuery ? '該当する実体ファイルが見つかりません' : '実体ファイルがありません'}
+                  {searchTargetQuery ? t('ghost.noValidMatch') : t('ghost.noValidFiles')}
                 </div>
               ) : (
                 validFiles.map((file) => {
@@ -470,7 +477,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                         </div>
                         {file.original_name && file.original_name !== file.filename && (
                           <div className="text-[11px] text-zinc-400 truncate mt-0.5 font-sans" title={file.original_name}>
-                            元名: {file.original_name}
+                            {t('ghost.origNamePrefix', { name: file.original_name })}
                           </div>
                         )}
                       </div>
@@ -488,19 +495,25 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
             {selectedGhost ? (
               <>
                 <span className="font-mono text-rose-400 font-medium">
-                  ゴースト #{selectedGhost.id} ({selectedGhost.tags?.length || 0}タグ)
+                  {t('ghost.footerGhost', {
+                    id: selectedGhost.id,
+                    count: selectedGhost.tags?.length || 0,
+                  })}
                 </span>
                 <ArrowRight className="w-4 h-4 text-zinc-500 shrink-0" />
                 {selectedTarget ? (
                   <span className="font-mono text-emerald-400 font-medium truncate max-w-[280px]">
-                    実体 #{selectedTarget.id} ({selectedTarget.filename})
+                    {t('ghost.footerTarget', {
+                      id: selectedTarget.id,
+                      name: selectedTarget.filename,
+                    })}
                   </span>
                 ) : (
-                  <span className="text-zinc-500 italic">（右側で統合先の実体を選択してください）</span>
+                  <span className="text-zinc-500 italic">{t('ghost.footerSelectTarget')}</span>
                 )}
               </>
             ) : (
-              <span className="text-zinc-500">左側から対象のゴーストを選択してください</span>
+              <span className="text-zinc-500">{t('ghost.footerSelectGhost')}</span>
             )}
           </div>
 
@@ -512,7 +525,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
               className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4" />
-              <span>タグを引き継いで統合</span>
+              <span>{t('ghost.mergeBtn')}</span>
             </button>
             <button
               type="button"
@@ -521,7 +534,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
               className="px-3.5 py-2 bg-zinc-800 hover:bg-rose-950 hover:text-rose-300 hover:border-rose-800/60 border border-transparent disabled:opacity-40 text-zinc-300 rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <Trash2 className="w-4 h-4 text-rose-400" />
-              <span>選択ゴーストのみ削除</span>
+              <span>{t('ghost.deleteOnlyBtn')}</span>
             </button>
           </div>
         </div>

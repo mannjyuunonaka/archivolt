@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import {
+  ArrowUpDown,
   Search,
   ChevronRight,
   ChevronDown,
@@ -13,8 +14,10 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type { TagItem, TagTreeNode } from '../types.ts';
-import { buildTagTree } from './Sidebar.tsx';
+import { buildTagTree } from '../utils/tagTree.ts';
+import { buildClientTagTaxonomy } from '../utils/tagTaxonomy.ts';
 import { getColorVisibilityClass } from '../constants/tagColors.ts';
+import { useI18n } from '../i18n/index.ts';
 
 export interface HierarchicalTagPickerProps {
   tags: TagItem[];
@@ -31,6 +34,10 @@ export interface HierarchicalTagPickerProps {
   onToggleExpand?: (tagId: number) => void;
   onExpandAll?: () => void;
   onCollapseAll?: () => void;
+  fileId?: number;
+  sortCountOverrides?: ReadonlyMap<number, number>;
+  hasPendingSortOrderChange?: boolean;
+  onRefreshSortOrder?: () => void;
 }
 
 export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
@@ -38,7 +45,7 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
   assignedTagIds,
   onToggleTag,
   onClose,
-  title = 'タグを追加・選択',
+  title,
   className = '',
   listClassName = 'max-h-[360px]',
   asModal = false,
@@ -48,7 +55,13 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
   onToggleExpand: propsToggleExpand,
   onExpandAll: propsExpandAll,
   onCollapseAll: propsCollapseAll,
+  fileId,
+  sortCountOverrides,
+  hasPendingSortOrderChange = false,
+  onRefreshSortOrder,
 }) => {
+  const { t, locale } = useI18n();
+  const effectiveTitle = title ?? t('picker.defaultTitle');
   const [search, setSearch] = useState('');
   const [internalExpandedIds, setInternalExpandedIds] = useState<Set<number>>(() => {
     // デフォルトでルート階層または子を持つ親タグを展開
@@ -57,6 +70,8 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
   const expandedIds = propsExpandedIds ?? internalExpandedIds;
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  const savedScrollTopRef = useRef<number>(0);
 
   // Focus search input on mount when standalone
   useEffect(() => {
@@ -78,7 +93,27 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
   }, [onClose, disableEscapeHandler]);
 
   // タグ階層ツリーの構築
-  const tagTree = useMemo(() => buildTagTree(tags), [tags]);
+  const tagTree = useMemo(
+    () => buildTagTree(tags, { sortCountOverrides, locale }),
+    [tags, sortCountOverrides, locale]
+  );
+
+  useLayoutEffect(() => {
+    const el = listScrollRef.current;
+    if (el && el.scrollTop !== savedScrollTopRef.current) {
+      el.scrollTop = savedScrollTopRef.current;
+    }
+  }, [fileId, tagTree, assignedTagIds]);
+
+  const handlePreventMouseFocusScroll = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLElement && activeEl !== e.currentTarget) {
+      activeEl.blur();
+    }
+  };
+  const clientTaxonomy = useMemo(() => buildClientTagTaxonomy(tags), [tags]);
 
   // ピン留めタグ
   const pinnedTags = useMemo(() => tags.filter((t) => t.is_pinned === 1), [tags]);
@@ -97,9 +132,11 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
     const parentMap = new Map<number, number | null>();
     tags.forEach((t) => parentMap.set(t.id, t.parent_id));
 
-    // Match tags
+    // Match tags (name, aliases, and parent breadcrumb path)
     tags.forEach((t) => {
-      if (t.name.toLowerCase().includes(q)) {
+      const taxMeta = clientTaxonomy.byId.get(t.id);
+      const haystack = `${t.name}\n${t.aliases || ''}\n${taxMeta?.parentPath || ''}`.toLowerCase();
+      if (haystack.includes(q)) {
         matched.add(t.id);
         let curr = t.parent_id;
         while (curr !== null && parentMap.has(curr)) {
@@ -110,7 +147,7 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
     });
 
     return { matchedTagIds: matched, ancestorTagIds: ancestors, isSearching: true };
-  }, [tags, search]);
+  }, [tags, search, clientTaxonomy]);
 
   // 検索中ならマッチした親ノードをすべて自動展開
   const effectiveExpandedIds = useMemo(() => {
@@ -177,15 +214,18 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
 
     const isMatch = isSearching && matchedTagIds.has(node.id);
     const indentPx = 6 + Math.min(node.depth, 6) * 16;
+    const taxMeta = clientTaxonomy.byId.get(node.id);
+    const showParentHint = Boolean(taxMeta?.immediateParentName && (taxMeta.isDuplicateName || isMatch));
 
     return (
       <div key={node.id} className="select-none">
         {isCategoryFolder ? (
           <button
             type="button"
+            onMouseDown={handlePreventMouseFocusScroll}
             onClick={(e) => toggleExpand(node.id, e)}
             style={{ paddingLeft: `${indentPx}px` }}
-            title={`分類見出し: ${node.name}（クリックで開閉）`}
+            title={t('picker.categoryTitle', { name: node.name })}
             className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg text-xs cursor-pointer transition-colors bg-[#1e1e24] hover:bg-[#282832] text-zinc-100 border border-zinc-700/60 shadow-xs my-0.5 text-left"
           >
             <span className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -198,10 +238,10 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
               </span>
               <span className="font-bold text-zinc-100 truncate tracking-wide">{node.name}</span>
               {node.pin_position === 'top' && (
-                <span title="最上部に固定中" className="text-[10px] text-amber-400 shrink-0">📌</span>
+                <span title={t('syncTree.pinnedTop')} className="text-[10px] text-amber-400 shrink-0">📌</span>
               )}
               {node.pin_position === 'bottom' && (
-                <span title="最下部に固定中" className="text-[10px] text-purple-400 shrink-0">⚓</span>
+                <span title={t('syncTree.pinnedBottom')} className="text-[10px] text-purple-400 shrink-0">⚓</span>
               )}
               <span className="text-[10px] text-zinc-400 font-mono px-1.5 py-0.2 rounded-full bg-zinc-800/90 border border-zinc-700/60 ml-0.5 shrink-0">
                 {node.children.length}
@@ -219,16 +259,17 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
                 ? 'bg-amber-500/15 border border-amber-500/30 text-amber-200'
                 : 'hover:bg-[#28282e] text-zinc-200 hover:text-white border border-transparent'
             }`}
-            title={`${node.name}（タップでON/OFF）`}
+            title={t('picker.tapToggleTitle', { name: node.name })}
           >
             <div className="flex items-center gap-2 min-w-0 flex-1">
               {/* フォルダ開閉ボタン（子タグが存在する場合） */}
               {hasChildren ? (
                 <button
                   type="button"
+                  onMouseDown={handlePreventMouseFocusScroll}
                   onClick={(e) => toggleExpand(node.id, e)}
                   className="p-0.5 -ml-0.5 rounded hover:bg-white/10 shrink-0 transition-colors"
-                  title={isExpanded ? '折りたたむ' : '展開する'}
+                  title={isExpanded ? t('syncTree.collapse') : t('syncTree.expand')}
                 >
                   {isExpanded ? (
                     <ChevronDown
@@ -280,12 +321,17 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
               >
                 {node.name}
               </span>
+              {showParentHint && (
+                <span className="text-[10px] text-zinc-500 truncate max-w-[90px] shrink-0">
+                  ({taxMeta?.immediateParentName})
+                </span>
+              )}
 
               {node.pin_position === 'top' && (
-                <span title="最上部に固定中" className="text-[10px] text-amber-400 shrink-0">📌</span>
+                <span title={t('syncTree.pinnedTop')} className="text-[10px] text-amber-400 shrink-0">📌</span>
               )}
               {node.pin_position === 'bottom' && (
-                <span title="最下部に固定中" className="text-[10px] text-purple-400 shrink-0">⚓</span>
+                <span title={t('syncTree.pinnedBottom')} className="text-[10px] text-purple-400 shrink-0">⚓</span>
               )}
             </div>
 
@@ -321,17 +367,28 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
       <div className="px-3.5 py-2.5 border-b border-[#2e2e38] flex items-center justify-between bg-[#222228]/80 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <TagIcon className="w-4 h-4 text-blue-400 shrink-0" />
-          <span className="text-xs font-bold text-white truncate">{title}</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[10px] font-medium shrink-0">
-            {assignedTagIds.size} 件付与中
+          <span className="text-xs font-bold text-white truncate">{effectiveTitle}</span>
+          <span className="px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[10px] font-medium tabular-nums-ui shrink-0">
+            {t('picker.assignedBadge', { count: assignedTagIds.size })}
           </span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
+          {hasPendingSortOrderChange && onRefreshSortOrder && (
+            <button
+              type="button"
+              onClick={onRefreshSortOrder}
+              title={t('syncTree.refreshSortTitle')}
+              className="px-1.5 py-0.5 rounded text-[10px] flex items-center gap-0.5 transition-colors border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer"
+            >
+              <ArrowUpDown className="w-2.5 h-2.5 shrink-0" />
+              <span>{t('syncTree.refreshSort')}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={expandedIds.size > 0 ? collapseAll : expandAll}
             className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
-            title={expandedIds.size > 0 ? 'すべて折りたたむ' : 'すべて展開'}
+            title={expandedIds.size > 0 ? t('tagMgr.collapseAll') : t('tagMgr.expandAll')}
           >
             <ChevronsUpDown className="w-3.5 h-3.5" />
           </button>
@@ -340,7 +397,7 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
               type="button"
               onClick={onClose}
               className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors ml-1"
-              title="閉じる (Esc)"
+              title={`${t('tagPreview.close')} (Esc)`}
             >
               <X className="w-4 h-4" />
             </button>
@@ -357,7 +414,7 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="階層タグをインクリメンタル検索…"
+            placeholder={t('picker.searchPlaceholder')}
             className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-[#24242c] border border-[#383842] text-xs text-white placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500 transition-colors"
           />
           {search && (
@@ -377,7 +434,7 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
         <div className="px-3 py-1.5 bg-[#202026] border-b border-[#2e2e38] shrink-0">
           <div className="flex items-center gap-1 text-[10px] font-semibold text-amber-400 mb-1">
             <Pin className="w-3 h-3" />
-            <span>ピン留めクイック付与</span>
+            <span>{t('picker.pinnedQuick')}</span>
           </div>
           <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto overscroll-y-contain no-scrollbar">
             {pinnedTags.map((tag) => {
@@ -415,14 +472,21 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
       )}
 
       {/* Tree Content Area */}
-      <div className={`flex-1 overflow-y-auto overscroll-y-contain p-2 space-y-0.5 custom-scrollbar ${listClassName}`}>
+      <div
+        ref={listScrollRef}
+        onScroll={(e) => {
+          savedScrollTopRef.current = e.currentTarget.scrollTop;
+        }}
+        style={{ overflowAnchor: 'none' }}
+        className={`flex-1 overflow-y-auto overscroll-y-contain p-2 space-y-0.5 custom-scrollbar ${listClassName}`}
+      >
         {tagTree.length === 0 ? (
           <div className="py-8 text-center text-xs text-zinc-500">
-            登録されているタグがありません
+            {t('picker.noTags')}
           </div>
         ) : isSearching && matchedTagIds.size === 0 ? (
           <div className="py-8 text-center text-xs text-zinc-500">
-            「{search}」に一致するタグは見つかりませんでした
+            {t('picker.noSearchMatch', { query: search })}
           </div>
         ) : (
           tagTree.map((node) => renderTagRow(node))
@@ -431,10 +495,10 @@ export const HierarchicalTagPicker: React.FC<HierarchicalTagPickerProps> = ({
 
       {/* Footer / Stats */}
       <div className="px-3 py-2 border-t border-[#2e2e38] bg-[#16161a] text-[11px] text-zinc-400 flex items-center justify-between shrink-0">
-        <span>全 {tags.length} タグ</span>
+        <span className="tabular-nums-ui">{t('picker.totalTags', { count: tags.length })}</span>
         {isSearching && (
           <span className="text-amber-400 font-medium">
-            {matchedTagIds.size} 件ヒット
+            {t('picker.matchCount', { count: matchedTagIds.size })}
           </span>
         )}
       </div>

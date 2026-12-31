@@ -7,9 +7,7 @@
 Turn any PC or laptop into your own private media hub — organize, search, and browse tens of thousands of photos, videos, animations, and PDFs smoothly from your desktop, smartphone, or tablet over LAN or Tailscale, without cloud fees, upload queues, or privacy compromises.
 
 > **Edition:** **Archivolt v1.0 — Full Open-Source Edition (`AGPL-3.0-or-later`)**  
-> All features — including PDF Bookshelf & page editing, perceptual duplicate cleanup, bulk ZIP download, and optional local GPU/CPU AI search & auto-tagging — are unlocked and free in this repository.
->
-> **Language Note:** The web UI is currently in **Japanese**. English UI localization (`i18n`) is planned for a future update.
+> All features — including PDF Bookshelf & page editing, perceptual duplicate cleanup, bulk ZIP download, bilingual English/Japanese UI, and optional local GPU/CPU AI search & auto-tagging — are unlocked and free in this repository.
 
 ---
 
@@ -38,6 +36,7 @@ Turn any PC or laptop into your own private media hub — organize, search, and 
   - Natural-language & visual similarity search (**CLIP ViT-B/32** or multilingual **SigLIP 2 Base-384**)
   - Anime/illustration auto-tagging & hybrid AI tag suggestions (**WD-EVA02-Large-Tagger v3**)
   - Automatic idle/background indexing scheduler
+- **Bilingual English / Japanese UI**: Automatic browser-language detection with instant EN / 日本語 switching synced across the web UI and server API responses (`ARCHIVOLT_LOCALE` controls initial defaults).
 - **Maintenance, Backups & LAN Security**: Orphan record diagnostics, ghost file relinking, WAL maintenance, automatic SQLite backup rotation, `scrypt` password auth (`HttpOnly` cookies), login rate limiting, and private-network CORS.
 
 ---
@@ -86,6 +85,7 @@ npm run verify   # Type-check (tsc --noEmit), production build, and Vitest suite
 | `ARCHIVOLT_REQUIRE_LOCAL_KEY` | `0` | Set to `1` to require `X-Archivolt-Local-Key` even for localhost `/api/scan` & `/api/status` |
 | `ARCHIVOLT_AI_WORKER_IDLE_MS` | `300000` | Idle timeout (ms) before unloading ONNX/DirectML AI workers to free GPU/RAM commit (`0` disables auto-unload) |
 | `ARCHIVOLT_LOG_FILE` | *(unset)* | Optional log file path for direct single-process runs (rotates to `.old` above 5 MB on startup) |
+| `ARCHIVOLT_LOCALE` | `en` | Default server locale (`en` or `ja`) when no explicit request language header/cookie is supplied |
 
 ---
 

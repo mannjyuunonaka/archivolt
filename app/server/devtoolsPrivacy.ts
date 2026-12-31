@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import type express from 'express';
 import { db } from './db.ts';
 import { PREVIEWS_DIR } from './paths.ts';
-import { pipeFileStreamSafely } from './routes/utils.ts';
+import { isDirectLocalhostRequest, pipeFileStreamSafely } from './routes/utils.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -107,16 +107,9 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
  */
 export function isLocalDevtoolsRequest(req: express.Request): boolean {
   // リバースプロキシ（Tailscale Serve 等）経由のアクセスは除外し、直接のローカルアクセスのみ許可
-  if (req.headers['x-forwarded-for'] || req.headers['x-forwarded-host']) {
+  if (!isDirectLocalhostRequest(req)) {
     return false;
   }
-
-  const remoteIp = String(req.ip || req.socket?.remoteAddress || '').toLowerCase();
-  const isLoopbackIp =
-    remoteIp === '127.0.0.1' ||
-    remoteIp === '::1' ||
-    remoteIp === '::ffff:127.0.0.1';
-  if (!isLoopbackIp) return false;
 
   const host = String(req.hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
@@ -283,6 +276,9 @@ export function sanitizeJsonForDevtoolsPrivacy(
       if (parentKey === 'sampleFiles') {
         return node.map((_, i) => `masked_orphan_${i + 1}.webp`);
       }
+      if (parentKey === 'aliases') {
+        return node.map((_, i) => `Alias_${i + 1}`);
+      }
       return node.map((item, i) => walk(item, parentKey, i));
     }
     if (typeof node !== 'object') return node;
@@ -290,6 +286,12 @@ export function sanitizeJsonForDevtoolsPrivacy(
     const record = node as Record<string, unknown>;
     const idSuffix =
       record.id !== undefined && record.id !== null ? String(record.id) : String(arrayIndex + 1);
+    const tagIdSuffix =
+      record.tag_id !== undefined && record.tag_id !== null
+        ? String(record.tag_id)
+        : record.tagId !== undefined && record.tagId !== null
+          ? String(record.tagId)
+          : idSuffix;
     const extStr = typeof record.ext === 'string' ? record.ext : '';
 
     const isFileLike =
@@ -297,11 +299,23 @@ export function sanitizeJsonForDevtoolsPrivacy(
       typeof record.filename === 'string' ||
       typeof record.file_hash === 'string' ||
       typeof record.media_type === 'string';
+    const isWdTagLike = parentKey === 'wdTags';
     const isTagLike =
-      parentKey === 'tags' ||
-      pathLower.includes('/tags') ||
-      pathLower.includes('/tag-presets') ||
-      ('parent_id' in record && 'color' in record);
+      !isWdTagLike &&
+      (parentKey === 'tags' ||
+        parentKey === 'suggestedTags' ||
+        parentKey === 'conflictingTags' ||
+        parentKey === 'negativeTags' ||
+        parentKey === 'matchedTags' ||
+        parentKey === 'suggestions' ||
+        parentKey === 'tagA' ||
+        parentKey === 'tagB' ||
+        pathLower.includes('/tags') ||
+        pathLower.includes('/tag-presets') ||
+        (parentKey === 'items' && pathLower.includes('/suggest-tags')) ||
+        ('parent_id' in record && 'color' in record) ||
+        ('tagId' in record && ('name' in record || 'parentPath' in record)) ||
+        ('parentPath' in record && 'name' in record));
     const isFolderLike =
       parentKey === 'folders' ||
       pathLower.startsWith('/api/folders') ||
@@ -310,9 +324,12 @@ export function sanitizeJsonForDevtoolsPrivacy(
       parentKey === 'smartLists' ||
       parentKey === 'lists' ||
       pathLower.startsWith('/api/smart-lists') ||
-      'rules' in record;
+      'rules' in record ||
+      'query_json' in record;
     const isBackupLike =
-      parentKey === 'backups' || pathLower.startsWith('/api/backups');
+      parentKey === 'backups' ||
+      pathLower.startsWith('/api/backups') ||
+      pathLower.startsWith('/api/backup');
     const isSessionLike =
       parentKey === 'sessions' || pathLower.startsWith('/api/auth/sessions');
 
@@ -332,6 +349,16 @@ export function sanitizeJsonForDevtoolsPrivacy(
         } else {
           out[k] = `Media_${idSuffix}${extStr}`;
         }
+        continue;
+      }
+
+      if (k === 'backupPath' && typeof v === 'string') {
+        out[k] = `MaskedPath\\backup_masked_${arrayIndex + 1}.sqlite`;
+        continue;
+      }
+
+      if (k === 'absPath' && typeof v === 'string') {
+        out[k] = isFolderLike ? `Masked:\\Folder_${idSuffix}` : `MaskedPath\\Item_${idSuffix}${extStr}`;
         continue;
       }
 
@@ -378,27 +405,82 @@ export function sanitizeJsonForDevtoolsPrivacy(
         continue;
       }
 
+      if (k === 'description' && typeof v === 'string') {
+        out[k] = v.length > 0 ? '[Masked Description]' : '';
+        continue;
+      }
+
+      if (k === 'aliases' && typeof v === 'string') {
+        out[k] = v.length > 0 ? '[Masked Aliases]' : '';
+        continue;
+      }
+
+      if ((k === 'parentPath' || k === 'breadcrumbPath') && typeof v === 'string') {
+        out[k] = v.trim().length > 0 ? `Category_${tagIdSuffix}` : '';
+        continue;
+      }
+
+      if (k === 'exclusiveRootName' && typeof v === 'string') {
+        const rootId =
+          record.exclusiveRootId !== undefined && record.exclusiveRootId !== null
+            ? String(record.exclusiveRootId)
+            : idSuffix;
+        out[k] = v.length > 0 ? `ExclusiveRoot_${rootId}` : '';
+        continue;
+      }
+
+      if (k === 'parentTagName' && typeof v === 'string') {
+        const pid =
+          record.parentTagId !== undefined && record.parentTagId !== null
+            ? String(record.parentTagId)
+            : idSuffix;
+        out[k] = v.length > 0 ? `ParentTag_${pid}` : '';
+        continue;
+      }
+
+      if (k === 'targetTagName' && typeof v === 'string') {
+        const tid =
+          record.targetTagId !== undefined && record.targetTagId !== null
+            ? String(record.targetTagId)
+            : idSuffix;
+        out[k] = v.length > 0 ? `Tag_${tid}` : '';
+        continue;
+      }
+
+      if ((k === 'wdTagName' || k === 'wd_tag_name') && typeof v === 'string') {
+        out[k] = `WdTag_${arrayIndex + 1}`;
+        continue;
+      }
+
       if (k === 'author' && typeof v === 'string' && v.length > 0) {
         out[k] = `Author_${idSuffix}`;
         continue;
       }
-      if (k === 'source_work' && typeof v === 'string' && v.length > 0) {
+      if ((k === 'source_work' || k === 'sourceWork') && typeof v === 'string' && v.length > 0) {
         out[k] = `Work_${idSuffix}`;
         continue;
       }
-      if (k === 'series_name' && typeof v === 'string' && v.length > 0) {
+      if ((k === 'series_name' || k === 'seriesName') && typeof v === 'string' && v.length > 0) {
         out[k] = `Series_${idSuffix}`;
+        continue;
+      }
+      if (k === 'searchText' && typeof v === 'string' && v.length > 0) {
+        out[k] = '[Masked Query]';
         continue;
       }
 
       if ((k === 'tag_name' || k === 'tagName') && typeof v === 'string') {
-        out[k] = `Tag_${record.tag_id ?? idSuffix}`;
+        out[k] = `Tag_${tagIdSuffix}`;
         continue;
       }
 
       if (k === 'name' && typeof v === 'string') {
+        if (isWdTagLike) {
+          out[k] = `WdTag_${arrayIndex + 1}`;
+          continue;
+        }
         if (isTagLike) {
-          out[k] = `Tag_${idSuffix}`;
+          out[k] = `Tag_${tagIdSuffix}`;
           continue;
         }
         if (isFolderLike) {
@@ -424,7 +506,7 @@ export function sanitizeJsonForDevtoolsPrivacy(
         continue;
       }
 
-      if (k === 'rules' && isSmartListLike) {
+      if ((k === 'rules' || k === 'query_json') && isSmartListLike) {
         out[k] = sanitizeSmartListRulesJson(v);
         continue;
       }

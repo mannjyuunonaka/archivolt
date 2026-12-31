@@ -2,12 +2,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import {
+  APP_DIR,
+  DATA_DIR,
   DB_PATH,
   BACKUPS_DIR,
+  MEDIA_DIR,
+  THUMBNAILS_DIR,
+  PREVIEWS_DIR,
+  TAG_AVATARS_DIR,
+  TRASH_DIR,
+  MODELS_DIR,
   resolvePortableFolderPath,
   normalizeSlashes,
 } from '../paths.ts';
 import { repairStacksIntegrityWithDb } from './stacksRepo.ts';
+import { pickLocale, type ServerLocale } from '../i18n.ts';
 
 export const DB_MAINTENANCE_CHUNK_SIZE = 500;
 
@@ -459,12 +468,164 @@ export function rotateDatabaseBackups(maxGenerations = 10): string[] {
   return deletedFilenames;
 }
 
+export class BackupDestinationError extends Error {
+  readonly statusCode = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = 'BackupDestinationError';
+  }
+}
+
+function normalizePathForCompare(p: string): string {
+  const resolved = path.resolve(p);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function resolveRealPathOrExistingAncestor(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  const tailSegments: string[] = [];
+  let cursor = resolved;
+  while (true) {
+    try {
+      if (fs.existsSync(cursor)) {
+        const real = fs.realpathSync(cursor);
+        return tailSegments.length > 0 ? path.join(real, ...tailSegments.reverse()) : real;
+      }
+    } catch {
+      // fall through
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    tailSegments.push(path.basename(cursor));
+    cursor = parent;
+  }
+  return resolved;
+}
+
+function isSameOrSubPath(candidate: string, protectedRoot: string): boolean {
+  const base = normalizePathForCompare(resolveRealPathOrExistingAncestor(protectedRoot));
+  const target = normalizePathForCompare(resolveRealPathOrExistingAncestor(candidate));
+  const rel = path.relative(base, target);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+export function validateBackupDestDirWithDb(
+  db: Database.Database,
+  customDestDir: unknown,
+  locale: ServerLocale = 'en'
+): string {
+  if (typeof customDestDir !== 'string') {
+    throw new BackupDestinationError(
+      pickLocale(locale, 'バックアップ先パスが不正です', 'Invalid backup destination directory')
+    );
+  }
+  const trimmed = customDestDir.trim();
+  if (!trimmed || trimmed.includes('\0')) {
+    throw new BackupDestinationError(
+      pickLocale(locale, 'バックアップ先パスが不正です', 'Invalid backup destination directory')
+    );
+  }
+
+  const resolved = path.resolve(trimmed);
+  const root = path.parse(resolved).root;
+  if (normalizePathForCompare(resolved) === normalizePathForCompare(root)) {
+    throw new BackupDestinationError(
+      pickLocale(
+        locale,
+        'ドライブ直下やルートディレクトリはバックアップ先に指定できません',
+        'Cannot write backups directly to a filesystem root directory'
+      )
+    );
+  }
+
+  // If the destination already exists, it must be a directory (not a file/device)
+  if (fs.existsSync(resolved)) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(resolved);
+    } catch {
+      throw new BackupDestinationError(
+        pickLocale(
+          locale,
+          '指定されたバックアップ先にアクセスできません',
+          'Cannot access the specified backup destination'
+        )
+      );
+    }
+    if (!stat.isDirectory()) {
+      throw new BackupDestinationError(
+        pickLocale(
+          locale,
+          'バックアップ先にはディレクトリを指定してください',
+          'Backup destination must be a directory'
+        )
+      );
+    }
+  }
+
+  // Allow default BACKUPS_DIR (and subdirectories inside it) explicitly
+  if (isSameOrSubPath(resolved, BACKUPS_DIR)) {
+    return resolved;
+  }
+
+  const protectedRoots: string[] = [
+    APP_DIR,
+    MEDIA_DIR,
+    THUMBNAILS_DIR,
+    PREVIEWS_DIR,
+    TAG_AVATARS_DIR,
+    TRASH_DIR,
+    MODELS_DIR,
+  ];
+
+  // Also protect DATA_DIR root itself (where live library.sqlite & auth_config.json reside)
+  if (normalizePathForCompare(resolveRealPathOrExistingAncestor(resolved)) === normalizePathForCompare(resolveRealPathOrExistingAncestor(DATA_DIR))) {
+    throw new BackupDestinationError(
+      pickLocale(
+        locale,
+        'アプリケーションのデータ領域直下にはバックアップを作成できません',
+        'Cannot write backups directly into the application data root directory'
+      )
+    );
+  }
+
+  // Protect all configured watched_folders (e.g. read-only media vaults)
+  if (tableExists(db, 'watched_folders')) {
+    const folders = db
+      .prepare('SELECT path FROM watched_folders')
+      .all() as Array<{ path: string }>;
+    for (const f of folders) {
+      if (f.path) {
+        protectedRoots.push(resolvePortableFolderPath(f.path));
+      }
+    }
+  }
+
+  for (const rootDir of protectedRoots) {
+    if (isSameOrSubPath(resolved, rootDir)) {
+      throw new BackupDestinationError(
+        pickLocale(
+          locale,
+          'アプリ実行フォルダ・監視フォルダ・メディア領域はバックアップ先に指定できません',
+          'Backup destination cannot be inside the application directory, media directory, or watched folders'
+        )
+      );
+    }
+  }
+
+  return resolved;
+}
+
 export function createDatabaseBackupWithDb(
   db: Database.Database,
   customDestDir?: string,
-  maxGenerations = 10
+  maxGenerations = 10,
+  locale: ServerLocale = 'en'
 ): { filename: string; backupPath: string; size: number; createdAt: string; rotatedOut: string[] } {
-  const targetDir = customDestDir ? path.resolve(customDestDir) : BACKUPS_DIR;
+  const hasCustom = customDestDir !== undefined && customDestDir !== null && customDestDir !== '';
+  const targetDir = hasCustom
+    ? validateBackupDestDirWithDb(db, customDestDir, locale)
+    : BACKUPS_DIR;
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true });
   }
@@ -486,7 +647,7 @@ export function createDatabaseBackupWithDb(
   const stat = fs.statSync(backupPath);
 
   let rotatedOut: string[] = [];
-  if (!customDestDir || path.resolve(customDestDir) === path.resolve(BACKUPS_DIR)) {
+  if (!hasCustom || normalizePathForCompare(targetDir) === normalizePathForCompare(BACKUPS_DIR)) {
     rotatedOut = rotateDatabaseBackups(maxGenerations);
   }
 
@@ -499,10 +660,12 @@ export function createDatabaseBackupWithDb(
   };
 }
 
-export function deleteDatabaseBackup(filename: string): boolean {
+export function deleteDatabaseBackup(filename: string, locale: ServerLocale = 'en'): boolean {
   const safeName = path.basename(filename);
   if (!safeName || !safeName.endsWith('.sqlite') || safeName !== filename) {
-    throw new Error('不正なバックアップファイル名です');
+    throw new Error(
+      pickLocale(locale, '不正なバックアップファイル名です', 'Invalid backup filename')
+    );
   }
   const fullPath = path.join(BACKUPS_DIR, safeName);
   if (!fs.existsSync(fullPath)) {

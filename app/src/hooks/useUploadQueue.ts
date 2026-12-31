@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MediaFileItem } from '../types.ts';
+import { getIntlLocale, t } from '../i18n/index.ts';
+import {
+  prepareUploadBatch,
+  readStoredUploadOrderPrefs,
+  type UploadSortMode,
+  type UploadTimestampDirection,
+} from '../utils/uploadOrder.ts';
 
 export type UploadQueueItemStatus =
   | 'queued'
@@ -16,6 +23,9 @@ export interface UploadJobOptions {
   sourceWork?: string;
   seriesName?: string;
   volumeStart?: number | null;
+  sortMode?: UploadSortMode;
+  stabilizeTimestamps?: boolean;
+  timestampDirection?: UploadTimestampDirection;
 }
 
 export interface UploadQueueItem {
@@ -29,6 +39,8 @@ export interface UploadQueueItem {
   errorMessage?: string;
   options: UploadJobOptions;
   volumeNumber: number | null;
+  effectiveLastModifiedMs?: number | null;
+  preferClientLastModified?: boolean;
   uploadedMedia?: MediaFileItem;
   startedAt?: number;
   completedAt?: number;
@@ -91,10 +103,10 @@ function parseXhrErrorMessage(xhr: XMLHttpRequest): string {
   } catch {
     // ignore JSON parse failure
   }
-  if (xhr.status === 401) return '認証が切れています（再ログインしてください）';
-  if (xhr.status === 413) return 'ファイルサイズ上限を超えています';
-  if (xhr.status > 0) return `アップロード失敗 (HTTP ${xhr.status})`;
-  return 'ネットワーク接続が中断されました';
+  if (xhr.status === 401) return t('hook.uploadAuthExpired');
+  if (xhr.status === 413) return t('hook.uploadSizeExceeded');
+  if (xhr.status > 0) return t('hook.uploadHttpFailed', { status: xhr.status });
+  return t('hook.uploadNetworkLost');
 }
 
 export function useUploadQueue({
@@ -148,8 +160,16 @@ export function useUploadQueue({
       return new Promise((resolve) => {
         const formData = new FormData();
         formData.append('files', item.file);
-        if (Number.isFinite(item.file.lastModified) && item.file.lastModified > 0) {
-          formData.append('lastModified', String(Math.floor(item.file.lastModified)));
+        const effectiveMs =
+          item.effectiveLastModifiedMs ??
+          (Number.isFinite(item.file.lastModified) && item.file.lastModified > 0
+            ? Math.floor(item.file.lastModified)
+            : null);
+        if (effectiveMs !== null) {
+          formData.append('lastModified', String(Math.floor(effectiveMs)));
+        }
+        if (item.preferClientLastModified) {
+          formData.append('preferClientLastModified', '1');
         }
         formData.append('tags', item.options.tagIds.join(','));
         formData.append('tagIds', JSON.stringify(item.options.tagIds));
@@ -277,7 +297,7 @@ export function useUploadQueue({
           patchItem(item.id, (prev) => ({
             ...prev,
             status: 'error',
-            errorMessage: 'ネットワークエラーにより中断されました',
+            errorMessage: t('hook.uploadNetworkError'),
             completedAt: Date.now(),
           }));
           resolve({ status: 'error', created: [] });
@@ -290,7 +310,7 @@ export function useUploadQueue({
           patchItem(item.id, (prev) => ({
             ...prev,
             status: 'canceled',
-            errorMessage: 'キャンセルされました',
+            errorMessage: t('hook.uploadCanceledMsg'),
             completedAt: Date.now(),
           }));
           resolve({ status: 'canceled', created: [] });
@@ -325,7 +345,7 @@ export function useUploadQueue({
           patchItem(nextItem.id, (prev) => ({
             ...prev,
             status: 'canceled',
-            errorMessage: 'キャンセルされました',
+            errorMessage: t('hook.uploadCanceledMsg'),
             completedAt: Date.now(),
           }));
           runStatsRef.current.canceledCount += 1;
@@ -366,33 +386,47 @@ export function useUploadQueue({
           ? options.volumeStart
           : null;
 
-      let pdfIndex = 0;
-      const newItems: UploadQueueItem[] = files.map((file) => {
-        const isPdf = file.name.toLowerCase().endsWith('.pdf');
-        let vol: number | null = null;
-        if (volumeBase !== null) {
-          if (isPdf) {
-            vol = volumeBase + pdfIndex;
-            pdfIndex += 1;
-          } else {
-            vol = volumeBase;
-          }
-        }
-        return {
-          id: makeUploadItemId(),
-          file,
-          filename: file.name || 'upload',
-          size: Math.max(0, file.size || 0),
-          loaded: 0,
-          progress: 0,
-          status: 'queued',
-          options: {
-            ...options,
-            tagIds: [...options.tagIds],
-          },
-          volumeNumber: vol,
-        };
+      const storedOrderPrefs = readStoredUploadOrderPrefs();
+      const prepared = prepareUploadBatch(files, {
+        sortMode: options.sortMode ?? storedOrderPrefs.sortMode,
+        stabilizeTimestamps:
+          options.stabilizeTimestamps ?? storedOrderPrefs.stabilizeTimestamps,
+        timestampDirection:
+          options.timestampDirection ?? storedOrderPrefs.timestampDirection,
+        locale: getIntlLocale(),
       });
+
+      let pdfIndex = 0;
+      const newItems: UploadQueueItem[] = prepared.map(
+        ({ file, effectiveLastModifiedMs, preferClientLastModified }) => {
+          const isPdf = file.name.toLowerCase().endsWith('.pdf');
+          let vol: number | null = null;
+          if (volumeBase !== null) {
+            if (isPdf) {
+              vol = volumeBase + pdfIndex;
+              pdfIndex += 1;
+            } else {
+              vol = volumeBase;
+            }
+          }
+          return {
+            id: makeUploadItemId(),
+            file,
+            filename: file.name || 'upload',
+            size: Math.max(0, file.size || 0),
+            loaded: 0,
+            progress: 0,
+            status: 'queued',
+            options: {
+              ...options,
+              tagIds: [...options.tagIds],
+            },
+            volumeNumber: vol,
+            effectiveLastModifiedMs,
+            preferClientLastModified,
+          };
+        }
+      );
 
       setItems((prev) => {
         const next = [...prev, ...newItems];
@@ -417,7 +451,7 @@ export function useUploadQueue({
         return {
           ...prev,
           status: 'canceled',
-          errorMessage: 'キャンセルされました',
+          errorMessage: t('hook.uploadCanceledMsg'),
           completedAt: Date.now(),
         };
       });
@@ -433,7 +467,7 @@ export function useUploadQueue({
           return {
             ...item,
             status: 'canceled' as const,
-            errorMessage: 'キャンセルされました',
+            errorMessage: t('hook.uploadCanceledMsg'),
             completedAt: Date.now(),
           };
         }

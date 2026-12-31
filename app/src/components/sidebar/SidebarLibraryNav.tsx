@@ -20,6 +20,7 @@ import {
   FolderCog,
 } from 'lucide-react';
 import type { SystemStats, SmartListItem, SearchQueryState } from '../../types.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 interface SidebarLibraryNavProps {
   stats: SystemStats | null;
@@ -108,6 +109,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
   onOpenSmartListManager,
   onCloseMobile,
 }) => {
+  const { t, intlLocale } = useI18n();
   const [isFavoriteDragOver, setIsFavoriteDragOver] = useState(false);
   const [isSmartListsCollapsed, setIsSmartListsCollapsed] = useState<boolean>(false);
 
@@ -117,7 +119,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
       <div className="space-y-1.5">
         <div className="px-1.5 flex items-center justify-between">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">
-            ライブラリ ＆ 管理
+            {t('nav.sectionTitle')}
           </span>
         </div>
 
@@ -131,11 +133,11 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-accent-solid text-white shadow-xs'
                 : 'bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
             }`}
-            title="すべての写真・動画を表示（PDFは「PDF本棚」で確認）"
+            title={t('nav.allTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">すべて</span>
+              <span className="truncate">{t('nav.all')}</span>
             </span>
             <span className="text-[10px] opacity-90 font-mono tabular-nums-ui ml-1 shrink-0">
               {stats?.totalActive ?? 0}
@@ -170,7 +172,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-amber-500/20 text-amber-200 font-bold border border-amber-500/40'
                 : 'bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
             }`}
-            title="お気に入りのメディアを絞り込み表示（画像をドラッグ＆ドロップするとお気に入り登録）"
+            title={t('nav.favTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <Star
@@ -180,7 +182,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                     : 'text-amber-400'
                 }`}
               />
-              <span className="truncate">お気に入り</span>
+              <span className="truncate">{t('nav.favorites')}</span>
             </span>
             <span className="text-[10px] text-text-muted font-mono tabular-nums-ui ml-1 shrink-0">
               {favoriteCount ?? stats?.totalFavorites ?? 0}
@@ -196,11 +198,11 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-sky-500/20 text-sky-200 border border-sky-500/40 font-semibold'
                 : 'bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
             }`}
-            title="写真・画像のみ表示"
+            title={t('nav.imagesTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <ImageIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <span className="truncate">画像</span>
+              <span className="truncate">{t('nav.images')}</span>
             </span>
             <span className="text-[10px] text-text-muted font-mono tabular-nums-ui ml-1 shrink-0">
               {stats?.totalImages ?? 0}
@@ -216,11 +218,11 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-purple-500/20 text-purple-200 border border-purple-500/40 font-semibold'
                 : 'bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
             }`}
-            title="動画のみ表示"
+            title={t('nav.videosTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <Film className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-              <span className="truncate">動画</span>
+              <span className="truncate">{t('nav.videos')}</span>
             </span>
             <span className="text-[10px] text-text-muted font-mono tabular-nums-ui ml-1 shrink-0">
               {stats?.totalVideos ?? 0}
@@ -236,11 +238,11 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40 font-semibold'
                 : 'bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
             }`}
-            title="GIFおよびWebPアニメーションのみ表示"
+            title={t('nav.animTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="truncate">GIF・アニメ</span>
+              <span className="truncate">{t('nav.anim')}</span>
             </span>
             <span className="text-[10px] text-text-muted font-mono tabular-nums-ui ml-1 shrink-0">
               {stats?.totalAnimations ?? 0}
@@ -256,11 +258,11 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-rose-500/20 text-rose-200 border border-rose-500/40 font-semibold'
                 : 'bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
             }`}
-            title="PDF本棚を開く（通常一覧から分離して本棚表示）"
+            title={t('nav.pdfTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <FileText className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span className="truncate">PDF本棚</span>
+              <span className="truncate">{t('nav.pdf')}</span>
             </span>
             <span className="text-[10px] text-text-muted font-mono tabular-nums-ui ml-1 shrink-0">
               {stats?.totalPdfs ?? 0}
@@ -291,12 +293,12 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40 font-semibold'
                 : 'bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
             }`}
-            title="未タグ付けメディアを表示（画像をドロップすると全タグ解除）"
+            title={t('nav.untaggedTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <HelpCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="truncate">
-                {dragOverTarget === 'untagged' ? '全タグ解除' : '未タグ'}
+                {dragOverTarget === 'untagged' ? t('nav.untaggedDrop') : t('nav.untagged')}
               </span>
             </span>
             <span className="text-[10px] text-text-muted font-mono tabular-nums-ui ml-1 shrink-0">
@@ -328,12 +330,12 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-rose-500/20 text-rose-200 border border-rose-500/40 font-semibold'
                 : 'bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
             }`}
-            title="ゴミ箱を表示（画像をドロップするとゴミ箱へ移動）"
+            title={t('nav.trashTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <Trash2 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
               <span className="truncate">
-                {dragOverTarget === 'trash' ? 'ゴミ箱へ' : 'ゴミ箱'}
+                {dragOverTarget === 'trash' ? t('nav.trashDrop') : t('nav.trash')}
               </span>
             </span>
             <span className="text-[10px] text-text-muted font-mono tabular-nums-ui ml-1 shrink-0">
@@ -353,11 +355,11 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-sm'
                 : 'bg-bg-sunken text-accent-text hover:text-white hover:bg-bg-surface-hover border border-accent-border'
             }`}
-            title="タグ管理リスト（階層・位置・統合・一括削除）"
+            title={t('nav.tagManagerTitle')}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <TagIcon className="w-3.5 h-3.5 text-accent-text shrink-0" />
-              <span className="truncate">タグ管理</span>
+              <span className="truncate">{t('nav.tagManager')}</span>
             </span>
             <span className="text-[10px] font-mono tabular-nums-ui opacity-85 ml-1 shrink-0">
               {tagsCount}
@@ -379,8 +381,12 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
               }`}
               title={
                 aiBatchStatus?.isRunning
-                  ? `GPU AIベクトル解析が${aiBatchStatus.jobMode === 'auto' ? '自動省負荷で' : ''}バックグラウンド実行中 (${aiBatchStatus.progressPercent}% / 残り ${aiBatchStatus.unembeddedCount.toLocaleString()}件)`
-                  : '重複・類似メディアの検出と整理'
+                  ? t('nav.dupRunningTitle', {
+                      mode: aiBatchStatus.jobMode === 'auto' ? t('nav.dupAutoMode') : '',
+                      pct: aiBatchStatus.progressPercent,
+                      remaining: aiBatchStatus.unembeddedCount.toLocaleString(intlLocale),
+                    })
+                  : t('nav.dupTitle')
               }
             >
               <span className="flex items-center gap-1.5 min-w-0">
@@ -389,7 +395,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                     aiBatchStatus?.isRunning ? 'text-amber-400' : 'text-emerald-400'
                   }`}
                 />
-                <span className="truncate">重複整理</span>
+                <span className="truncate">{t('nav.dup')}</span>
               </span>
               {aiBatchStatus?.isRunning && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums-ui font-bold text-amber-300 shrink-0 ml-1">
@@ -409,11 +415,11 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 onCloseMobile();
               }}
               className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium bg-bg-sunken text-violet-300 hover:text-white hover:bg-violet-600/20 border border-violet-500/35 transition-colors cursor-pointer"
-              title="AI分析・モデル設定（排他カテゴリ・多言語SigLIP 2・WD-EVA02事前計算）"
+              title={t('nav.aiTitle')}
             >
               <span className="flex items-center gap-1.5 min-w-0">
                 <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                <span className="truncate">AI分析</span>
+                <span className="truncate">{t('nav.ai')}</span>
               </span>
             </button>
           )}
@@ -427,11 +433,11 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 onCloseMobile();
               }}
               className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default transition-colors cursor-pointer"
-              title="監視フォルダ・保守診断・バックアップ管理"
+              title={t('nav.foldersTitle')}
             >
               <span className="flex items-center gap-1.5 min-w-0">
                 <FolderCog className="w-3.5 h-3.5 text-text-muted shrink-0" />
-                <span className="truncate">保守・フォルダ</span>
+                <span className="truncate">{t('nav.folders')}</span>
               </span>
             </button>
           )}
@@ -446,7 +452,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
             aria-expanded={!isSmartListsCollapsed}
             onClick={() => setIsSmartListsCollapsed((v) => !v)}
             className="text-[10px] font-semibold uppercase tracking-wider text-text-secondary hover:text-text-primary flex items-center gap-1 cursor-pointer"
-            title={isSmartListsCollapsed ? 'スマートリストを展開' : 'スマートリストを折りたたむ'}
+            title={isSmartListsCollapsed ? t('nav.smartListsExpand') : t('nav.smartListsCollapse')}
           >
             {isSmartListsCollapsed ? (
               <ChevronRight className="w-3 h-3 text-text-muted" />
@@ -454,7 +460,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
               <ChevronDown className="w-3 h-3 text-text-muted" />
             )}
             <Bookmark className="w-3 h-3 text-purple-400" />
-            <span>スマートリスト ({smartLists.length})</span>
+            <span>{t('nav.smartLists', { count: smartLists.length })}</span>
           </button>
           {onOpenSmartListManager && (
             <button
@@ -463,7 +469,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                 onOpenSmartListManager();
                 onCloseMobile();
               }}
-              title="スマートリストの管理 ＆ ルール設定"
+              title={t('nav.smartListsManageTitle')}
               className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
                 activePage === 'smart-list-manager'
                   ? 'bg-purple-600 text-white'
@@ -471,7 +477,7 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
               }`}
             >
               <Settings className="w-3 h-3" />
-              <span>管理</span>
+              <span>{t('nav.manageShort')}</span>
             </button>
           )}
         </div>
@@ -500,8 +506,8 @@ export const SidebarLibraryNav: React.FC<SidebarLibraryNavProps> = React.memo(({
                   <div className="flex items-center gap-1 shrink-0 pr-1">
                     <button
                       type="button"
-                      aria-label={`スマートリスト「${list.name}」を削除`}
-                      title="スマートリストを削除"
+                      aria-label={t('nav.smartListDeleteAria', { name: list.name })}
+                      title={t('nav.smartListDeleteTitle')}
                       onClick={(e) => {
                         e.stopPropagation();
                         onDeleteSmartList(list.id);

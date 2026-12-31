@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import type { MediaFileItem, FileTagBadge } from '../types.ts';
+import { useI18n } from '../i18n/index.ts';
 
 // 目に優しいパステル・くすみカラーパレット（Dark UIに馴染むトーン）
 const MUTED_PALETTES = [
@@ -96,6 +97,7 @@ function generateDummyItems(count: number = 36): MediaFileItem[] {
 }
 
 export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp }) => {
+  const { t } = useI18n();
   const [items, setItems] = useState<MediaFileItem[]>(() => generateDummyItems(40));
   const [gridMode, setGridMode] = useState<'square' | 'aspect'>('aspect');
   const [columns, setColumns] = useState<number>(4);
@@ -148,16 +150,16 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
               className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              アプリに戻る
+              {t('sandbox.backToApp')}
             </button>
           )}
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-600/50 text-emerald-400 text-[11px] font-bold flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" />
-              プライバシー保護モード (UI Sandbox)
+              {t('sandbox.badge')}
             </span>
             <span className="text-xs text-zinc-400 hidden sm:inline">
-              実データ非接続・目に優しいパステルダミーで安全にスクショ撮影可能
+              {t('sandbox.subtitle')}
             </span>
           </div>
         </div>
@@ -173,7 +175,7 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
                 gridMode === 'aspect' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              縦横比
+              {t('sandbox.aspect')}
             </button>
             <button
               type="button"
@@ -182,7 +184,7 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
                 gridMode === 'square' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              正方形
+              {t('sandbox.square')}
             </button>
           </div>
 
@@ -196,7 +198,7 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
             >
               {[2, 3, 4, 5, 6, 8].map((c) => (
                 <option key={c} value={c} className="bg-[#202024]">
-                  {c} 列
+                  {t('sandbox.colsOption', { count: c })}
                 </option>
               ))}
             </select>
@@ -213,7 +215,7 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
             }`}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
-            {isCustomOrder ? '並び替え中' : '並び替え'}
+            {isCustomOrder ? t('sandbox.reordering') : t('sandbox.reorder')}
           </button>
 
           {/* 選択モード */}
@@ -230,14 +232,14 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
             }`}
           >
             <CheckSquare className="w-3.5 h-3.5" />
-            選択 ({selectedIds.size})
+            {t('sandbox.selectCount', { count: selectedIds.size })}
           </button>
 
           {/* リセット */}
           <button
             type="button"
             onClick={() => setItems(generateDummyItems(40))}
-            title="アイテムを再生成"
+            title={t('sandbox.regenerateTitle')}
             className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
@@ -272,7 +274,7 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
                 onClick={() => setPreviewItem(null)}
                 className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-xs rounded-md text-white font-medium cursor-pointer"
               >
-                閉じる (ESC)
+                {t('sandbox.closeEsc')}
               </button>
             </div>
             <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">

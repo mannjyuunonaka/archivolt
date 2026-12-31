@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Layers, Lock, ShieldCheck } from 'lucide-react';
+import { Layers, Lock, ShieldCheck, Globe } from 'lucide-react';
+import { useI18n } from '../i18n/index.ts';
 
 interface AuthGateScreenProps {
   authChecked: boolean;
@@ -23,16 +24,49 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
     onSubmit,
     onSetupSubmit,
   }) => {
+    const { locale, setLocale, t } = useI18n();
     const [setupPassword, setSetupPassword] = useState('');
     const [setupConfirm, setSetupConfirm] = useState('');
     const [setupHint, setSetupHint] = useState('');
     const [setupLocalError, setSetupLocalError] = useState('');
     const [isSubmittingSetup, setIsSubmittingSetup] = useState(false);
 
+    const languageSwitcher = (
+      <div
+        className="flex items-center gap-0.5 p-0.5 rounded-lg bg-bg-sunken border border-border-default"
+        role="group"
+        aria-label={t('common.switchLanguage')}
+      >
+        <Globe className="w-3 h-3 text-text-muted ml-1.5 mr-0.5 shrink-0" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={() => setLocale('en')}
+          className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+            locale === 'en'
+              ? 'bg-accent-solid text-white'
+              : 'text-text-muted hover:text-text-primary'
+          }`}
+        >
+          {t('common.languageShortEn')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setLocale('ja')}
+          className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+            locale === 'ja'
+              ? 'bg-accent-solid text-white'
+              : 'text-text-muted hover:text-text-primary'
+          }`}
+        >
+          {t('common.languageShortJa')}
+        </button>
+      </div>
+    );
+
     if (!authChecked) {
       return (
         <div className="min-h-dvh h-full w-full max-w-full flex items-center justify-center bg-bg-canvas text-text-secondary text-xs">
-          読み込み中…
+          {t('common.loading')}
         </div>
       );
     }
@@ -42,11 +76,11 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
         e.preventDefault();
         setSetupLocalError('');
         if (setupPassword.trim().length < 4) {
-          setSetupLocalError('パスワードは4文字以上で入力してください');
+          setSetupLocalError(t('auth.setupPasswordTooShort'));
           return;
         }
         if (setupPassword !== setupConfirm) {
-          setSetupLocalError('確認用パスワードが一致しません');
+          setSetupLocalError(t('auth.setupPasswordMismatch'));
           return;
         }
         setIsSubmittingSetup(true);
@@ -76,7 +110,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
       };
 
       return (
-        <div className="min-h-dvh h-full w-full max-w-full flex items-center justify-center bg-bg-canvas p-4">
+        <div className="min-h-dvh h-full w-full max-w-full flex items-center justify-center bg-bg-canvas p-4 relative">
+          <div className="absolute top-4 right-4">{languageSwitcher}</div>
           <form
             onSubmit={handleInitialSetup}
             className="w-full max-w-sm rounded-2xl bg-bg-raised border border-border-default p-6 space-y-4 shadow-2xl"
@@ -86,10 +121,10 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
                 <ShieldCheck className="w-6 h-6 text-white" />
               </div>
               <h1 className="text-lg font-bold text-text-primary tracking-tight">
-                Archivolt 初回セットアップ
+                {t('auth.setupTitle')}
               </h1>
               <p className="text-xs text-text-secondary">
-                LAN / iPad からのアクセス保護用に初期パスワードを設定してください（ローカルPC本体からのみ設定可能）。
+                {t('auth.setupDescription')}
               </p>
             </div>
 
@@ -99,14 +134,14 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
                   htmlFor="archivolt-setup-password"
                   className="text-xs font-medium text-text-secondary"
                 >
-                  新しいパスワード（4文字以上）
+                  {t('auth.setupPasswordLabel')}
                 </label>
                 <input
                   id="archivolt-setup-password"
                   type="password"
                   value={setupPassword}
                   onChange={(e) => setSetupPassword(e.target.value)}
-                  placeholder="任意のパスワード"
+                  placeholder={t('auth.setupPasswordPlaceholder')}
                   autoFocus
                   className="w-full px-3.5 py-2 rounded-xl bg-bg-sunken border border-border-input text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid transition-colors"
                 />
@@ -117,14 +152,14 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
                   htmlFor="archivolt-setup-confirm"
                   className="text-xs font-medium text-text-secondary"
                 >
-                  パスワード確認
+                  {t('auth.setupConfirmLabel')}
                 </label>
                 <input
                   id="archivolt-setup-confirm"
                   type="password"
                   value={setupConfirm}
                   onChange={(e) => setSetupConfirm(e.target.value)}
-                  placeholder="もう一度入力"
+                  placeholder={t('auth.setupConfirmPlaceholder')}
                   className="w-full px-3.5 py-2 rounded-xl bg-bg-sunken border border-border-input text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid transition-colors"
                 />
               </div>
@@ -134,14 +169,14 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
                   htmlFor="archivolt-setup-hint"
                   className="text-xs font-medium text-text-secondary"
                 >
-                  ヒント（任意・パスワード本体は書かないでください）
+                  {t('auth.setupHintLabel')}
                 </label>
                 <input
                   id="archivolt-setup-hint"
                   type="text"
                   value={setupHint}
                   onChange={(e) => setSetupHint(e.target.value)}
-                  placeholder="例: いつものPIN"
+                  placeholder={t('auth.setupHintPlaceholder')}
                   className="w-full px-3.5 py-2 rounded-xl bg-bg-sunken border border-border-input text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid transition-colors"
                 />
               </div>
@@ -158,7 +193,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
               disabled={isSubmittingSetup}
               className="w-full py-2.5 rounded-xl bg-accent-solid hover:bg-accent-solid-hover disabled:opacity-50 text-white text-sm font-bold shadow-lg transition-colors cursor-pointer"
             >
-              {isSubmittingSetup ? '保存中…' : 'パスワードを設定して開始'}
+              {isSubmittingSetup ? t('common.saving') : t('auth.setupSubmit')}
             </button>
 
             <button
@@ -167,7 +202,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
               onClick={() => void handleSkipAuth()}
               className="w-full py-2 rounded-xl bg-bg-sunken hover:bg-bg-surface-hover border border-border-default text-xs text-text-muted hover:text-text-primary transition-colors cursor-pointer"
             >
-              認証なしで開始（自宅ローカル専用・あとで変更可）
+              {t('auth.setupSkip')}
             </button>
           </form>
         </div>
@@ -175,7 +210,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
     }
 
     return (
-      <div className="min-h-dvh h-full w-full max-w-full flex items-center justify-center bg-bg-canvas p-4">
+      <div className="min-h-dvh h-full w-full max-w-full flex items-center justify-center bg-bg-canvas p-4 relative">
+        <div className="absolute top-4 right-4">{languageSwitcher}</div>
         <form
           onSubmit={onSubmit}
           className="w-full max-w-sm rounded-2xl bg-bg-raised border border-border-default p-6 space-y-5 shadow-2xl"
@@ -186,7 +222,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
             </div>
             <h1 className="text-lg font-bold text-text-primary tracking-tight">Archivolt</h1>
             <p className="text-xs text-text-secondary">
-              ローカル完結型メディア・資料アーカイブ
+              {t('auth.tagline')}
             </p>
           </div>
 
@@ -196,14 +232,14 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
               className="text-xs font-medium text-text-secondary flex items-center gap-1.5"
             >
               <Lock className="w-3.5 h-3.5 text-accent-text" />
-              アクセスパスワード
+              {t('auth.passwordLabel')}
             </label>
             <input
               id="archivolt-auth-password"
               type="password"
               value={passwordInput}
               onChange={(e) => onPasswordChange(e.target.value)}
-              placeholder="パスワードを入力…"
+              placeholder={t('auth.passwordPlaceholder')}
               autoFocus
               className="w-full px-3.5 py-2.5 rounded-xl bg-bg-sunken border border-border-input text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid transition-colors"
             />
@@ -219,7 +255,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
             type="submit"
             className="w-full py-2.5 rounded-xl bg-accent-solid hover:bg-accent-solid-hover text-white text-sm font-bold shadow-lg transition-colors cursor-pointer"
           >
-            ロック解除して開く
+            {t('auth.unlock')}
           </button>
         </form>
       </div>

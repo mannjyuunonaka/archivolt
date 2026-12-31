@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { TagItem, TagTreeNode } from '../types.ts';
 import { buildTagTree } from './Sidebar.tsx';
+import { useI18n } from '../i18n/index.ts';
 
 interface TagDuplicateMergeModalProps {
   isOpen: boolean;
@@ -42,6 +43,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
   onRefreshAll,
   onSuccessToast,
 }) => {
+  const { t, locale, intlLocale } = useI18n();
   const [groupSearch, setGroupSearch] = useState('');
   const [activeGroupName, setActiveGroupName] = useState<string | null>(null);
   const [selectedSourceTagIds, setSelectedSourceTagIds] = useState<Set<number>>(new Set());
@@ -51,9 +53,10 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
   const [targetTagId, setTargetTagId] = useState<number | null>(null);
   const [reparentChildren, setReparentChildren] = useState(true);
   const [targetTreeExpandedIds, setTargetTreeExpandedIds] = useState<Set<number>>(new Set());
+  const [excludeCategoryHeaders, setExcludeCategoryHeaders] = useState<boolean>(true);
 
   // 階層ツリーデータの生成
-  const targetTree = useMemo(() => buildTagTree(tags), [tags]);
+  const targetTree = useMemo(() => buildTagTree(tags, { locale }), [tags, locale]);
 
   const toggleTargetTreeExpand = (id: number) => {
     setTargetTreeExpandedIds((prev) => {
@@ -107,10 +110,11 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
     return map;
   }, [tags, tagMap]);
 
-  // 1. Detect duplicate tags (same name, 2+ occurrences)
+  // 1. Detect duplicate tags (same name, 2+ occurrences), optionally excluding intentional category headers (e.g. 大/中/小 under works)
   const duplicateGroups = useMemo<DuplicateGroup[]>(() => {
     const map = new Map<string, TagItem[]>();
     for (const t of tags) {
+      if (excludeCategoryHeaders && Boolean(t.is_category)) continue;
       const trimmed = t.name.trim();
       const lower = trimmed.toLowerCase();
       if (!map.has(lower)) {
@@ -132,8 +136,10 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
     }
 
     // Sort by count of duplicates descending
-    return groups.sort((a, b) => b.tags.length - a.tags.length || a.name.localeCompare(b.name));
-  }, [tags]);
+    return groups.sort(
+      (a, b) => b.tags.length - a.tags.length || a.name.localeCompare(b.name, intlLocale)
+    );
+  }, [tags, excludeCategoryHeaders, intlLocale]);
 
   // Filtered duplicate groups
   const filteredGroups = useMemo(() => {
@@ -171,7 +177,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               ? 'opacity-35 cursor-not-allowed text-zinc-500 bg-[#141418]'
               : 'hover:bg-[#202026] text-zinc-300 cursor-pointer'
           }`}
-          title={isSourceTag ? 'マージ元として選択中のため合流先に指定できません' : undefined}
+          title={isSourceTag ? t('dupMerge.cannotPickSource') : undefined}
         >
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             {/* Expand / Collapse Button */}
@@ -207,7 +213,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
 
             {isSourceTag && (
               <span className="text-[10px] text-amber-400/80 bg-amber-950/40 border border-amber-600/30 px-1 py-0.2 rounded font-normal shrink-0">
-                マージ元
+                {t('dupMerge.sourceBadge')}
               </span>
             )}
           </div>
@@ -218,7 +224,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               isSelected ? 'text-emerald-100' : 'text-zinc-500'
             }`}
           >
-            {node.recursive_count ?? node.count ?? 0}件
+            {t('tagRow.itemCount', { count: node.recursive_count ?? node.count ?? 0 })}
           </span>
         </div>
 
@@ -302,17 +308,23 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
   // Submit bulk merge
   const handleExecuteBulkMerge = async () => {
     if (selectedSourceTagIds.size === 0) {
-      setErrorMsg('マージ元のタグを少なくとも1つ選択してください');
+      setErrorMsg(t('dupMerge.errNoSource'));
       return;
     }
     if (!targetTagId) {
-      setErrorMsg('統合先のタグを選択してください');
+      setErrorMsg(t('dupMerge.errNoTarget'));
       return;
     }
 
     const target = tagMap.get(targetTagId);
     const sourceCount = selectedSourceTagIds.size;
-    const confirmText = `【確認】\n選択された ${sourceCount} 個の「#${activeGroup?.name || ''}」タグを\n統合先「#${target?.name || ''}」へ合流マージします。\n\n・紐づくメディア（約${selectedMediaCount}件）は統合先タグへ引き継がれます。\n・元の重複タグは削除されます。\n・子タグは${reparentChildren ? '元の祖父階層へ安全に昇格' : '統合先タグ配下へ移動'}されます。\n\n実行してよろしいですか？`;
+    const confirmText = t('dupMerge.confirmDialog', {
+      count: sourceCount,
+      group: activeGroup?.name || '',
+      target: target?.name || '',
+      media: selectedMediaCount,
+      childAction: reparentChildren ? t('dupMerge.childPromote') : t('dupMerge.childMove'),
+    });
 
     if (!window.confirm(confirmText)) {
       return;
@@ -334,19 +346,23 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'マージ処理に失敗しました');
+        throw new Error(errData.error || t('dupMerge.failed'));
       }
 
       const result = await res.json();
       onSuccessToast?.(
-        `✨ ${result.mergedCount}個の重複タグを「#${result.targetTagName}」へ統合しました（${result.affectedMediaCount}件のメディアを合流）`
+        t('dupMerge.successToast', {
+          count: result.mergedCount,
+          target: result.targetTagName,
+          media: result.affectedMediaCount,
+        })
       );
 
       await onRefreshAll();
       onClose();
     } catch (err) {
       console.error('[BulkMerge] Error:', err);
-      setErrorMsg(err instanceof Error ? err.message : '統合処理中にエラーが発生しました');
+      setErrorMsg(err instanceof Error ? err.message : t('dupMerge.errorGeneric'));
     } finally {
       setIsSubmitting(false);
     }
@@ -369,13 +385,13 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                同名タグ一括整理 ＆ マージ専用エディタ
+                {t('dupMerge.title')}
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                  {duplicateGroups.length} 組の重複を検出
+                  {t('dupMerge.detectedBadge', { count: duplicateGroups.length })}
                 </span>
               </h3>
               <p className="text-[11px] text-zinc-400">
-                各作品やフォルダ配下に散在する同名タグ（「大」「中」「スーツ」等）を検出し、共通のマスタータグへ一撃で合流整理します
+                {t('dupMerge.subtitle')}
               </p>
             </div>
           </div>
@@ -405,15 +421,24 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-blue-400" />
-                  重複タググループ ({filteredGroups.length}組)
+                  {t('dupMerge.groupsHeading', { count: filteredGroups.length })}
                 </span>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer select-none ml-auto mr-2">
+                  <input
+                    type="checkbox"
+                    checked={excludeCategoryHeaders}
+                    onChange={(e) => setExcludeCategoryHeaders(e.target.checked)}
+                    className="rounded border-zinc-600 accent-purple-500 cursor-pointer"
+                  />
+                  <span>{t('dupMerge.excludeCategories')}</span>
+                </label>
                 <div className="relative w-44">
                   <Search className="w-3 h-3 text-zinc-400 absolute left-2.5 top-2" />
                   <input
                     type="text"
                     value={groupSearch}
                     onChange={(e) => setGroupSearch(e.target.value)}
-                    placeholder="同名グループを検索…"
+                    placeholder={t('dupMerge.groupSearch')}
                     className="w-full pl-7 pr-2 py-1 text-xs rounded-lg bg-[#121214] border border-[#2e2e34] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500 placeholder-zinc-500"
                   />
                 </div>
@@ -422,7 +447,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               {/* Duplicate Group Chips */}
               <div className="flex items-center gap-1.5 overflow-x-auto py-1 no-scrollbar min-h-[38px]">
                 {filteredGroups.length === 0 ? (
-                  <span className="text-xs text-zinc-500 italic py-1">重複している同名タグはありません</span>
+                  <span className="text-xs text-zinc-500 italic py-1">{t('dupMerge.noDuplicates')}</span>
                 ) : (
                   filteredGroups.map((g) => {
                     const isSelected = activeGroup?.name.toLowerCase() === g.name.toLowerCase();
@@ -443,7 +468,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                             isSelected ? 'bg-purple-800 text-purple-200' : 'bg-black/40 text-zinc-400'
                           }`}
                         >
-                          {g.tags.length}個
+                          {t('dupMerge.dupCountChip', { count: g.tags.length })}
                         </span>
                       </button>
                     );
@@ -456,8 +481,10 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
             <div className="flex-1 flex flex-col min-h-0 p-3 space-y-2">
               <div className="flex items-center justify-between shrink-0 pb-1 border-b border-[#242429]">
                 <div className="text-xs text-zinc-400">
-                  「<span className="text-white font-bold">#{activeGroup?.name || ''}</span>」を含むタグ一覧（
-                  {activeGroup?.tags.length || 0}箇所に散在）
+                  {t('dupMerge.groupDetailPrefix', {
+                    name: activeGroup?.name || '',
+                    count: activeGroup?.tags.length || 0,
+                  })}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -465,7 +492,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                     onClick={handleSelectAllInGroup}
                     className="text-[11px] text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
                   >
-                    全選択
+                    {t('dupMerge.selectAll')}
                   </button>
                   <span className="text-zinc-600">|</span>
                   <button
@@ -473,22 +500,22 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                     onClick={handleDeselectAllInGroup}
                     className="text-[11px] text-zinc-400 hover:text-zinc-300 font-medium cursor-pointer"
                   >
-                    全解除
+                    {t('dupMerge.deselectAll')}
                   </button>
                 </div>
               </div>
 
               {/* Tag rows */}
               <div className="flex-1 overflow-y-auto overscroll-y-contain space-y-1 pr-1 custom-scrollbar">
-                {activeGroup?.tags.map((t) => {
-                  const isChecked = selectedSourceTagIds.has(t.id);
-                  const path = tagPathMap.get(t.id) || t.name;
-                  const mediaCount = t.count ?? t.recursive_count ?? 0;
+                {activeGroup?.tags.map((tagItem) => {
+                  const isChecked = selectedSourceTagIds.has(tagItem.id);
+                  const path = tagPathMap.get(tagItem.id) || tagItem.name;
+                  const mediaCount = tagItem.count ?? tagItem.recursive_count ?? 0;
 
                   return (
                     <div
-                      key={t.id}
-                      onClick={() => handleToggleSourceTag(t.id)}
+                      key={tagItem.id}
+                      onClick={() => handleToggleSourceTag(tagItem.id)}
                       className={`p-2 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
                         isChecked
                           ? 'bg-purple-950/30 border-purple-500/50 text-white'
@@ -501,7 +528,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                           className="text-purple-400 shrink-0"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleToggleSourceTag(t.id);
+                            handleToggleSourceTag(tagItem.id);
                           }}
                         >
                           {isChecked ? (
@@ -512,11 +539,16 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                         </button>
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs"
-                          style={{ backgroundColor: t.color || '#3b82f6' }}
+                          style={{ backgroundColor: tagItem.color || '#3b82f6' }}
                         />
                         <div className="min-w-0 flex-1 truncate">
-                          <div className="text-xs font-semibold truncate text-zinc-100">
-                            #{t.name}
+                          <div className="text-xs font-semibold truncate text-zinc-100 flex items-center gap-1.5">
+                            <span className="truncate">#{tagItem.name}</span>
+                            {Boolean(tagItem.is_category) && (
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-200 border border-sky-400/35 shrink-0">
+                                {t('tagRow.categoryBadge')}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[10px] text-zinc-400 truncate font-mono">
                             {path}
@@ -526,7 +558,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
 
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-[11px] font-mono text-zinc-300 px-2 py-0.5 rounded-md bg-[#121214] border border-[#2e2e34]">
-                          {mediaCount}件
+                          {t('tagRow.itemCount', { count: mediaCount })}
                         </span>
                       </div>
                     </div>
@@ -543,11 +575,11 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               <label className="text-xs font-bold text-zinc-200 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-emerald-400" />
-                  合流先の統合タグ（マスタータグ）を選択
+                  {t('dupMerge.targetHeading')}
                 </span>
                 {targetTag && (
                   <span className="text-[10px] text-emerald-400 font-semibold bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-600/40">
-                    選択中
+                    {t('dupMerge.selectedBadge')}
                   </span>
                 )}
               </label>
@@ -573,14 +605,14 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                     type="button"
                     onClick={() => setTargetTagId(null)}
                     className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 text-xs shrink-0 cursor-pointer"
-                    title="変更する"
+                    title={t('dupMerge.changeTitle')}
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
               ) : (
                 <div className="p-2.5 rounded-xl bg-[#1c1c22] border border-dashed border-zinc-700 text-center text-xs text-zinc-400 shrink-0">
-                  下のリストまたは検索から合流先のタグを1つ選択してください
+                  {t('dupMerge.targetEmpty')}
                 </div>
               )}
 
@@ -592,7 +624,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                     type="text"
                     value={targetSearch}
                     onChange={(e) => setTargetSearch(e.target.value)}
-                    placeholder="合流先タグを検索 (例: 03_体格 / 大)…"
+                    placeholder={t('dupMerge.targetSearch')}
                     className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-[#121214] border border-[#2e2e34] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-emerald-500 placeholder-zinc-500"
                   />
                   {targetSearch && (
@@ -611,17 +643,17 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                       type="button"
                       onClick={expandAllTargetTree}
                       className="px-2 py-1.5 rounded-lg bg-[#202026] hover:bg-[#282830] text-[10px] text-zinc-300 hover:text-white border border-[#2e2e34] cursor-pointer whitespace-nowrap transition-colors"
-                      title="ツリーをすべて展開"
+                      title={t('dupMerge.expandAllTitle')}
                     >
-                      全展開
+                      {t('dupMerge.expandAll')}
                     </button>
                     <button
                       type="button"
                       onClick={collapseAllTargetTree}
                       className="px-2 py-1.5 rounded-lg bg-[#202026] hover:bg-[#282830] text-[10px] text-zinc-300 hover:text-white border border-[#2e2e34] cursor-pointer whitespace-nowrap transition-colors"
-                      title="ツリーをすべて折りたたむ"
+                      title={t('dupMerge.collapseAllTitle')}
                     >
-                      全折畳
+                      {t('dupMerge.collapseAll')}
                     </button>
                   </div>
                 )}
@@ -631,15 +663,15 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               <div className="flex-1 overflow-y-auto overscroll-y-contain space-y-0.5 border border-[#242429] rounded-xl p-1.5 bg-[#121214] custom-scrollbar">
                 {targetSearch.trim() ? (
                   filteredTargetTags.length > 0 ? (
-                    filteredTargetTags.map((t) => {
-                      const isSelected = targetTagId === t.id;
-                      const path = tagPathMap.get(t.id) || t.name;
+                    filteredTargetTags.map((tagItem) => {
+                      const isSelected = targetTagId === tagItem.id;
+                      const path = tagPathMap.get(tagItem.id) || tagItem.name;
 
                       return (
                         <button
-                          key={t.id}
+                          key={tagItem.id}
                           type="button"
-                          onClick={() => setTargetTagId(t.id)}
+                          onClick={() => setTargetTagId(tagItem.id)}
                           className={`w-full p-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             isSelected
                               ? 'bg-emerald-600 text-white font-semibold shadow-xs'
@@ -649,24 +681,24 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                           <div className="flex items-center gap-2 min-w-0 flex-1">
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: t.color || '#3b82f6' }}
+                              style={{ backgroundColor: tagItem.color || '#3b82f6' }}
                             />
                             <div className="truncate">
-                              <span className="font-bold">#{t.name}</span>
+                              <span className="font-bold">#{tagItem.name}</span>
                               <span className="text-[10px] text-zinc-500 ml-1.5 font-mono">
                                 ({path})
                               </span>
                             </div>
                           </div>
                           <span className="text-[10px] font-mono text-zinc-400 shrink-0">
-                            {t.recursive_count ?? t.count ?? 0}件
+                            {t('tagRow.itemCount', { count: tagItem.recursive_count ?? tagItem.count ?? 0 })}
                           </span>
                         </button>
                       );
                     })
                   ) : (
                     <div className="p-4 text-center text-xs text-zinc-500">
-                      一致するタグが見つかりません
+                      {t('dupMerge.noTargetMatch')}
                     </div>
                   )
                 ) : (
@@ -674,7 +706,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                     targetTree.map((node) => renderTargetTreeNode(node))
                   ) : (
                     <div className="p-4 text-center text-xs text-zinc-500">
-                      タグが存在しません
+                      {t('dupMerge.noTags')}
                     </div>
                   )
                 )}
@@ -685,7 +717,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                 <div className="px-3 py-2 rounded-xl bg-emerald-950/30 border border-emerald-500/30 shrink-0 text-xs">
                   <div className="text-[10px] text-emerald-400 font-semibold mb-0.5 flex items-center gap-1">
                     <Check className="w-3 h-3 text-emerald-400" />
-                    合流先の確定パス:
+                    {t('dupMerge.confirmedPath')}
                   </div>
                   <div className="text-zinc-200 font-mono text-[11px] truncate" title={tagPathMap.get(targetTag.id) || targetTag.name}>
                     {tagPathMap.get(targetTag.id) || targetTag.name}
@@ -706,10 +738,10 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                 <div className="text-xs">
                   <div className="font-bold text-white flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                    子タグを親の親（祖父タグ）へ安全に自動昇格
+                    {t('dupMerge.promoteTitle')}
                   </div>
                   <p className="text-[11px] text-zinc-400 mt-0.5">
-                    マージ対象のタグにキャラクター名等の子タグがある場合、体格等の別ジャンルへ巻き込まれないよう、1階層上の親へ引き上げます
+                    {t('dupMerge.promoteDesc')}
                   </p>
                 </div>
               </label>
@@ -719,21 +751,21 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
             <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#1a1a24] to-[#14141c] border border-purple-500/30 space-y-3 shrink-0">
               <div className="text-xs space-y-1">
                 <div className="flex items-center justify-between text-zinc-300">
-                  <span>マージ対象タグ数:</span>
+                  <span>{t('dupMerge.summarySources')}</span>
                   <span className="font-bold text-white font-mono text-sm">
-                    {selectedSourceTagIds.size} 個
+                    {t('dupMerge.summarySourcesVal', { count: selectedSourceTagIds.size })}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-zinc-300">
-                  <span>合流するメディア件数:</span>
+                  <span>{t('dupMerge.summaryMedia')}</span>
                   <span className="font-bold text-purple-300 font-mono text-sm">
-                    約 {selectedMediaCount} 件
+                    {t('dupMerge.summaryMediaVal', { count: selectedMediaCount })}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-zinc-300">
-                  <span>合流先タグ:</span>
+                  <span>{t('dupMerge.summaryTarget')}</span>
                   <span className="font-bold text-emerald-400 truncate max-w-[180px]">
-                    {targetTag ? `#${targetTag.name}` : '未選択'}
+                    {targetTag ? `#${targetTag.name}` : t('dupMerge.unselected')}
                   </span>
                 </div>
               </div>
@@ -747,12 +779,12 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                 {isSubmitting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>一括マージ実行中…</span>
+                    <span>{t('dupMerge.running')}</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4 text-purple-200" />
-                    <span>同名タグを一撃で合流マージ</span>
+                    <span>{t('dupMerge.executeBtn')}</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}

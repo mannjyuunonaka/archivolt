@@ -2,6 +2,7 @@ import React from 'react';
 import { Sparkles, X, Ban, Plus, Star } from 'lucide-react';
 import type { AiBatchStatusState, AiSearchMetaState } from '../hooks/useAiSearch.ts';
 import type { TagItem } from '../types.ts';
+import { formatNumber, useI18n } from '../i18n/index.ts';
 
 interface AiSearchStatusBarProps {
   meta: AiSearchMetaState;
@@ -51,6 +52,7 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
     onStartManualGpuIndex,
     onClear,
   }) => {
+    const { t, locale } = useI18n();
     const hasSmartFilters =
       includeTagIds.length > 0 || excludeTagIds.length > 0 || favoriteOnly;
 
@@ -64,14 +66,17 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1.5 font-bold text-violet-200">
               <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-              <span>AI概念検索: 「{meta.query}」</span>
+              <span>{t('aiBar.heading', { query: meta.query })}</span>
             </span>
             {meta.matchedTags.length > 0 && (
               <div className="flex flex-wrap items-center gap-1">
                 {meta.matchedTags.map((mt) => (
                   <span
                     key={mt.id}
-                    title={`タグ統合AIモデル (${mt.indexedSampleCount}/${mt.taggedCount}件の視覚特徴を学習済)`}
+                    title={t('aiBar.matchedTagTitle', {
+                      indexed: mt.indexedSampleCount,
+                      total: mt.taggedCount,
+                    })}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-900/90 border text-[11px] font-semibold text-zinc-100"
                     style={{ borderColor: mt.color || '#8b5cf6' }}
                   >
@@ -90,20 +95,25 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
             {meta.usedNegativeLearning && meta.negativeTags.length > 0 && (
               <div
                 className="flex flex-wrap items-center gap-1"
-                title="排他カテゴリやマイナス検索から負例(NOT)として視覚特徴を学習し、競合候補を抑制しています"
+                title={t('aiBar.notLearningTitle')}
               >
-                <span className="text-[10px] font-semibold text-rose-300/90">NOT学習:</span>
+                <span className="text-[10px] font-semibold text-rose-300/90">
+                  {t('aiBar.notLearningLabel')}
+                </span>
                 {meta.negativeTags.slice(0, 5).map((nt) => {
                   const reasonLabel =
                     nt.reason === 'explicit_query'
-                      ? 'マイナス検索 / NOT指定'
+                      ? t('aiBar.negReasonExplicit')
                       : nt.reason === 'exclusive_sibling'
-                      ? '排他カテゴリの兄弟タグ'
-                      : '低共起から自動推定された非共存タグ';
+                      ? t('aiBar.negReasonExclusive')
+                      : t('aiBar.negReasonLowCooc');
                   return (
                     <span
                       key={nt.id}
-                      title={`${reasonLabel} (${nt.indexedSampleCount}件を負例学習)`}
+                      title={t('aiBar.negTagTitle', {
+                        reason: reasonLabel,
+                        count: nt.indexedSampleCount,
+                      })}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-950/60 border border-rose-500/40 text-[10px] font-semibold text-rose-200"
                     >
                       <span>-{nt.name}</span>
@@ -119,28 +129,28 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
             )}
             {meta.exclusiveSiblingExcludedCount > 0 && (
               <span
-                title="排他カテゴリの別タグが既に付与されているため結果から除外した件数"
+                title={t('aiBar.exclusiveExcludedTitle')}
                 className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-400/35 text-rose-200 text-[11px] font-mono"
               >
-                排他除外 {meta.exclusiveSiblingExcludedCount}件
+                {t('aiBar.exclusiveExcluded', { count: meta.exclusiveSiblingExcludedCount })}
               </span>
             )}
             {meta.autoEmbeddedCount > 0 && (
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-semibold">
-                GPU即時解析 +{meta.autoEmbeddedCount}件
+                {t('aiBar.autoEmbedded', { count: meta.autoEmbeddedCount })}
               </span>
             )}
             {meta.wasTranslated && (
               <span className="text-[11px] text-violet-300/80 font-mono truncate max-w-xs">
-                (CLIP解釈: {meta.translatedPrompt})
+                {t('aiBar.clipInterpreted', { prompt: meta.translatedPrompt ?? '' })}
               </span>
             )}
             <span className="px-2 py-0.5 rounded bg-violet-500/25 border border-violet-400/40 text-violet-100 font-mono font-bold">
-              {hitCount} 件ヒット
+              {t('aiBar.hitCount', { count: formatNumber(hitCount, locale) })}
             </span>
             {!includeAlreadyTagged && meta.alreadyTaggedExcludedCount > 0 && (
               <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[11px] font-mono">
-                既タグ {meta.alreadyTaggedExcludedCount}件除外
+                {t('aiBar.alreadyTaggedExcluded', { count: meta.alreadyTaggedExcludedCount })}
               </span>
             )}
             <span className="text-[11px] text-emerald-400 font-mono">({meta.elapsedMs} ms)</span>
@@ -148,7 +158,7 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
 
           <div className="flex flex-wrap items-center gap-2">
             <label
-              title="検索したタグが既に付与されている画像を結果に含めるか切り替えます（OFFで未タグ候補のみ表示）"
+              title={t('aiBar.includeTaggedTitle')}
               className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] cursor-pointer transition-colors ${
                 includeAlreadyTagged
                   ? 'bg-zinc-900/90 border-zinc-700 text-zinc-200'
@@ -161,7 +171,7 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
                 onChange={(e) => onChangeIncludeAlreadyTagged(e.target.checked)}
                 className="accent-violet-500"
               />
-              <span>すでにタグ該当を表示</span>
+              <span>{t('aiBar.includeTaggedLabel')}</span>
             </label>
 
             <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-900/90 border border-zinc-700 text-[11px] text-zinc-200 cursor-pointer">
@@ -171,37 +181,37 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
                 onChange={(e) => onChangeUntaggedOnly(e.target.checked)}
                 className="accent-violet-500"
               />
-              <span>未タグ画像のみ</span>
+              <span>{t('aiBar.untaggedOnly')}</span>
             </label>
 
             <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900/90 border border-zinc-700 text-[11px] text-zinc-300">
-              <span>感度:</span>
+              <span>{t('aiBar.sensitivityLabel')}</span>
               <select
                 value={threshold}
                 onChange={(e) => onChangeThreshold(Number(e.target.value))}
                 className="bg-transparent text-zinc-100 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
               >
                 <option value={0.3} className="bg-zinc-900">
-                  厳密 (30%+)
+                  {t('aiBar.thresholdStrict')}
                 </option>
                 <option value={0.25} className="bg-zinc-900">
-                  高精度 (25%+)
+                  {t('aiBar.thresholdHigh')}
                 </option>
                 <option value={0.21} className="bg-zinc-900">
-                  標準 (21%+)
+                  {t('aiBar.thresholdStandard')}
                 </option>
                 <option value={0.18} className="bg-zinc-900">
-                  広め (18%+)
+                  {t('aiBar.thresholdWide')}
                 </option>
                 <option value={0.12} className="bg-zinc-900">
-                  上位120件 (12%+)
+                  {t('aiBar.thresholdTop120')}
                 </option>
               </select>
             </label>
 
             {aiBatchStatus && (
               <label
-                title="スキャン・アップロード・回転後や10分おきに省負荷モード（待機180ms・上限400件/回）で未解析画像を自動解析します"
+                title={t('aiBar.autoAiTitle')}
                 className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-900/90 border border-zinc-700 text-[11px] text-zinc-200 cursor-pointer"
               >
                 <input
@@ -210,7 +220,7 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
                   onChange={(e) => onToggleAutoAiEnabled(e.target.checked)}
                   className="accent-violet-500"
                 />
-                <span>自動AI維持</span>
+                <span>{t('aiBar.autoAiLabel')}</span>
               </label>
             )}
 
@@ -220,13 +230,17 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
                 disabled={aiBatchStatus.isRunning}
                 onClick={onStartManualGpuIndex}
                 className="px-2 py-1 rounded-lg bg-violet-600/30 hover:bg-violet-600/50 disabled:opacity-60 border border-violet-400/40 text-violet-100 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                title="未解析画像を安全な負荷でGPUバックグラウンド解析します（タグ付き画像優先）"
+                title={t('aiBar.gpuIndexTitle')}
               >
                 <Sparkles className="w-3 h-3" />
                 <span>
                   {aiBatchStatus.isRunning
-                    ? `${aiBatchStatus.jobMode === 'auto' ? '自動解析中' : 'GPU解析中'} ${aiBatchStatus.progressPercent}%`
-                    : `GPU解析 (残${aiBatchStatus.unembeddedCount.toLocaleString()}件)`}
+                    ? aiBatchStatus.jobMode === 'auto'
+                      ? t('aiBar.autoIndexing', { percent: aiBatchStatus.progressPercent })
+                      : t('aiBar.gpuIndexing', { percent: aiBatchStatus.progressPercent })
+                    : t('aiBar.gpuIndexRemain', {
+                        count: formatNumber(aiBatchStatus.unembeddedCount, locale),
+                      })}
                 </span>
               </button>
             )}
@@ -237,7 +251,7 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
               className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold flex items-center gap-1 transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
-              <span>通常一覧に戻す</span>
+              <span>{t('aiBar.clearBtn')}</span>
             </button>
           </div>
         </div>
@@ -246,30 +260,30 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
         {hasSmartFilters && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-violet-500/20 text-[11px]">
             <span className="text-violet-300/85 font-semibold shrink-0">
-              併用スマート条件:
+              {t('aiBar.smartFiltersLabel')}
             </span>
             {includeTagIds.length > 1 && (
               <button
                 type="button"
                 onClick={onToggleIncludeMode}
                 className="px-1.5 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/40 text-emerald-200 font-mono font-bold cursor-pointer transition-colors"
-                title="クリックで AND / OR 条件を切り替え"
+                title={t('aiBar.toggleModeTitle')}
               >
                 {includeMode}
               </button>
             )}
             {includeTagIds.map((tid) => {
-              const t = tagMap.get(tid);
+              const tagItem = tagMap.get(tid);
               return (
                 <span
                   key={`ai-inc-${tid}`}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-100"
                 >
                   <Plus className="w-2.5 h-2.5 text-emerald-300" />
-                  <span>#{t?.name || tid}</span>
+                  <span>#{tagItem?.name || tid}</span>
                   <button
                     type="button"
-                    aria-label={`AND/OR条件から ${t?.name || tid} を外す`}
+                    aria-label={t('aiBar.removeIncludeAria', { name: tagItem?.name || tid })}
                     onClick={() => onRemoveIncludeTag(tid)}
                     className="text-emerald-300 hover:text-white cursor-pointer"
                   >
@@ -279,17 +293,17 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
               );
             })}
             {excludeTagIds.map((tid) => {
-              const t = tagMap.get(tid);
+              const tagItem = tagMap.get(tid);
               return (
                 <span
                   key={`ai-exc-${tid}`}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-100"
                 >
                   <Ban className="w-2.5 h-2.5 text-rose-300" />
-                  <span>NOT #{t?.name || tid}</span>
+                  <span>NOT #{tagItem?.name || tid}</span>
                   <button
                     type="button"
-                    aria-label={`NOT除外から ${t?.name || tid} を外す`}
+                    aria-label={t('aiBar.removeExcludeAria', { name: tagItem?.name || tid })}
                     onClick={() => onRemoveExcludeTag(tid)}
                     className="text-rose-300 hover:text-white cursor-pointer"
                   >
@@ -301,7 +315,7 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
             {favoriteOnly && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200">
                 <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
-                <span>お気に入りのみ</span>
+                <span>{t('aiBar.favoriteOnly')}</span>
               </span>
             )}
             <button
@@ -309,7 +323,7 @@ export const AiSearchStatusBar: React.FC<AiSearchStatusBarProps> = React.memo(
               onClick={onClearSmartFilters}
               className="ml-auto px-2 py-0.5 rounded bg-zinc-800/90 hover:bg-zinc-700 text-zinc-300 text-[10px] cursor-pointer transition-colors"
             >
-              スマート条件のみ解除
+              {t('aiBar.clearSmartFiltersBtn')}
             </button>
           </div>
         )}

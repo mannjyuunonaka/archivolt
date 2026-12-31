@@ -6,19 +6,38 @@ import { getAiWorkerIdleMs, resolveWorkerEntry } from './workerPaths.ts';
 interface PendingReq {
   resolve: (msg: Record<string, unknown>) => void;
   reject: (err: Error) => void;
+  timeoutTimer: NodeJS.Timeout | null;
 }
 
-let workerInstance: Worker | null = null;
+interface ActiveSiglip2Worker {
+  worker: Worker;
+  pending: Map<number, PendingReq>;
+}
+
+const DEFAULT_SIGLIP2_TIMEOUT_MS = 180_000;
+
+let activeWorker: ActiveSiglip2Worker | null = null;
 let idleTimer: NodeJS.Timeout | null = null;
 let terminatingPromise: Promise<void> | null = null;
+let activeShutdownCount = 0;
 let nextRequestId = 1;
-const pendingRequests = new Map<number, PendingReq>();
 
 let cachedProvider = {
-  provider: '未初期化 (DirectML待機)',
+  provider: 'Uninitialized (DirectML standby)',
   isGpu: false,
   modelLoaded: false,
 };
+
+function getSiglip2RequestTimeoutMs(): number {
+  const raw = process.env.ARCHIVOLT_SIGLIP2_WORKER_TIMEOUT_MS;
+  if (raw && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.max(50, Math.floor(parsed));
+    }
+  }
+  return DEFAULT_SIGLIP2_TIMEOUT_MS;
+}
 
 function clearIdleTimer(): void {
   if (idleTimer) {
@@ -27,13 +46,26 @@ function clearIdleTimer(): void {
   }
 }
 
+function rejectPendingMap(pending: Map<number, PendingReq>, err: Error): void {
+  if (pending.size === 0) return;
+  const entries = Array.from(pending.values());
+  pending.clear();
+  for (const entry of entries) {
+    if (entry.timeoutTimer) {
+      clearTimeout(entry.timeoutTimer);
+      entry.timeoutTimer = null;
+    }
+    entry.reject(err);
+  }
+}
+
 function scheduleIdleUnload(): void {
   clearIdleTimer();
   const idleMs = getAiWorkerIdleMs();
-  if (idleMs <= 0 || !workerInstance) return;
+  if (idleMs <= 0 || !activeWorker) return;
   idleTimer = setTimeout(() => {
     idleTimer = null;
-    if (pendingRequests.size === 0 && workerInstance) {
+    if (activeWorker && activeWorker.pending.size === 0) {
       void terminateSiglip2Worker('idle');
     }
   }, idleMs);
@@ -43,146 +75,226 @@ function scheduleIdleUnload(): void {
 }
 
 function updateRefState(): void {
-  if (!workerInstance) {
+  if (!activeWorker) {
     clearIdleTimer();
     return;
   }
-  if (pendingRequests.size > 0) {
+  if (activeWorker.pending.size > 0) {
     clearIdleTimer();
-    workerInstance.ref();
+    activeWorker.worker.ref();
   } else {
-    workerInstance.unref();
+    activeWorker.worker.unref();
     scheduleIdleUnload();
   }
 }
 
-export async function terminateSiglip2Worker(reason = 'shutdown'): Promise<void> {
-  clearIdleTimer();
-  if (terminatingPromise) {
-    await terminatingPromise;
-    return;
+function recycleHungWorker(target: ActiveSiglip2Worker, err: Error): void {
+  if (activeWorker === target) {
+    clearIdleTimer();
+    activeWorker = null;
+    cachedProvider.modelLoaded = false;
   }
-  if (reason === 'idle' && pendingRequests.size > 0) {
-    return;
+  rejectPendingMap(target.pending, err);
+  try {
+    void target.worker.terminate().catch(() => {});
+  } catch {
+    // ignore terminate errors
   }
-  const w = workerInstance;
-  if (!w) return;
-
-  workerInstance = null;
-  cachedProvider.modelLoaded = false;
-
-  terminatingPromise = (async () => {
-    const shutdownReqId = nextRequestId++;
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        w.off('message', onMsg);
-        w.off('exit', done);
-        resolve();
-      };
-      const onMsg = (msg: Record<string, unknown>) => {
-        if (msg.type === 'response' && Number(msg.requestId) === shutdownReqId) {
-          done();
-        }
-      };
-      const timeout = setTimeout(done, 2000);
-      if (typeof timeout.unref === 'function') {
-        timeout.unref();
-      }
-      w.on('message', onMsg);
-      w.once('exit', done);
-      try {
-        w.postMessage({ type: 'shutdown', requestId: shutdownReqId });
-      } catch {
-        done();
-      }
-    });
-
-    try {
-      await w.terminate();
-    } catch {
-      // ignore terminate errors
-    }
-
-    if (reason === 'idle') {
-      console.log('[SigLIP2 Client] Unloaded idle SigLIP 2 worker to release DirectML/ONNX memory');
-    }
-  })().finally(() => {
-    terminatingPromise = null;
-  });
-
-  await terminatingPromise;
 }
 
-function ensureSiglip2Worker(): Worker {
-  if (workerInstance) return workerInstance;
+export async function terminateSiglip2Worker(reason = 'shutdown'): Promise<void> {
+  const isShutdown = reason === 'shutdown';
+  if (isShutdown) {
+    activeShutdownCount++;
+  }
+  clearIdleTimer();
+
+  try {
+    while (true) {
+      if (terminatingPromise) {
+        await terminatingPromise;
+        continue;
+      }
+      const current = activeWorker;
+      if (!current) return;
+      if (!isShutdown && current.pending.size > 0) {
+        return;
+      }
+
+      activeWorker = null;
+      cachedProvider.modelLoaded = false;
+      const { worker: w, pending: myPending } = current;
+
+      terminatingPromise = (async () => {
+        const shutdownReqId = nextRequestId++;
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            w.off('message', onMsg);
+            w.off('exit', done);
+            resolve();
+          };
+          const onMsg = (msg: Record<string, unknown>) => {
+            if (msg.type === 'response' && Number(msg.requestId) === shutdownReqId) {
+              done();
+            }
+          };
+          const timeout = setTimeout(done, 2000);
+          if (typeof timeout.unref === 'function') {
+            timeout.unref();
+          }
+          w.on('message', onMsg);
+          w.once('exit', done);
+          try {
+            w.postMessage({ type: 'shutdown', requestId: shutdownReqId });
+          } catch {
+            done();
+          }
+        });
+
+        try {
+          await w.terminate();
+        } catch {
+          // ignore terminate errors
+        }
+
+        rejectPendingMap(myPending, new Error(`SigLIP 2 worker terminated (${reason})`));
+
+        if (reason === 'idle') {
+          console.log('[SigLIP2 Client] Unloaded idle SigLIP 2 worker to release DirectML/ONNX memory');
+        }
+      })().finally(() => {
+        terminatingPromise = null;
+      });
+
+      await terminatingPromise;
+    }
+  } finally {
+    if (isShutdown) {
+      activeShutdownCount = Math.max(0, activeShutdownCount - 1);
+    }
+  }
+}
+
+function ensureSiglip2Worker(): ActiveSiglip2Worker {
+  if (activeWorker) return activeWorker;
 
   const { url: workerUrl, execArgv } = resolveWorkerEntry('siglip2Worker', import.meta.url);
   const w = new Worker(workerUrl, {
     execArgv,
     workerData: { modelsDir: MODELS_DIR },
   });
+  const myPending = new Map<number, PendingReq>();
+  const instance: ActiveSiglip2Worker = { worker: w, pending: myPending };
 
   w.on('message', (msg: Record<string, unknown>) => {
     if (msg.type === 'provider_state') {
-      cachedProvider = {
-        provider: String(msg.provider || 'GPU (DirectML)'),
-        isGpu: Boolean(msg.isGpu),
-        modelLoaded: Boolean(msg.modelLoaded),
-      };
+      if (activeWorker === instance) {
+        cachedProvider = {
+          provider: String(msg.provider || 'GPU (DirectML)'),
+          isGpu: Boolean(msg.isGpu),
+          modelLoaded: Boolean(msg.modelLoaded),
+        };
+      }
       return;
     }
     if (msg.type !== 'response') return;
     const reqId = Number(msg.requestId);
-    const pending = pendingRequests.get(reqId);
+    const pending = myPending.get(reqId);
     if (!pending) return;
-    pendingRequests.delete(reqId);
-    updateRefState();
+
+    myPending.delete(reqId);
+    if (pending.timeoutTimer) {
+      clearTimeout(pending.timeoutTimer);
+      pending.timeoutTimer = null;
+    }
+    if (activeWorker === instance) {
+      updateRefState();
+    }
+
     if (msg.ok) pending.resolve(msg);
     else pending.reject(new Error(String(msg.error || 'SigLIP 2 worker error')));
   });
 
   const handleFatal = (err: Error) => {
-    if (workerInstance === w) {
+    if (activeWorker === instance) {
       clearIdleTimer();
-      workerInstance = null;
+      activeWorker = null;
       cachedProvider.modelLoaded = false;
     }
-    for (const [, p] of pendingRequests.entries()) p.reject(err);
-    pendingRequests.clear();
+    rejectPendingMap(myPending, err);
   };
 
   w.on('error', (err) => handleFatal(err instanceof Error ? err : new Error(String(err))));
   w.on('exit', (code) => {
-    if (workerInstance === w) {
-      workerInstance = null;
+    if (activeWorker === instance) {
+      clearIdleTimer();
+      activeWorker = null;
       cachedProvider.modelLoaded = false;
     }
-    if (pendingRequests.size > 0) {
-      handleFatal(new Error(`SigLIP 2 worker exited with code ${code}`));
+    if (myPending.size > 0) {
+      rejectPendingMap(myPending, new Error(`SigLIP 2 worker exited with code ${code}`));
     }
   });
 
-  workerInstance = w;
+  activeWorker = instance;
   updateRefState();
-  return w;
+  return instance;
 }
 
 async function sendSiglip2Request(
   payload: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  if (terminatingPromise) {
+  while (terminatingPromise) {
+    if (activeShutdownCount > 0) {
+      throw new Error('SigLIP 2 worker is shutting down');
+    }
     await terminatingPromise;
   }
+  if (activeShutdownCount > 0) {
+    throw new Error('SigLIP 2 worker is shutting down');
+  }
+
+  const timeoutMs = getSiglip2RequestTimeoutMs();
+
   return new Promise<Record<string, unknown>>((resolve, reject) => {
-    const w = ensureSiglip2Worker();
+    const instance = ensureSiglip2Worker();
     const requestId = nextRequestId++;
-    pendingRequests.set(requestId, { resolve, reject });
+    const entry: PendingReq = {
+      resolve,
+      reject,
+      timeoutTimer: null,
+    };
+
+    entry.timeoutTimer = setTimeout(() => {
+      if (!instance.pending.has(requestId)) return;
+      instance.pending.delete(requestId);
+      entry.timeoutTimer = null;
+      const timeoutErr = new Error(`SigLIP 2 worker request timed out after ${timeoutMs}ms`);
+      reject(timeoutErr);
+      recycleHungWorker(instance, timeoutErr);
+    }, timeoutMs);
+    if (typeof entry.timeoutTimer.unref === 'function') {
+      entry.timeoutTimer.unref();
+    }
+
+    instance.pending.set(requestId, entry);
     updateRefState();
-    w.postMessage({ ...payload, requestId });
+
+    try {
+      instance.worker.postMessage({ ...payload, requestId });
+    } catch (err) {
+      instance.pending.delete(requestId);
+      if (entry.timeoutTimer) {
+        clearTimeout(entry.timeoutTimer);
+        entry.timeoutTimer = null;
+      }
+      updateRefState();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 }
 

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import type { TagItem } from '../../types.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface ConfirmDeleteInfo {
   type: 'single' | 'bulk';
@@ -22,6 +23,7 @@ export const TagManagerDeleteModal: React.FC<TagManagerDeleteModalProps> = React
   onConfirmDeleteSingle,
   onConfirmBulkDelete,
 }) => {
+  const { t } = useI18n();
   if (!confirmDeleteInfo) {
     return null;
   }
@@ -36,8 +38,8 @@ export const TagManagerDeleteModal: React.FC<TagManagerDeleteModalProps> = React
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-bold text-zinc-100">
               {confirmDeleteInfo.type === 'single'
-                ? 'タグを削除しますか？'
-                : `${confirmDeleteInfo.count}件のタグを一括削除しますか？`}
+                ? t('tagDelete.singleTitle')
+                : t('tagDelete.bulkTitle', { count: confirmDeleteInfo.count })}
             </h3>
             {confirmDeleteInfo.type === 'single' && confirmDeleteInfo.tag && (
               <div className="flex items-center gap-1.5 mt-1 truncate">
@@ -56,11 +58,11 @@ export const TagManagerDeleteModal: React.FC<TagManagerDeleteModalProps> = React
         <div className="p-3 bg-zinc-950/60 rounded-xl border border-zinc-800/80 space-y-1.5 text-xs text-zinc-400 leading-relaxed">
           <p>
             {confirmDeleteInfo.type === 'single'
-              ? 'このタグの割り当て情報がメディアから解除されます。'
-              : '選択されたタグの割り当て情報がメディアから解除されます。'}
+              ? t('tagDelete.singleBody')
+              : t('tagDelete.bulkBody')}
           </p>
           <p className="text-[11px] text-amber-400/90 flex items-center gap-1">
-            <span>※ メディア画像ファイル自体は削除されません。</span>
+            <span>{t('tagDelete.note')}</span>
           </p>
         </div>
 
@@ -70,7 +72,7 @@ export const TagManagerDeleteModal: React.FC<TagManagerDeleteModalProps> = React
             onClick={onClose}
             className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
           >
-            キャンセル
+            {t('tagMgr.cancel')}
           </button>
           <button
             type="button"
@@ -86,7 +88,7 @@ export const TagManagerDeleteModal: React.FC<TagManagerDeleteModalProps> = React
             className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg shadow-md transition-colors cursor-pointer flex items-center gap-1.5"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>削除する</span>
+            <span>{t('tagDelete.confirm')}</span>
           </button>
         </div>
       </div>

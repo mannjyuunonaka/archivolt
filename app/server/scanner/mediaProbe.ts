@@ -407,7 +407,7 @@ export async function processVideoFile(
         'json',
         filePath,
       ],
-      { timeout: 20000 }
+      { timeout: 20000, windowsHide: true }
     );
     const info = JSON.parse(stdout);
     const stream = info?.streams?.[0];

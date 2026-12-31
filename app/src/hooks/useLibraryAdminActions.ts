@@ -7,13 +7,13 @@ import type {
   UploadDefaultFolders,
   SearchQueryState,
   SystemStats,
-  TagSortRule,
-  TagPinPosition,
+  TagUpdatePayload,
 } from '../types.ts';
 import {
   prepareAndDownloadBatchMedia,
   formatDownloadBytes,
 } from '../utils/downloadHelper.ts';
+import { t } from '../i18n/index.ts';
 
 interface UseLibraryAdminActionsOptions {
   files: MediaFileItem[];
@@ -146,7 +146,7 @@ export function useLibraryAdminActions({
               displayFiles[currentIdx + 1] ?? displayFiles[currentIdx - 1] ?? null;
             setPreviewFile(nextTarget);
             if (!nextTarget) {
-              showToast('✨ 仕分けが完了しました');
+              showToast(t('hook.triageComplete'));
             }
           }
         }
@@ -228,7 +228,7 @@ export function useLibraryAdminActions({
         });
         if (res.ok) {
           setActionToast({
-            message: `⭐ ${targetIds.length}件のメディアをお気に入りに登録しました`,
+            message: t('hook.batchFavAdded', { count: targetIds.length }),
           });
           void fetchOtherMetadata();
         }
@@ -250,13 +250,13 @@ export function useLibraryAdminActions({
           localStorage.setItem('activeTagPresetId', String(presetId));
           await fetchTags();
           const p = tagPresets.find((tp) => tp.id === presetId);
-          showToast(`⚡ プリセット「${p?.name || '指定プリセット'}」を適用しました`);
+          showToast(t('hook.presetApplied', { name: p?.name || t('hook.specifiedPreset') }));
         } else {
-          showToast('プリセットの適用に失敗しました');
+          showToast(t('hook.presetApplyFailed'));
         }
       } catch (e) {
         console.error(e);
-        showToast('プリセット適用中にエラーが発生しました');
+        showToast(t('hook.presetApplyError'));
       }
     },
     [tagPresets, fetchTags, setActivePresetId, showToast]
@@ -276,13 +276,13 @@ export function useLibraryAdminActions({
           setTagPresets((prev) => [...prev, newPreset]);
           setActivePresetId(newPreset.id);
           localStorage.setItem('activeTagPresetId', String(newPreset.id));
-          showToast(`⚡ プリセット「${newPreset.name}」を保存しました`);
+          showToast(t('hook.presetSaved', { name: newPreset.name }));
         } else {
-          showToast('プリセットの保存に失敗しました');
+          showToast(t('hook.presetSaveFailed'));
         }
       } catch (e) {
         console.error(e);
-        showToast('プリセット保存中にエラーが発生しました');
+        showToast(t('hook.presetSaveError'));
       }
     },
     [setTagPresets, setActivePresetId, showToast]
@@ -299,13 +299,13 @@ export function useLibraryAdminActions({
         if (res.ok) {
           const data = await res.json();
           setTagPresets((prev) => prev.map((p) => (p.id === presetId ? data.preset : p)));
-          showToast(`⚡ プリセット「${data.preset.name}」を上書き保存しました`);
+          showToast(t('hook.presetUpdated', { name: data.preset.name }));
         } else {
-          showToast('プリセットの更新に失敗しました');
+          showToast(t('hook.presetUpdateFailed'));
         }
       } catch (e) {
         console.error(e);
-        showToast('プリセット更新中にエラーが発生しました');
+        showToast(t('hook.presetUpdateError'));
       }
     },
     [setTagPresets, showToast]
@@ -323,13 +323,13 @@ export function useLibraryAdminActions({
             setActivePresetId(null);
             localStorage.removeItem('activeTagPresetId');
           }
-          showToast('プリセットを削除しました');
+          showToast(t('hook.presetDeleted'));
         } else {
-          showToast('プリセットの削除に失敗しました');
+          showToast(t('hook.presetDeleteFailed'));
         }
       } catch (e) {
         console.error(e);
-        showToast('プリセット削除中にエラーが発生しました');
+        showToast(t('hook.presetDeleteError'));
       }
     },
     [activePresetId, setTagPresets, setActivePresetId, showToast]
@@ -344,13 +344,13 @@ export function useLibraryAdminActions({
         setActivePresetId(null);
         localStorage.removeItem('activeTagPresetId');
         await fetchTags();
-        showToast('ピン留めをすべて解除しました');
+        showToast(t('hook.allPinsCleared'));
       } else {
-        showToast('ピン留め解除に失敗しました');
+        showToast(t('hook.clearPinsFailed'));
       }
     } catch (e) {
       console.error(e);
-      showToast('ピン留め解除中にエラーが発生しました');
+      showToast(t('hook.clearPinsError'));
     }
   }, [fetchTags, setActivePresetId, showToast]);
 
@@ -411,7 +411,7 @@ export function useLibraryAdminActions({
       setFiles(newFiles);
 
       setActionToast({
-        message: `⇄ ${movedItems.length}件のメディアの並び順を更新しました`,
+        message: t('hook.mediaReordered', { count: movedItems.length }),
         undo: async () => {
           setFiles(previousFiles);
           for (const item of previousFiles.filter((f) => movedSet.has(f.id))) {
@@ -447,7 +447,7 @@ export function useLibraryAdminActions({
         console.error('[Reorder] Error saving media reorder:', err);
         setFiles(previousFiles);
         setActionToast({
-          message: '⚠️ 並び順の保存に失敗しました。元の位置に戻しました。',
+          message: t('hook.mediaReorderFailed'),
         });
       }
     },
@@ -468,7 +468,7 @@ export function useLibraryAdminActions({
           ts = data.timestamp || Date.now();
           newVersion = data.thumb_version;
         } else {
-          setActionToast({ message: `❌ サムネイル再生成に失敗しました: ${data.error || ''}` });
+          setActionToast({ message: t('hook.thumbRegenFailed', { error: data.error || '' }) });
           return;
         }
 
@@ -494,10 +494,10 @@ export function useLibraryAdminActions({
               : null
           );
         }
-        setActionToast({ message: '🔄 サムネイルを再生成しました' });
+        setActionToast({ message: t('hook.thumbRegenSuccess') });
       } catch (err) {
         console.error('Failed to regenerate thumbnail:', err);
-        setActionToast({ message: '❌ サムネイル再生成中にエラーが発生しました' });
+        setActionToast({ message: t('hook.thumbRegenError') });
       }
     },
     [previewFile?.id, setFiles, setPreviewFile, setActionToast]
@@ -511,18 +511,28 @@ export function useLibraryAdminActions({
         const result = await prepareAndDownloadBatchMedia(fileIds);
         const sizeText = result.totalBytes > 0 ? ` (${formatDownloadBytes(result.totalBytes)})` : '';
         const missingNote =
-          result.missingCount > 0 ? ` ※ディスク未検出 ${result.missingCount} 件を除外` : '';
+          result.missingCount > 0
+            ? t('hook.downloadMissingNote', { count: result.missingCount })
+            : '';
         if (result.mode === 'single') {
           setActionToast({
-            message: `「${result.filename}」${sizeText} のダウンロードを開始しました${missingNote}`,
+            message: t('hook.downloadSingleStarted', {
+              filename: result.filename,
+              size: sizeText,
+              missing: missingNote,
+            }),
           });
         } else {
           setActionToast({
-            message: `${result.fileCount} 件${sizeText} の ZIP ダウンロードを開始しました${missingNote}`,
+            message: t('hook.downloadZipStartedAdmin', {
+              count: result.fileCount,
+              size: sizeText,
+              missing: missingNote,
+            }),
           });
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'ダウンロードの開始に失敗しました';
+        const msg = err instanceof Error ? err.message : t('hook.downloadStartFailed');
         setActionToast({ message: `❌ ${msg}` });
       } finally {
         setIsBatchDownloading(false);
@@ -640,11 +650,7 @@ export function useLibraryAdminActions({
     async (onlySelected = false) => {
       const fileIds = onlySelected ? Array.from(selectedIds) : undefined;
       const count = fileIds ? fileIds.length : (stats?.totalTrash ?? 0);
-      if (
-        !window.confirm(
-          `ゴミ箱内の ${count} 件のメディアを完全に削除しますか？\n（実ファイルおよびサムネイルキャッシュがディスクから物理削除されます）`
-        )
-      ) {
+      if (!window.confirm(t('hook.confirmEmptyTrash', { count }))) {
         return;
       }
       await fetch('/api/media/empty-trash', {
@@ -684,22 +690,7 @@ export function useLibraryAdminActions({
   );
 
   const handleUpdateTag = useCallback(
-    async (
-      id: number,
-      payload: {
-        name?: string;
-        parent_id?: number | null;
-        color?: string;
-        is_pinned?: boolean;
-        is_category?: boolean;
-        is_exclusive?: boolean;
-        sort_order?: number;
-        sort_rule?: TagSortRule;
-        pin_position?: TagPinPosition;
-        hide_unclassified_badge?: boolean;
-        thumbnail_file_id?: number | null;
-      }
-    ) => {
+    async (id: number, payload: TagUpdatePayload) => {
       setTags((prev) =>
         prev.map((t) =>
           t.id === id
@@ -715,6 +706,11 @@ export function useLibraryAdminActions({
                 ...(payload.is_exclusive !== undefined
                   ? { is_exclusive: payload.is_exclusive ? 1 : 0 }
                   : {}),
+                ...(payload.description !== undefined ? { description: payload.description } : {}),
+                ...(payload.aliases !== undefined ? { aliases: payload.aliases } : {}),
+                ...(payload.facet_role !== undefined ? { facet_role: payload.facet_role } : {}),
+                ...(payload.media_scope !== undefined ? { media_scope: payload.media_scope } : {}),
+                ...(payload.media_domain !== undefined ? { media_domain: payload.media_domain } : {}),
                 ...(payload.sort_order !== undefined ? { sort_order: payload.sort_order } : {}),
                 ...(payload.sort_rule !== undefined ? { sort_rule: payload.sort_rule } : {}),
                 ...(payload.pin_position !== undefined
@@ -794,7 +790,7 @@ export function useLibraryAdminActions({
       });
       if (!res.ok) {
         const errData = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(errData?.error || 'Failed to add folder');
+        throw new Error(errData?.error || t('hook.folderAddFailed'));
       }
       setTimeout(() => void refreshAll(), 600);
       await refreshAll();
@@ -819,7 +815,7 @@ export function useLibraryAdminActions({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || '保存先設定の保存に失敗しました');
+        throw new Error(data.error || t('hook.uploadDefaultsSaveFailed'));
       }
       if (data.uploadDefaults) {
         setUploadDefaults(data.uploadDefaults);

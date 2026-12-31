@@ -8,7 +8,9 @@ import {
   CLIP_EMBEDDING_DIM,
   CLIP_MODEL_VERSION,
   upsertFileEmbeddingsBatch,
+  upsertFileAiTagsBatch,
 } from '../db.ts';
+import { WD_TAGGER_MODEL_VERSION } from '../wdTaggerClient.ts';
 import { ensureDirectories, INBOX_DIR } from '../paths.ts';
 import {
   dropModelVectorIndexFromMemory,
@@ -20,6 +22,7 @@ import {
   scoreContrastivePrototype,
   executeHybridTagAiSearch,
   invalidateTagPrototypeCache,
+  parseTagAliases,
   type TagVisualPrototypes,
   type TagNegativePrototype,
 } from '../tagAiSearch.ts';
@@ -377,5 +380,192 @@ describe('Contrastive Tag-Aware AI Search & Exclusive Category NOT Learning', ()
     expect(disableRes.status).toBe(200);
     const disabledJson = (await disableRes.json()) as { tag: { is_exclusive: number } };
     expect(disabledJson.tag.is_exclusive).toBe(0);
+  });
+
+  it('excludes files recorded in file_ai_tag_rejections for matched target tags', async () => {
+    db.prepare(
+      'INSERT OR REPLACE INTO file_ai_tag_rejections (file_id, tag_id) VALUES (?, ?)'
+    ).run(untaggedAlphaLikeId, typeAlphaTagId);
+
+    try {
+      const res = await executeHybridTagAiSearch({
+        rawQuery: '#タイプ甲',
+        limit: 50,
+        threshold: 0.15,
+        untaggedOnly: false,
+        favoriteOnly: false,
+        includeAlreadyTagged: false,
+      });
+
+      expect(res.rejectedExcludedCount).toBe(1);
+      expect(res.usedNegativeLearning).toBe(true);
+      expect(res.matches.map((m) => m.fileId)).not.toContain(untaggedAlphaLikeId);
+    } finally {
+      db.prepare(
+        'DELETE FROM file_ai_tag_rejections WHERE file_id = ? AND tag_id = ?'
+      ).run(untaggedAlphaLikeId, typeAlphaTagId);
+    }
+  });
+
+  it('boosts missing-tag candidates using cached WD-EVA02 tag predictions and Japanese synonyms', async () => {
+    const wdTagId = Number(
+      db.prepare("INSERT INTO tags (name, parent_id) VALUES ('黒髪', NULL)").run().lastInsertRowid
+    );
+    const seedTaggedId = insertDummyFile('wd_seed_tagged.png');
+    const candidateWdHitId = insertDummyFile('wd_candidate_hit.png');
+    const candidateWdLowId = insertDummyFile('wd_candidate_low.png');
+
+    db.prepare('INSERT INTO file_tags (file_id, tag_id) VALUES (?, ?)').run(seedTaggedId, wdTagId);
+
+    const vecs = [
+      {
+        fileId: seedTaggedId,
+        embedding: makeNormalizedVector([
+          [0, 0.7],
+          [5, 0.71],
+        ]),
+      },
+      {
+        fileId: candidateWdHitId,
+        embedding: makeNormalizedVector([
+          [0, 0.65],
+          [5, 0.65],
+          [6, 0.39],
+        ]),
+      },
+      {
+        fileId: candidateWdLowId,
+        embedding: makeNormalizedVector([
+          [0, 0.65],
+          [5, 0.65],
+          [6, 0.39],
+        ]),
+      },
+    ];
+
+    upsertFileEmbeddingsBatch(
+      vecs.map((v) => ({
+        fileId: v.fileId,
+        embedding: v.embedding,
+        modelVersion: CLIP_MODEL_VERSION,
+      }))
+    );
+    upsertVectorsInMemoryIndex(vecs, CLIP_MODEL_VERSION);
+
+    upsertFileAiTagsBatch(WD_TAGGER_MODEL_VERSION, [
+      {
+        fileId: candidateWdHitId,
+        tags: [{ name: 'black hair', rawName: 'black_hair', category: 'general', score: 0.85 }],
+      },
+      {
+        fileId: candidateWdLowId,
+        tags: [{ name: 'black hair', rawName: 'black_hair', category: 'general', score: 0.15 }],
+      },
+    ]);
+
+    const res = await executeHybridTagAiSearch({
+      rawQuery: '#黒髪',
+      limit: 50,
+      threshold: 0.15,
+      untaggedOnly: false,
+      favoriteOnly: false,
+      includeAlreadyTagged: false,
+    });
+
+    expect(res.usedWdTagger).toBe(true);
+    expect(res.wdMatchedCount).toBeGreaterThanOrEqual(1);
+
+    const hitMatch = res.matches.find((m) => m.fileId === candidateWdHitId);
+    const lowMatch = res.matches.find((m) => m.fileId === candidateWdLowId);
+    expect(hitMatch).toBeDefined();
+    expect(hitMatch?.similarity ?? 0).toBeGreaterThan(lowMatch?.similarity ?? 0);
+  });
+
+  it('persists description and aliases, matches aliases in search/WD, and learns soft negatives from reviewed items', async () => {
+    expect(parseTagAliases('あいう, えお、かき;\nくけこ')).toEqual([
+      'あいう',
+      'えお',
+      'かき',
+      'くけこ',
+    ]);
+
+    const aliasTagId = Number(
+      db
+        .prepare(
+          "INSERT INTO tags (name, parent_id, created_at) VALUES ('独自タグ甲', NULL, '2026-01-01 00:00:00')"
+        )
+        .run().lastInsertRowid
+    );
+
+    const patchRes = await fetch(`${baseUrl}/api/tags/${aliasTagId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        description: 'テスト用の意味説明',
+        aliases: '独自別名テスト, custom_alias_tag',
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchedJson = (await patchRes.json()) as {
+      tag: { description: string; aliases: string };
+    };
+    expect(patchedJson.tag.description).toBe('テスト用の意味説明');
+    expect(patchedJson.tag.aliases).toBe('独自別名テスト, custom_alias_tag');
+
+    const posId = insertDummyFile('alias_pos.png');
+    const revNegId = insertDummyFile('alias_rev_neg.png');
+    db.prepare('INSERT INTO file_tags (file_id, tag_id) VALUES (?, ?)').run(posId, aliasTagId);
+    // Reviewed AFTER aliasTagId.created_at without attaching aliasTagId => confirmed soft negative
+    db.prepare(
+      "UPDATE files SET ai_reviewed_at = '2026-02-01 00:00:00', ai_review_level = 2 WHERE id = ?"
+    ).run(revNegId);
+
+    const vecs = [
+      {
+        fileId: posId,
+        embedding: makeNormalizedVector([
+          [0, 0.5],
+          [8, 0.86],
+        ]),
+      },
+      {
+        fileId: revNegId,
+        embedding: makeNormalizedVector([
+          [0, 0.5],
+          [9, 0.86],
+        ]),
+      },
+    ];
+    upsertFileEmbeddingsBatch(
+      vecs.map((v) => ({
+        fileId: v.fileId,
+        embedding: v.embedding,
+        modelVersion: CLIP_MODEL_VERSION,
+      }))
+    );
+    upsertVectorsInMemoryIndex(vecs, CLIP_MODEL_VERSION);
+
+    upsertFileAiTagsBatch(WD_TAGGER_MODEL_VERSION, [
+      {
+        fileId: revNegId,
+        tags: [
+          { name: 'custom alias tag', rawName: 'custom_alias_tag', category: 'general', score: 0.9 },
+        ],
+      },
+    ]);
+
+    const res = await executeHybridTagAiSearch({
+      rawQuery: '#独自別名テスト',
+      limit: 50,
+      threshold: 0.1,
+      untaggedOnly: false,
+      favoriteOnly: false,
+      includeAlreadyTagged: true,
+    });
+
+    expect(res.matchedTags.map((t) => t.id)).toContain(aliasTagId);
+    expect(res.reviewedNegativeSampleCount).toBeGreaterThanOrEqual(1);
+    expect(res.usedNegativeLearning).toBe(true);
+    expect(res.wdMatchedCount).toBeGreaterThanOrEqual(1);
   });
 });

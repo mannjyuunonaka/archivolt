@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja" class="dark" style="background-color: #0f1014; color-scheme: dark;">
+<html lang="en" class="dark" style="background-color: #0f1014; color-scheme: dark;">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
@@ -47,10 +47,23 @@
   </head>
   <body class="bg-bg-canvas text-text-primary antialiased selection:bg-blue-500/30 overflow-hidden">
     <div id="root">
-      <div style="height:100dvh;display:flex;align-items:center;justify-content:center;color:#b4b8c5;font-size:0.875rem;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background-color:#0f1014;">
-        読み込み中…
+      <div id="archivolt-boot-loading" style="height:100dvh;display:flex;align-items:center;justify-content:center;color:#b4b8c5;font-size:0.875rem;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background-color:#0f1014;">
+        Loading…
       </div>
     </div>
+    <script>
+      (function() {
+        try {
+          var saved = window.localStorage.getItem('archivolt_locale_v1');
+          var nav = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+          var loc = (saved === 'ja' || saved === 'en') ? saved : (nav.toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en');
+          document.documentElement.lang = loc;
+          document.cookie = 'archivolt_lang=' + loc + '; Path=/; SameSite=Lax; Max-Age=31536000';
+          var el = document.getElementById('archivolt-boot-loading');
+          if (el) el.textContent = loc === 'ja' ? '読み込み中…' : 'Loading…';
+        } catch (e) {}
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -3,6 +3,7 @@ import { Upload, Ban, Check, Pin, Edit3, Merge, X } from 'lucide-react';
 import type { TagItem, TagPinPosition, TagSortRule } from '../../types.ts';
 import type { SubBarTagContextMenuState } from './GalleryFilterSubBar.tsx';
 import { isLightColor, getColorVisibilityClass } from '../../constants/tagColors.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 interface ExternalDropOverlayProps {
   isExternalFileDragging: boolean;
@@ -24,6 +25,7 @@ export const ExternalDropOverlay = React.memo<ExternalDropOverlayProps>(
     onStopDragging,
     onDropForceConfirm,
   }) {
+    const { t } = useI18n();
     if (!isExternalFileDragging) return null;
 
     return (
@@ -37,10 +39,10 @@ export const ExternalDropOverlay = React.memo<ExternalDropOverlayProps>(
             <>
               <div className="space-y-1.5">
                 <h3 className="text-base font-bold text-white">
-                  ここにドロップして表示中のタグに自動紐付け＆即座にアップロード
+                  {t('overlay.dropAutoTitle')}
                 </h3>
                 <p className="text-xs text-zinc-400">
-                  現在表示している以下のタグ（階層・AND検索すべて含む）が自動的に付与されます：
+                  {t('overlay.dropAutoDesc')}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 py-1">
@@ -79,14 +81,15 @@ export const ExternalDropOverlay = React.memo<ExternalDropOverlayProps>(
                 }}
                 className="mt-3 p-3 rounded-xl bg-[#202024] hover:bg-purple-600/20 border border-[#3f3f46] hover:border-purple-400 text-xs text-zinc-300 transition-colors"
               >
-                🔍 タグ構成や親階層オプションを確認・変更してからアップロードする場合は
-                <strong>この枠内</strong>にドロップ
+                {t('overlay.dropConfirmPrefix')}
+                <strong>{t('overlay.dropConfirmHighlight')}</strong>
+                {t('overlay.dropConfirmSuffix')}
               </div>
             </>
           ) : (
             <div className="space-y-2.5">
               <h3 className="text-base font-bold text-amber-300">
-                ここにドロップして確認画面を開く（タグ紐付けの確認後にアップロード）
+                {t('overlay.dropAmbiguousTitle')}
               </h3>
               <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-left text-xs text-amber-100 space-y-1">
                 {currentAmbiguityReasons.map((r, i) => (
@@ -135,6 +138,7 @@ export const SubBarTagContextMenuOverlay = React.memo<SubBarTagContextMenuOverla
     onEditTag,
     onOpenMergeModal,
   }) {
+    const { t } = useI18n();
     if (!menu) return null;
 
     return (
@@ -181,7 +185,7 @@ export const SubBarTagContextMenuOverlay = React.memo<SubBarTagContextMenuOverla
               className="w-full px-3 py-1.5 text-left hover:bg-rose-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
             >
               <Ban className="w-3.5 h-3.5 text-rose-400" />
-              <span>除外条件 [NOT] に切り替える</span>
+              <span>{t('overlay.switchToExclude')}</span>
             </button>
           ) : (
             <button
@@ -195,34 +199,34 @@ export const SubBarTagContextMenuOverlay = React.memo<SubBarTagContextMenuOverla
               className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
             >
               <Check className="w-3.5 h-3.5 text-blue-400" />
-              <span>通常検索 [含む] に戻す</span>
+              <span>{t('overlay.switchToInclude')}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => {
-              const t = menu.tag;
+              const tagItem = menu.tag;
               onClose();
-              void onUpdateTag(t.id, { is_pinned: !t.is_pinned });
+              void onUpdateTag(tagItem.id, { is_pinned: !tagItem.is_pinned });
             }}
             className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
           >
             <Pin className="w-3.5 h-3.5 text-amber-400" />
-            <span>{menu.tag.is_pinned ? 'ピン留めを解除' : 'ピン留めに追加'}</span>
+            <span>{menu.tag.is_pinned ? t('overlay.unpinTag') : t('overlay.pinTag')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
-              const t = menu.tag;
+              const tagItem = menu.tag;
               onClose();
-              onEditTag(t);
+              onEditTag(tagItem);
             }}
             className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
           >
             <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
-            <span>タグを編集…</span>
+            <span>{t('overlay.editTag')}</span>
           </button>
 
           <button
@@ -235,7 +239,7 @@ export const SubBarTagContextMenuOverlay = React.memo<SubBarTagContextMenuOverla
             className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
           >
             <Merge className="w-3.5 h-3.5 text-purple-400" />
-            <span>他のタグと統合…</span>
+            <span>{t('overlay.mergeTag')}</span>
           </button>
 
           <div className="border-t border-zinc-800 my-1" />
@@ -255,7 +259,7 @@ export const SubBarTagContextMenuOverlay = React.memo<SubBarTagContextMenuOverla
             className="w-full px-3 py-1.5 text-left hover:bg-rose-600/30 text-rose-400 hover:text-rose-200 flex items-center gap-2 cursor-pointer transition-colors"
           >
             <X className="w-3.5 h-3.5 text-rose-400" />
-            <span>このタグ条件を解除</span>
+            <span>{t('overlay.removeCondition')}</span>
           </button>
         </div>
       </div>

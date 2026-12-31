@@ -29,6 +29,7 @@ import {
   saveStackReorderDebounced,
   flushStackReorder,
 } from '../utils/stackCache.ts';
+import { useI18n } from '../i18n/index.ts';
 
 interface StackManagerModalProps {
   isOpen: boolean;
@@ -47,6 +48,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
   onStackDissolved,
   onSelectFile,
 }) => {
+  const { t, intlLocale } = useI18n();
   const [stackFiles, setStackFiles] = useState<MediaFileItem[]>([]);
   const stackFilesRef = useRef<MediaFileItem[]>([]);
   useEffect(() => {
@@ -67,12 +69,25 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
 
   const stackId = targetFile?.stack_id;
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     if (stackId) {
       void flushStackReorder(stackId);
     }
     onClose();
-  };
+  }, [stackId, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, handleClose]);
 
   // スタック内メディア一覧の取得
   const fetchStackFiles = useCallback(async () => {
@@ -87,7 +102,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
     setError(null);
     try {
       const res = await fetch(`/api/stacks/${stackId}/files`);
-      if (!res.ok) throw new Error('スタック情報の取得に失敗しました');
+      if (!res.ok) throw new Error(t('stackMgr.fetchFailed'));
       const data = await res.json();
       const files = data.files || [];
       setStackFiles(files);
@@ -99,7 +114,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [stackId]);
+  }, [stackId, t]);
 
   useEffect(() => {
     if (isOpen && stackId) {
@@ -151,14 +166,14 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
       sorted.reverse();
     } else if (sortType === 'name_asc') {
       sorted.sort((a, b) =>
-        (a.filename || '').localeCompare(b.filename || '', undefined, {
+        (a.filename || '').localeCompare(b.filename || '', intlLocale, {
           numeric: true,
           sensitivity: 'base',
         })
       );
     } else if (sortType === 'name_desc') {
       sorted.sort((a, b) =>
-        (b.filename || '').localeCompare(a.filename || '', undefined, {
+        (b.filename || '').localeCompare(a.filename || '', intlLocale, {
           numeric: true,
           sensitivity: 'base',
         })
@@ -168,14 +183,14 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
         const timeA = new Date(a.taken_at || a.created_at || a.mtime || 0).getTime();
         const timeB = new Date(b.taken_at || b.created_at || b.mtime || 0).getTime();
         if (timeA !== timeB) return timeA - timeB;
-        return (a.filename || '').localeCompare(b.filename || '', undefined, { numeric: true });
+        return (a.filename || '').localeCompare(b.filename || '', intlLocale, { numeric: true });
       });
     } else if (sortType === 'date_desc') {
       sorted.sort((a, b) => {
         const timeA = new Date(a.taken_at || a.created_at || a.mtime || 0).getTime();
         const timeB = new Date(b.taken_at || b.created_at || b.mtime || 0).getTime();
         if (timeA !== timeB) return timeB - timeA;
-        return (b.filename || '').localeCompare(a.filename || '', undefined, { numeric: true });
+        return (b.filename || '').localeCompare(a.filename || '', intlLocale, { numeric: true });
       });
     }
 
@@ -215,7 +230,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ coverFileId: fileId }),
       });
-      if (!res.ok) throw new Error('代表カバーの設定に失敗しました');
+      if (!res.ok) throw new Error(t('stackMgr.coverFailed'));
       const data = await res.json();
       if (data.files) {
         setStackFiles(data.files);
@@ -232,7 +247,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
   // スタックから1枚除外
   const handleRemoveFromStack = async (fileId: number) => {
     if (stackFiles.length <= 2) {
-      if (!confirm('このメディアを除外すると残り1枚になるため、スタックは自動解散されます。よろしいですか？')) {
+      if (!confirm(t('stackMgr.removeConfirmLast'))) {
         return;
       }
     }
@@ -245,7 +260,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
       const res = await fetch(`/api/stacks/${stackId}/files/${fileId}`, {
         method: 'DELETE',
       });
-      if (!res.ok) throw new Error('スタックからの除外に失敗しました');
+      if (!res.ok) throw new Error(t('stackMgr.removeFailed'));
       const data = await res.json();
       if (!data.files || data.files.length <= 1) {
         invalidateStackCache(stackId);
@@ -265,14 +280,14 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
 
   // スタックの解散（全解除）
   const handleDissolveStack = async () => {
-    if (!confirm(`スタック（${stackFiles.length}枚）を解散しますか？\n（各画像ファイル自体は削除されず、単独のメディアに戻ります）`)) {
+    if (!confirm(t('stackMgr.dissolveConfirm', { count: stackFiles.length }))) {
       return;
     }
     try {
       const res = await fetch(`/api/stacks/${stackId}`, {
         method: 'DELETE',
       });
-      if (!res.ok) throw new Error('スタックの解散に失敗しました');
+      if (!res.ok) throw new Error(t('stackMgr.dissolveFailed'));
       invalidateStackCache(stackId);
       onStackDissolved(stackId);
       onClose();
@@ -329,10 +344,13 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-[65] flex items-center justify-center p-2 sm:p-5 bg-black/80 backdrop-blur-md"
       onClick={handleClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stack-manager-title"
         className="w-full max-w-4xl max-h-[92vh] bg-[#16161a] border border-zinc-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-zinc-200 animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
@@ -343,14 +361,14 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
               <Layers className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-                <span>差分・シリーズ スタック管理</span>
+              <h2 id="stack-manager-title" className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                <span>{t('stackMgr.title')}</span>
                 <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-semibold">
-                  {stackFiles.length} 枚
+                  {t('stackMgr.countBadge', { count: stackFiles.length })}
                 </span>
               </h2>
               <p className="text-[11px] text-zinc-400 mt-0.5">
-                画像の左下にある <span className="text-indigo-300 font-bold">← → ボタン</span> またはドラッグで順番（ページ・差分順）を入れ替えできます
+                {t('stackMgr.subtitle')}
               </p>
             </div>
           </div>
@@ -366,10 +384,10 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                     ? 'bg-indigo-600 text-white font-bold shadow-xs'
                     : 'text-zinc-400 hover:text-white'
                 }`}
-                title="縦スクロール大画面形式"
+                title={t('stackMgr.layoutSingleTitle')}
               >
                 <Square className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">縦スクロール</span>
+                <span className="hidden sm:inline">{t('stackMgr.layoutSingle')}</span>
               </button>
               <button
                 type="button"
@@ -379,10 +397,10 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                     ? 'bg-indigo-600 text-white font-bold shadow-xs'
                     : 'text-zinc-400 hover:text-white'
                 }`}
-                title="グリッド一覧形式"
+                title={t('stackMgr.layoutGridTitle')}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">2列グリッド</span>
+                <span className="hidden sm:inline">{t('stackMgr.layoutGrid')}</span>
               </button>
             </div>
 
@@ -390,7 +408,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
-              title="閉じる (Esc)"
+              title={`${t('tagPreview.close')} (Esc)`}
             >
               <X className="w-5 h-5" />
             </button>
@@ -402,7 +420,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[11px] text-zinc-400 font-semibold mr-1 flex items-center gap-1">
               <ArrowDownUp className="w-3.5 h-3.5 text-indigo-400" />
-              <span>一括並べ替え:</span>
+              <span>{t('stackMgr.batchSortLabel')}</span>
             </span>
 
             {/* 1. 逆順反転 */}
@@ -410,10 +428,10 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
               type="button"
               onClick={() => void handleSortAndSave('reverse')}
               className="px-2.5 py-1 rounded-lg bg-[#222228] hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-zinc-700/60 text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
-              title="現在の並び順を丸ごと反転（1番目を最後尾へ、最後尾を先頭へ）"
+              title={t('stackMgr.reverseTitle')}
             >
               <ArrowUpDown className="w-3.5 h-3.5 text-indigo-400" />
-              <span>⇅ 逆順に反転</span>
+              <span>{t('stackMgr.reverseBtn')}</span>
             </button>
 
             {/* 2. ファイル名自然順 (昇順 1→2→10) */}
@@ -421,9 +439,9 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
               type="button"
               onClick={() => void handleSortAndSave('name_asc')}
               className="px-2.5 py-1 rounded-lg bg-[#222228] hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-zinc-700/60 text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
-              title="連番ファイル名 (p01 → p02 → p10 / 1 → 2 → 3) の自然順で並べ替え"
+              title={t('stackMgr.nameAscTitle')}
             >
-              <span>🔤 名前昇順 (1→9)</span>
+              <span>{t('stackMgr.nameAscBtn')}</span>
             </button>
 
             {/* 3. 古い順 (登録・作成順) */}
@@ -431,10 +449,10 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
               type="button"
               onClick={() => void handleSortAndSave('date_asc')}
               className="px-2.5 py-1 rounded-lg bg-[#222228] hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-zinc-700/60 text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
-              title="撮影・登録日時が古い順（初期ラフや第1話順）で並べ替え"
+              title={t('stackMgr.dateAscTitle')}
             >
               <Clock className="w-3.5 h-3.5 text-amber-400" />
-              <span>古い順 (登録順)</span>
+              <span>{t('stackMgr.dateAscBtn')}</span>
             </button>
 
             {/* 4. 新しい順 */}
@@ -442,14 +460,14 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
               type="button"
               onClick={() => void handleSortAndSave('date_desc')}
               className="px-2.5 py-1 rounded-lg bg-[#222228] hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-zinc-700/60 text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
-              title="撮影・登録日時が新しい順で並べ替え"
+              title={t('stackMgr.dateDescTitle')}
             >
-              <span>新しい順</span>
+              <span>{t('stackMgr.dateDescBtn')}</span>
             </button>
           </div>
 
           <div className="text-[11px] text-zinc-500 hidden sm:block">
-            ※並び替えは即時保存されます
+            {t('stackMgr.autoSavedHint')}
           </div>
         </div>
 
@@ -472,11 +490,11 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
           {isLoading && stackFiles.length === 0 ? (
             <div className="py-16 flex flex-col items-center justify-center text-zinc-400 text-xs gap-2">
               <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-              <span>スタック情報を読み込み中…</span>
+              <span>{t('stackMgr.loading')}</span>
             </div>
           ) : stackFiles.length === 0 ? (
             <div className="py-16 text-center text-zinc-500 text-xs">
-              スタックされたメディアが存在しません
+              {t('stackMgr.empty')}
             </div>
           ) : (
             <div
@@ -527,7 +545,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                           : 'h-[200px] sm:h-[240px]'
                       }`}
                       onClick={() => onSelectFile?.(file)}
-                      title="クリックで拡大プレビュー"
+                      title={t('stackMgr.zoomTitle')}
                     >
                       <img
                         src={thumbUrl}
@@ -552,7 +570,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                         {isCover && (
                           <div className="px-2.5 py-1 rounded-lg bg-amber-500/90 text-amber-950 font-bold text-xs flex items-center gap-1 shadow-md">
                             <Crown className="w-3.5 h-3.5 fill-amber-950" />
-                            <span>代表カバー</span>
+                            <span>{t('lightbox.coverBadge')}</span>
                           </div>
                         )}
                         <button
@@ -562,7 +580,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                             void handleRemoveFromStack(file.id);
                           }}
                           className="p-1.5 rounded-lg bg-black/70 hover:bg-rose-600/90 text-zinc-400 hover:text-white border border-white/15 backdrop-blur-md transition-colors cursor-pointer"
-                          title="この画像をスタックから外す"
+                          title={t('stackMgr.unstackTitle')}
                         >
                           <Unlink className="w-4 h-4" />
                         </button>
@@ -582,10 +600,10 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                               ? 'bg-black/40 text-zinc-600 border-white/5 cursor-not-allowed opacity-40'
                               : 'bg-black/80 hover:bg-indigo-600 text-white border-white/20 hover:border-indigo-400 active:scale-95'
                           }`}
-                          title="前に移動 (←)"
+                          title={t('stackMgr.prevTitle')}
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
-                          <span className="text-[11px]">前へ</span>
+                          <span className="text-[11px]">{t('lightbox.prev')}</span>
                         </button>
 
                         <button
@@ -597,9 +615,9 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                               ? 'bg-black/40 text-zinc-600 border-white/5 cursor-not-allowed opacity-40'
                               : 'bg-black/80 hover:bg-indigo-600 text-white border-white/20 hover:border-indigo-400 active:scale-95'
                           }`}
-                          title="次に移動 (→)"
+                          title={t('stackMgr.nextTitle')}
                         >
-                          <span className="text-[11px]">次へ</span>
+                          <span className="text-[11px]">{t('lightbox.next')}</span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -614,15 +632,15 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                             type="button"
                             onClick={() => void handleSetCover(file.id)}
                             className="px-2.5 py-1.5 rounded-lg bg-black/80 hover:bg-amber-500/25 text-zinc-200 hover:text-amber-300 border border-white/20 hover:border-amber-500/40 text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer shadow-md active:scale-95"
-                            title="この画像を一覧の代表カバーにする"
+                            title={t('stackMgr.setCoverTitle')}
                           >
                             <Crown className="w-3.5 h-3.5 text-amber-400" />
-                            <span>代表にする</span>
+                            <span>{t('stackMgr.setCoverBtn')}</span>
                           </button>
                         ) : (
                           <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1 backdrop-blur-md">
                             <Check className="w-3.5 h-3.5" />
-                            <span>代表</span>
+                            <span>{t('stackMgr.coverShort')}</span>
                           </div>
                         )}
                       </div>
@@ -655,7 +673,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                         type="button"
                         onClick={() => onSelectFile?.(file)}
                         className="p-1.5 rounded-lg bg-[#24242a] hover:bg-zinc-700 text-zinc-400 hover:text-white transition-colors shrink-0"
-                        title="Lightboxで拡大プレビュー"
+                        title={t('stackMgr.lightboxPreviewTitle')}
                       >
                         <Maximize2 className="w-3.5 h-3.5" />
                       </button>
@@ -673,10 +691,10 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
             type="button"
             onClick={() => void handleDissolveStack()}
             className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-rose-200 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="スタックグループを解散し、各メディアを通常の一覧表示に戻します"
+            title={t('stackMgr.dissolveTitle')}
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>スタックを解散（全解除）</span>
+            <span>{t('stackMgr.dissolveBtn')}</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -685,10 +703,10 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                 type="button"
                 onClick={() => void handleSetCover(stackFiles[0].id)}
                 className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="先頭の画像（#1）を一覧の代表カバーに指定します"
+                title={t('stackMgr.setFirstCoverTitle')}
               >
                 <Crown className="w-3.5 h-3.5 text-amber-400" />
-                <span>先頭(#1)を代表にする</span>
+                <span>{t('stackMgr.setFirstCoverBtn')}</span>
               </button>
             )}
 
@@ -697,7 +715,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
               onClick={onClose}
               className="px-5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
             >
-              完了
+              {t('stackMgr.done')}
             </button>
           </div>
         </div>

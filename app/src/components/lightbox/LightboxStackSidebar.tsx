@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { MediaFileItem } from '../../types.ts';
 import { useDragAutoScroll } from '../../hooks/useDragAutoScroll.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface LightboxStackSidebarProps {
   fileId: number;
@@ -46,6 +47,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
     onSetCoverInLightbox,
     onRemoveFromStackInLightbox,
   }) {
+    const { t } = useI18n();
     const [draggedStackId, setDraggedStackId] = useState<number | null>(null);
     const [dragOverStackId, setDragOverStackId] = useState<number | null>(null);
 
@@ -118,13 +120,13 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
           <div className="h-10 px-2 flex items-center justify-between border-b border-white/10 shrink-0">
             <span className="text-[11px] font-bold text-zinc-300 flex items-center gap-1 truncate">
               <Layers className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              <span>{stackSiblings.length}枚</span>
+              <span>{t('lightbox.stackCount', { count: stackSiblings.length })}</span>
             </span>
             <button
               type="button"
               onClick={() => onSetIsStackSidebarOpen(false)}
               className="p-1 rounded hover:bg-white/15 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-              title="サイドバーを閉じる"
+              title={t('lightbox.closeSidebarTitle')}
             >
               <PanelLeftClose className="w-3.5 h-3.5" />
             </button>
@@ -206,7 +208,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                         ? 'border-indigo-400 ring-2 ring-indigo-500 shadow-indigo-500/30 scale-[1.02]'
                         : 'border-zinc-700/60 hover:border-zinc-400'
                     }`}
-                    title={`#${sIdx + 1} ${sibling.filename}${isCover ? ' (👑代表カバー)' : ''}`}
+                    title={`#${sIdx + 1} ${sibling.filename}${isCover ? t('lightbox.stackItemCoverSuffix') : ''}`}
                   >
                     <img
                       src={thumb}
@@ -222,7 +224,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                     {isCover && (
                       <div
                         className="absolute top-1 right-1 p-1 rounded-full bg-amber-500 text-amber-950 shadow-md"
-                        title="代表カバー画像"
+                        title={t('lightbox.coverImageTitle')}
                       >
                         <Crown className="w-2.5 h-2.5 fill-amber-950" />
                       </div>
@@ -247,7 +249,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                             ? 'opacity-20 cursor-not-allowed text-zinc-600'
                             : 'text-zinc-200 hover:text-white hover:bg-white/20 active:bg-indigo-600 cursor-pointer'
                         }`}
-                        title="1つ上へ移動"
+                        title={t('lightbox.moveOneUpTitle')}
                       >
                         <ChevronUp className="w-4 h-4" />
                       </button>
@@ -263,7 +265,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                             ? 'opacity-20 cursor-not-allowed text-zinc-600'
                             : 'text-zinc-200 hover:text-white hover:bg-white/20 active:bg-indigo-600 cursor-pointer'
                         }`}
-                        title="1つ下へ移動"
+                        title={t('lightbox.moveOneDownTitle')}
                       >
                         <ChevronDown className="w-4 h-4" />
                       </button>
@@ -278,7 +280,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                             void onSetCoverInLightbox(sibling.id);
                           }}
                           className="w-7 h-7 flex items-center justify-center rounded-lg bg-black/70 hover:bg-amber-500/25 text-zinc-400 hover:text-amber-400 border border-white/20 hover:border-amber-400/40 shadow cursor-pointer transition-colors active:scale-95"
-                          title="この画像を代表カバーに設定"
+                          title={t('lightbox.setCoverTitle')}
                         >
                           <Crown className="w-3.5 h-3.5" />
                         </button>
@@ -295,7 +297,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                           void onRemoveFromStackInLightbox(sibling.id);
                         }}
                         className="w-7 h-7 flex items-center justify-center rounded-lg bg-black/70 hover:bg-rose-500/30 text-zinc-400 hover:text-rose-300 border border-white/20 hover:border-rose-400/40 shadow cursor-pointer transition-colors active:scale-95"
-                        title="この画像をスタックから外す（単独メディアに戻す）"
+                        title={t('lightbox.removeItemFromStackTitle')}
                       >
                         <Unlink className="w-3.5 h-3.5" />
                       </button>
@@ -312,10 +314,10 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
             type="button"
             onClick={() => onSetIsStackSidebarOpen(true)}
             className="absolute left-2 top-3 z-30 p-2 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md text-white border border-white/20 shadow-xl transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold"
-            title="ページ一覧サイドバーを開く"
+            title={t('lightbox.openStackSidebarTitle')}
           >
             <PanelLeft className="w-4 h-4 text-indigo-400" />
-            <span className="hidden sm:inline">一覧 ({stackSiblings.length})</span>
+            <span className="hidden sm:inline">{t('lightbox.listLabel', { count: stackSiblings.length })}</span>
           </button>
         )}
       </>

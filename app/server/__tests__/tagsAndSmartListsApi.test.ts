@@ -325,4 +325,91 @@ describe('Hierarchical Tags, Tag Merge & Smart Lists API', () => {
       .get(tagId) as { hide_unclassified_badge: number };
     expect(afterInit.hide_unclassified_badge).toBe(0);
   });
+
+  it('batch-updates tag colors uniformly, with optional descendants, per-tag undo updates, and validation', async () => {
+    const createTag = async (name: string, color: string, parent_id: number | null = null) => {
+      const res = await fetch(`${baseUrl}/api/tags`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, color, parent_id }),
+      });
+      return ((await res.json()) as { tag: { id: number } }).tag.id;
+    };
+
+    const getColor = (id: number) =>
+      (db.prepare('SELECT color FROM tags WHERE id = ?').get(id) as { color: string }).color;
+
+    const parentId = await createTag('ColorParent', '#111111');
+    const childId = await createTag('ColorChild', '#222222', parentId);
+    const grandChildId = await createTag('ColorGrandChild', '#333333', childId);
+    const siblingId = await createTag('ColorOther', '#444444');
+
+    // Validation errors
+    const badColorRes = await fetch(`${baseUrl}/api/tags/batch-color`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tagIds: [parentId], color: 'not-a-hex' }),
+    });
+    expect(badColorRes.status).toBe(400);
+
+    const emptyIdsRes = await fetch(`${baseUrl}/api/tags/batch-color`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tagIds: [], color: '#ef4444' }),
+    });
+    expect(emptyIdsRes.status).toBe(400);
+
+    // Uniform update without descendants
+    const uniformRes = await fetch(`${baseUrl}/api/tags/batch-color`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tagIds: [parentId, siblingId],
+        color: '#ef4444',
+        includeDescendants: false,
+      }),
+    });
+    expect(uniformRes.status).toBe(200);
+    const uniformJson = (await uniformRes.json()) as { ok: boolean; updatedCount: number };
+    expect(uniformJson.ok).toBe(true);
+    expect(uniformJson.updatedCount).toBe(2);
+    expect(getColor(parentId)).toBe('#ef4444');
+    expect(getColor(siblingId)).toBe('#ef4444');
+    expect(getColor(childId)).toBe('#222222');
+
+    // Uniform update WITH descendants
+    const descRes = await fetch(`${baseUrl}/api/tags/batch-color`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tagIds: [parentId],
+        color: '#10b981',
+        includeDescendants: true,
+      }),
+    });
+    expect(descRes.status).toBe(200);
+    expect(getColor(parentId)).toBe('#10b981');
+    expect(getColor(childId)).toBe('#10b981');
+    expect(getColor(grandChildId)).toBe('#10b981');
+    expect(getColor(siblingId)).toBe('#ef4444');
+
+    // Per-tag updates (Ctrl+Z Undo path restoring distinct original colors)
+    const undoRes = await fetch(`${baseUrl}/api/tags/batch-color`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        updates: [
+          { id: parentId, color: '#111111' },
+          { id: childId, color: '#222222' },
+          { id: grandChildId, color: '#333333' },
+          { id: siblingId, color: '#444444' },
+        ],
+      }),
+    });
+    expect(undoRes.status).toBe(200);
+    expect(getColor(parentId)).toBe('#111111');
+    expect(getColor(childId)).toBe('#222222');
+    expect(getColor(grandChildId)).toBe('#333333');
+    expect(getColor(siblingId)).toBe('#444444');
+  });
 });

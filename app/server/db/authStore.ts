@@ -2,6 +2,37 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DATA_DIR } from '../paths.ts';
+import { pickLocale, type ServerLocale } from '../i18n.ts';
+
+const SYSTEM_AUTH_HINT_ENTRIES: ReadonlyArray<{ ja: string; en: string }> = [
+  {
+    ja: '環境変数 MEDIA_PASSWORD で初期パスワードが設定されています',
+    en: 'Initial password is set via the MEDIA_PASSWORD environment variable',
+  },
+  {
+    ja: '初回セットアップが必要です（ローカルPCから初期パスワードを設定してください）',
+    en: 'Initial setup required (set an initial password from localhost)',
+  },
+  {
+    ja: 'カスタムパスワード設定済み',
+    en: 'Custom password configured',
+  },
+  {
+    ja: 'ローカル専用（認証無効）',
+    en: 'Local only (auth disabled)',
+  },
+];
+
+export function localizeAuthHint(hint: string, locale: ServerLocale = 'en'): string {
+  const trimmed = (hint || '').trim();
+  if (!trimmed) return '';
+  for (const entry of SYSTEM_AUTH_HINT_ENTRIES) {
+    if (trimmed === entry.ja || trimmed === entry.en) {
+      return locale === 'ja' ? entry.ja : entry.en;
+    }
+  }
+  return hint;
+}
 
 export const AUTH_CONFIG_PATH = path.join(DATA_DIR, 'auth_config.json');
 
@@ -26,6 +57,7 @@ export interface PublicDeviceSession {
 interface AuthConfigFile {
   authEnabled: boolean;
   needsInitialSetup?: boolean;
+  hasUserPassword?: boolean;
   passwordHash: string;
   secret: string;
   sessionBinding?: string;
@@ -197,14 +229,15 @@ export function ensureAuthConfigInitialized(): AuthConfigFile {
   const fresh: AuthConfigFile = {
     authEnabled: true,
     needsInitialSetup: !hasEnvPassword,
+    hasUserPassword: hasEnvPassword,
     passwordHash: hashPasswordScrypt(initialPassword),
     secret: crypto.randomBytes(32).toString('hex'),
     sessionBinding: crypto.randomBytes(32).toString('hex'),
     localApiKey: crypto.randomBytes(32).toString('hex'),
     sessions: [],
     hint: hasEnvPassword
-      ? '環境変数 MEDIA_PASSWORD で初期パスワードが設定されています'
-      : '初回セットアップが必要です（ローカルPCから初期パスワードを設定してください）',
+      ? 'Initial password is set via the MEDIA_PASSWORD environment variable'
+      : 'Initial setup required (set an initial password from localhost)',
   };
   writeAuthConfigFile(fresh);
   return fresh;
@@ -257,7 +290,7 @@ function readAuthConfigFile(): AuthConfigFile {
   return ensureAuthConfigInitialized();
 }
 
-export function getAuthConfig(): {
+export function getAuthConfig(locale: ServerLocale = 'en'): {
   authEnabled: boolean;
   needsInitialSetup: boolean;
   hint: string;
@@ -266,7 +299,7 @@ export function getAuthConfig(): {
   return {
     authEnabled: Boolean(cfg.authEnabled),
     needsInitialSetup: Boolean(cfg.needsInitialSetup),
-    hint: cfg.hint || '',
+    hint: localizeAuthHint(cfg.hint || '', locale),
   };
 }
 
@@ -395,18 +428,29 @@ export function completeInitialAuthSetup(options: {
   hint?: string;
   userAgent?: string;
   ip?: string;
+  locale?: ServerLocale;
 }): { authEnabled: boolean; hint: string; newToken: string } {
+  const locale: ServerLocale = options.locale ?? 'en';
   const cfg = readAuthConfigFile();
   if (!cfg.needsInitialSetup) {
-    throw new Error('初期セットアップはすでに完了しています');
+    throw new Error(
+      pickLocale(locale, '初期セットアップはすでに完了しています', 'Initial setup is already complete')
+    );
   }
   const trimmedPwd = typeof options.newPassword === 'string' ? options.newPassword.trim() : '';
   if (options.authEnabled && trimmedPwd.length < 4) {
-    throw new Error('パスワードは4文字以上で設定してください');
+    throw new Error(
+      pickLocale(
+        locale,
+        'パスワードは4文字以上で設定してください',
+        'Password must be at least 4 characters'
+      )
+    );
   }
 
   cfg.authEnabled = options.authEnabled;
   cfg.needsInitialSetup = false;
+  cfg.hasUserPassword = Boolean(options.authEnabled);
   cfg.passwordHash = hashPasswordScrypt(
     options.authEnabled ? trimmedPwd : crypto.randomBytes(24).toString('hex')
   );
@@ -417,8 +461,8 @@ export function completeInitialAuthSetup(options: {
     typeof options.hint === 'string' && options.hint.trim().length > 0
       ? options.hint.trim()
       : options.authEnabled
-        ? 'カスタムパスワード設定済み'
-        : 'ローカル専用（認証無効）';
+        ? 'Custom password configured'
+        : 'Local only (auth disabled)';
 
   const newToken = issueDeviceSessionToken(cfg, {
     userAgent: options.userAgent,
@@ -426,9 +470,23 @@ export function completeInitialAuthSetup(options: {
   });
   return {
     authEnabled: cfg.authEnabled,
-    hint: cfg.hint,
+    hint: localizeAuthHint(cfg.hint, locale),
     newToken,
   };
+}
+
+function hasValidDeviceSessionInConfig(cfg: AuthConfigFile, token: string | undefined | null): boolean {
+  if (!token || typeof token !== 'string' || !token.startsWith('s1.') || !Array.isArray(cfg.sessions)) {
+    return false;
+  }
+  const actualHashBuf = Buffer.from(hashOpaqueToken(token), 'utf8');
+  for (const s of cfg.sessions) {
+    const storedBuf = Buffer.from(s.tokenHash, 'utf8');
+    if (actualHashBuf.length === storedBuf.length && crypto.timingSafeEqual(actualHashBuf, storedBuf)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function updateAuthSettings(options: {
@@ -437,36 +495,83 @@ export function updateAuthSettings(options: {
   hint?: string;
   userAgent?: string;
   ip?: string;
+  currentToken?: string | null;
+  locale?: ServerLocale;
 }): { authEnabled: boolean; hint: string; newToken: string } {
+  const locale: ServerLocale = options.locale ?? 'en';
   const cfg = readAuthConfigFile();
+
+  const hasPasswordInput =
+    typeof options.newPassword === 'string' && options.newPassword.length > 0;
+  const trimmedPwd = hasPasswordInput ? options.newPassword!.trim() : '';
+  if (hasPasswordInput && trimmedPwd.length < 4) {
+    throw new Error(
+      pickLocale(
+        locale,
+        'パスワードは4文字以上で設定してください',
+        'Password must be at least 4 characters'
+      )
+    );
+  }
+
+  const nextAuthEnabled =
+    typeof options.authEnabled === 'boolean' ? options.authEnabled : cfg.authEnabled;
+  const alreadyHasUserPassword =
+    cfg.hasUserPassword !== undefined
+      ? Boolean(cfg.hasUserPassword)
+      : !cfg.needsInitialSetup &&
+        !(
+          !cfg.authEnabled &&
+          (cfg.hint === 'Local only (auth disabled)' || cfg.hint === 'ローカル専用（認証無効）')
+        );
+
+  if (nextAuthEnabled && !hasPasswordInput && !alreadyHasUserPassword) {
+    throw new Error(
+      pickLocale(
+        locale,
+        '認証を有効にするには4文字以上のパスワードを設定してください',
+        'Password must be at least 4 characters to enable authentication'
+      )
+    );
+  }
+
   let rotatedPassword = false;
   if (typeof options.authEnabled === 'boolean') {
     cfg.authEnabled = options.authEnabled;
     cfg.needsInitialSetup = false;
   }
-  if (options.newPassword && options.newPassword.trim().length > 0) {
-    cfg.passwordHash = hashPasswordScrypt(options.newPassword.trim());
+  if (hasPasswordInput) {
+    cfg.passwordHash = hashPasswordScrypt(trimmedPwd);
+    cfg.hasUserPassword = true;
     cfg.secret = crypto.randomBytes(32).toString('hex');
     cfg.sessionBinding = crypto.randomBytes(32).toString('hex');
     cfg.sessions = []; // Revoke all other devices immediately upon password change
     cfg.needsInitialSetup = false;
     rotatedPassword = true;
     if (options.hint === undefined) {
-      cfg.hint = 'カスタムパスワード設定済み';
+      cfg.hint = 'Custom password configured';
     }
   }
   if (options.hint !== undefined) {
     cfg.hint = options.hint;
   }
-  const newToken = rotatedPassword
-    ? issueDeviceSessionToken(cfg, { userAgent: options.userAgent, ip: options.ip })
-    : (() => {
-        writeAuthConfigFile(cfg);
-        return issueDeviceSessionToken(cfg, { userAgent: options.userAgent, ip: options.ip });
-      })();
+
+  let newToken: string;
+  if (rotatedPassword) {
+    newToken = issueDeviceSessionToken(cfg, { userAgent: options.userAgent, ip: options.ip });
+  } else if (hasValidDeviceSessionInConfig(cfg, options.currentToken)) {
+    writeAuthConfigFile(cfg);
+    newToken = options.currentToken!;
+  } else if (cfg.authEnabled) {
+    newToken = issueDeviceSessionToken(cfg, { userAgent: options.userAgent, ip: options.ip });
+  } else {
+    writeAuthConfigFile(cfg);
+    newToken = options.currentToken || '';
+  }
+
   return {
     authEnabled: cfg.authEnabled,
-    hint: cfg.hint,
+    hint: localizeAuthHint(cfg.hint, locale),
     newToken,
   };
 }

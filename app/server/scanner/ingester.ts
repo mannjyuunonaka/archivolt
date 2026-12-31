@@ -8,6 +8,7 @@ import {
 } from '../paths.ts';
 import {
   createFolderWatchers,
+  normalizeWatcherPathKey,
   type FolderWatcherController,
 } from './folderWatcher.ts';
 import { scheduleAutoAiIndexing } from '../aiAutoScheduler.ts';
@@ -19,6 +20,7 @@ import {
   recordTaskError,
   clearTaskError,
 } from '../statusTracker.ts';
+import { lText } from '../i18n.ts';
 import {
   isJellyfinArtworkOrMetadata,
   getMediaType,
@@ -33,12 +35,17 @@ import {
   yieldEventLoop,
 } from './mediaProbe.ts';
 
+export interface IngestSingleFileOptions {
+  preferClientLastModified?: boolean;
+}
+
 export async function ingestSingleFile(
   folderId: number,
   folderRootAbs: string,
   fileAbsPath: string,
   originalName?: string,
-  clientLastModifiedMs?: number | null
+  clientLastModifiedMs?: number | null,
+  options?: IngestSingleFileOptions
 ): Promise<number | null> {
   if (isJellyfinArtworkOrMetadata(fileAbsPath)) return null;
   if (!fs.existsSync(fileAbsPath)) return null;
@@ -60,6 +67,9 @@ export async function ingestSingleFile(
     typeof clientLastModifiedMs === 'number' && isValidTimestampMs(clientLastModifiedMs)
       ? Math.floor(clientLastModifiedMs)
       : null;
+  const preferClientTimestamp = Boolean(
+    options?.preferClientLastModified && validClientMs !== null
+  );
   const mtime = validClientMs ?? Math.floor(stat.mtimeMs);
   const birthMs =
     stat.birthtime && isValidTimestampMs(stat.birthtime.getTime())
@@ -189,14 +199,14 @@ export async function ingestSingleFile(
   if (mediaType === 'image') {
     const [info, exifTakenAt] = await Promise.all([
       processImageFile(fileAbsPath, ext, contentHash),
-      extractImageTakenAt(fileAbsPath),
+      preferClientTimestamp ? Promise.resolve(null) : extractImageTakenAt(fileAbsPath),
     ]);
     width = info.width;
     height = info.height;
     aspectRatio = info.aspectRatio;
     thumbnailPath = info.thumbnailPath;
     previewPath = info.previewPath;
-    if (exifTakenAt) {
+    if (exifTakenAt && !preferClientTimestamp) {
       takenAt = exifTakenAt;
     }
   } else if (mediaType === 'pdf') {
@@ -214,7 +224,7 @@ export async function ingestSingleFile(
     aspectRatio = info.aspectRatio;
     duration = info.duration;
     thumbnailPath = info.thumbnailPath;
-    if (info.takenAt) {
+    if (info.takenAt && !preferClientTimestamp) {
       takenAt = info.takenAt;
     }
   }
@@ -316,17 +326,17 @@ export async function scanAllWatchedFolders(): Promise<ScanProgress> {
   scanState.isScanning = true;
   scanState.processedFiles = 0;
   scanState.totalFiles = 0;
-  scanState.currentFile = 'フォルダ構成を確認中...';
+  scanState.currentFile = 'Checking folder structure...';
   const scanStartedAt = Date.now();
   const scanTaskId = 'scan-active';
   let hadFatalScanError = false;
   startTrackedTask({
     id: scanTaskId,
     type: 'scan',
-    label: 'フォルダスキャン',
+    label: lText('フォルダスキャン', 'Folder Scan'),
     processed: 0,
     total: 0,
-    detail: scanState.currentFile,
+    detail: lText('フォルダ構成を確認中...', 'Checking folder structure...'),
   });
 
   try {
@@ -395,13 +405,27 @@ export async function scanAllWatchedFolders(): Promise<ScanProgress> {
 }
 
 export const uploadIgnoredPaths = new Set<string>();
+const uploadIgnoreTimers = new Map<string, NodeJS.Timeout>();
+
+function escapeSqlLikePrefix(prefix: string): string {
+  return prefix.replace(/[\\%_]/g, '\\$&');
+}
 
 export function markPathAsUploadIngesting(absPath: string): void {
-  const norm = path.normalize(absPath);
-  uploadIgnoredPaths.add(norm);
-  setTimeout(() => {
-    uploadIgnoredPaths.delete(norm);
+  const key = normalizeWatcherPathKey(absPath);
+  const existingTimer = uploadIgnoreTimers.get(key);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+  }
+  uploadIgnoredPaths.add(key);
+  const timer = setTimeout(() => {
+    uploadIgnoreTimers.delete(key);
+    uploadIgnoredPaths.delete(key);
   }, 10000);
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  uploadIgnoreTimers.set(key, timer);
 }
 
 let activeWatcherController: FolderWatcherController | null = null;
@@ -415,6 +439,49 @@ export function stopFolderWatchers(): void {
     activeWatcherController.stop();
     activeWatcherController = null;
   }
+}
+
+export function softDeleteMissingDirectoryRows(folderId: number, relativeDirPath: string): number {
+  const cleaned = normalizeSlashes(relativeDirPath).replace(/^\/+|\/+$/g, '');
+  if (!cleaned) return 0;
+  const likePattern = `${escapeSqlLikePrefix(cleaned)}/%`;
+  const rows = db
+    .prepare(
+      `SELECT id, relative_path, stack_id
+       FROM files
+       WHERE folder_id = ? AND is_deleted = 0 AND relative_path LIKE ? ESCAPE '\\'`
+    )
+    .all(folderId, likePattern) as Array<{
+    id: number;
+    relative_path: string;
+    stack_id: number | null;
+  }>;
+  if (rows.length === 0) return 0;
+
+  const nowIso = new Date().toISOString();
+  const affectedStacks = new Set<number>();
+  const updateStmt = db.prepare(
+    `UPDATE files
+     SET is_deleted = 1,
+         deleted_at = ?,
+         original_path_before_trash = ?
+     WHERE id = ? AND is_deleted = 0`
+  );
+  const tx = db.transaction(() => {
+    for (const row of rows) {
+      updateStmt.run(nowIso, `watcher_unlink:${row.relative_path}`, row.id);
+      if (row.stack_id) affectedStacks.add(row.stack_id);
+    }
+  });
+  tx();
+
+  if (affectedStacks.size > 0) {
+    repairStacksIntegrity(Array.from(affectedStacks), { dissolveSingleMember: false });
+  }
+  console.log(
+    `[Watcher] Soft-deleted ${rows.length} missing file(s) under removed directory: ${cleaned}`
+  );
+  return rows.length;
 }
 
 export function startFolderWatchers(): void {
@@ -434,7 +501,7 @@ export function startFolderWatchers(): void {
   if (watchTargets.length === 0) return;
 
   activeWatcherController = createFolderWatchers(watchTargets, {
-    shouldIgnorePath: (normPath) => uploadIgnoredPaths.has(normPath),
+    shouldIgnorePath: (normPath) => uploadIgnoredPaths.has(normalizeWatcherPathKey(normPath)),
     onFilePresent: async (folderId, rootAbs, filePath) => {
       await ingestSingleFile(folderId, rootAbs, filePath);
       scheduleAutoAiIndexing('watcher', 8000);
@@ -461,6 +528,12 @@ export function startFolderWatchers(): void {
           `[Watcher] Soft-deleted missing file (metadata/tags/vectors preserved): ${relativePath} (id=${row.id})`
         );
       }
+    },
+    onDirMissing: (folderId, _rootAbs, _dirAbsPath, relativeDirPath) => {
+      softDeleteMissingDirectoryRows(folderId, relativeDirPath);
+    },
+    onOverflowRescan: () => {
+      void scanAllWatchedFolders();
     },
   });
 }

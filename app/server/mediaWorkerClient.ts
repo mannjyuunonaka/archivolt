@@ -4,13 +4,33 @@ import { getMediaWorkerIdleMs, resolveWorkerEntry } from './workerPaths.ts';
 interface PendingMediaRequest {
   resolve: (result: { width: number; height: number }) => void;
   reject: (err: Error) => void;
+  timeoutTimer: NodeJS.Timeout | null;
 }
 
-let workerInstance: Worker | null = null;
+interface ActiveMediaWorker {
+  worker: Worker;
+  pending: Map<number, PendingMediaRequest>;
+}
+
+const DEFAULT_MEDIA_TIMEOUT_MS = 60_000;
+const DEFAULT_HEIC_TIMEOUT_MS = 120_000;
+
+let activeWorker: ActiveMediaWorker | null = null;
 let idleTimer: NodeJS.Timeout | null = null;
 let terminatingPromise: Promise<void> | null = null;
+let activeShutdownCount = 0;
 let nextRequestId = 1;
-const pendingRequests = new Map<number, PendingMediaRequest>();
+
+function getMediaRequestTimeoutMs(isHeic: boolean): number {
+  const raw = process.env.ARCHIVOLT_MEDIA_WORKER_TIMEOUT_MS;
+  if (raw && raw.trim() !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.max(50, Math.floor(parsed));
+    }
+  }
+  return isHeic ? DEFAULT_HEIC_TIMEOUT_MS : DEFAULT_MEDIA_TIMEOUT_MS;
+}
 
 function clearIdleTimer(): void {
   if (idleTimer) {
@@ -19,13 +39,26 @@ function clearIdleTimer(): void {
   }
 }
 
+function rejectPendingMap(pending: Map<number, PendingMediaRequest>, err: Error): void {
+  if (pending.size === 0) return;
+  const entries = Array.from(pending.values());
+  pending.clear();
+  for (const entry of entries) {
+    if (entry.timeoutTimer) {
+      clearTimeout(entry.timeoutTimer);
+      entry.timeoutTimer = null;
+    }
+    entry.reject(err);
+  }
+}
+
 function scheduleIdleUnload(): void {
   clearIdleTimer();
   const idleMs = getMediaWorkerIdleMs();
-  if (idleMs <= 0 || !workerInstance) return;
+  if (idleMs <= 0 || !activeWorker) return;
   idleTimer = setTimeout(() => {
     idleTimer = null;
-    if (pendingRequests.size === 0 && workerInstance) {
+    if (activeWorker && activeWorker.pending.size === 0) {
       void terminateMediaWorker('idle');
     }
   }, idleMs);
@@ -35,64 +68,132 @@ function scheduleIdleUnload(): void {
 }
 
 function updateRefState(): void {
-  if (!workerInstance) {
+  if (!activeWorker) {
     clearIdleTimer();
     return;
   }
-  if (pendingRequests.size > 0) {
+  if (activeWorker.pending.size > 0) {
     clearIdleTimer();
-    workerInstance.ref();
+    activeWorker.worker.ref();
   } else {
-    workerInstance.unref();
+    activeWorker.worker.unref();
     scheduleIdleUnload();
   }
 }
 
-export async function terminateMediaWorker(reason = 'shutdown'): Promise<void> {
-  clearIdleTimer();
-  if (terminatingPromise) {
-    await terminatingPromise;
-    return;
+function recycleHungWorker(target: ActiveMediaWorker, err: Error): void {
+  if (activeWorker === target) {
+    clearIdleTimer();
+    activeWorker = null;
   }
-  if (reason === 'idle' && pendingRequests.size > 0) {
-    return;
+  rejectPendingMap(target.pending, err);
+  try {
+    void target.worker.terminate().catch(() => {});
+  } catch {
+    // ignore terminate errors
   }
-  const w = workerInstance;
-  if (!w) return;
-
-  workerInstance = null;
-  terminatingPromise = (async () => {
-    try {
-      await w.terminate();
-    } catch {
-      // ignore terminate errors
-    }
-    if (reason === 'idle') {
-      console.log('[MediaWorker] Unloaded idle media worker');
-    }
-  })().finally(() => {
-    terminatingPromise = null;
-  });
-
-  await terminatingPromise;
 }
 
-function ensureMediaWorker(): Worker {
-  if (workerInstance) return workerInstance;
+export async function terminateMediaWorker(reason = 'shutdown'): Promise<void> {
+  const isShutdown = reason === 'shutdown';
+  if (isShutdown) {
+    activeShutdownCount++;
+  }
+  clearIdleTimer();
+
+  try {
+    while (true) {
+      if (terminatingPromise) {
+        await terminatingPromise;
+        continue;
+      }
+      const current = activeWorker;
+      if (!current) return;
+      if (!isShutdown && current.pending.size > 0) {
+        return;
+      }
+
+      activeWorker = null;
+      const { worker: w, pending: myPending } = current;
+
+      terminatingPromise = (async () => {
+        const shutdownReqId = nextRequestId++;
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            w.off('message', onMsg);
+            w.off('exit', done);
+            resolve();
+          };
+          const onMsg = (msg: Record<string, unknown>) => {
+            if (msg.type === 'response' && Number(msg.requestId) === shutdownReqId) {
+              done();
+            }
+          };
+          const timeout = setTimeout(done, 2000);
+          if (typeof timeout.unref === 'function') {
+            timeout.unref();
+          }
+          w.on('message', onMsg);
+          w.once('exit', done);
+          try {
+            w.postMessage({ type: 'shutdown', requestId: shutdownReqId });
+          } catch {
+            done();
+          }
+        });
+
+        try {
+          await w.terminate();
+        } catch {
+          // ignore terminate errors
+        }
+
+        rejectPendingMap(myPending, new Error(`Media worker terminated (${reason})`));
+
+        if (reason === 'idle') {
+          console.log('[MediaWorker] Unloaded idle media worker');
+        }
+      })().finally(() => {
+        terminatingPromise = null;
+      });
+
+      await terminatingPromise;
+    }
+  } finally {
+    if (isShutdown) {
+      activeShutdownCount = Math.max(0, activeShutdownCount - 1);
+    }
+  }
+}
+
+function ensureMediaWorker(): ActiveMediaWorker {
+  if (activeWorker) return activeWorker;
 
   const { url: workerUrl, execArgv } = resolveWorkerEntry('mediaWorker', import.meta.url);
   const w = new Worker(workerUrl, {
     execArgv,
   });
+  const myPending = new Map<number, PendingMediaRequest>();
+  const instance: ActiveMediaWorker = { worker: w, pending: myPending };
 
   w.on('message', (msg: Record<string, unknown>) => {
     if (msg.type !== 'response') return;
     const requestId = Number(msg.requestId);
-    const pending = pendingRequests.get(requestId);
+    const pending = myPending.get(requestId);
     if (!pending) return;
 
-    pendingRequests.delete(requestId);
-    updateRefState();
+    myPending.delete(requestId);
+    if (pending.timeoutTimer) {
+      clearTimeout(pending.timeoutTimer);
+      pending.timeoutTimer = null;
+    }
+    if (activeWorker === instance) {
+      updateRefState();
+    }
 
     if (msg.ok) {
       pending.resolve({
@@ -104,51 +205,87 @@ function ensureMediaWorker(): Worker {
     }
   });
 
-  const handleFatal = (err: Error) => {
-    if (workerInstance === w) {
+  const handleWorkerFatal = (err: Error) => {
+    if (activeWorker === instance) {
       clearIdleTimer();
-      workerInstance = null;
+      activeWorker = null;
     }
-    for (const [, pending] of pendingRequests.entries()) {
-      pending.reject(err);
-    }
-    pendingRequests.clear();
+    rejectPendingMap(myPending, err);
   };
 
   w.on('error', (err) => {
     console.warn('[MediaWorker] Worker error:', err);
-    handleFatal(err instanceof Error ? err : new Error(String(err)));
+    handleWorkerFatal(err instanceof Error ? err : new Error(String(err)));
   });
 
   w.on('exit', (code) => {
-    if (workerInstance === w) {
-      workerInstance = null;
+    if (activeWorker === instance) {
+      clearIdleTimer();
+      activeWorker = null;
     }
-    if (pendingRequests.size > 0) {
-      handleFatal(new Error(`Media worker exited unexpectedly with code ${code}`));
+    if (myPending.size > 0) {
+      rejectPendingMap(myPending, new Error(`Media worker exited unexpectedly with code ${code}`));
     }
   });
 
-  workerInstance = w;
+  activeWorker = instance;
   updateRefState();
-  return w;
+  return instance;
 }
 
 async function sendMediaRequest(
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  timeoutMs: number
 ): Promise<{ width: number; height: number }> {
-  if (terminatingPromise) {
+  while (terminatingPromise) {
+    if (activeShutdownCount > 0) {
+      throw new Error('Media worker is shutting down');
+    }
     await terminatingPromise;
   }
+  if (activeShutdownCount > 0) {
+    throw new Error('Media worker is shutting down');
+  }
+
   return new Promise((resolve, reject) => {
-    const w = ensureMediaWorker();
+    const instance = ensureMediaWorker();
     const requestId = nextRequestId++;
-    pendingRequests.set(requestId, { resolve, reject });
+
+    const entry: PendingMediaRequest = {
+      resolve,
+      reject,
+      timeoutTimer: null,
+    };
+
+    entry.timeoutTimer = setTimeout(() => {
+      if (!instance.pending.has(requestId)) return;
+      instance.pending.delete(requestId);
+      entry.timeoutTimer = null;
+      const timeoutErr = new Error(`Media worker request timed out after ${timeoutMs}ms`);
+      reject(timeoutErr);
+      recycleHungWorker(instance, timeoutErr);
+    }, timeoutMs);
+    if (typeof entry.timeoutTimer.unref === 'function') {
+      entry.timeoutTimer.unref();
+    }
+
+    instance.pending.set(requestId, entry);
     updateRefState();
-    w.postMessage({
-      ...payload,
-      requestId,
-    });
+
+    try {
+      instance.worker.postMessage({
+        ...payload,
+        requestId,
+      });
+    } catch (err) {
+      instance.pending.delete(requestId);
+      if (entry.timeoutTimer) {
+        clearTimeout(entry.timeoutTimer);
+        entry.timeoutTimer = null;
+      }
+      updateRefState();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 }
 
@@ -156,11 +293,14 @@ export function processStandardImageInWorker(
   filePath: string,
   thumbAbsPath: string
 ): Promise<{ width: number; height: number }> {
-  return sendMediaRequest({
-    type: 'process_standard_image',
-    filePath,
-    thumbAbsPath,
-  });
+  return sendMediaRequest(
+    {
+      type: 'process_standard_image',
+      filePath,
+      thumbAbsPath,
+    },
+    getMediaRequestTimeoutMs(false)
+  );
 }
 
 export function processHeicFallbackInWorker(
@@ -168,10 +308,13 @@ export function processHeicFallbackInWorker(
   thumbAbsPath: string,
   previewAbsPath: string | null
 ): Promise<{ width: number; height: number }> {
-  return sendMediaRequest({
-    type: 'process_heic_fallback',
-    filePath,
-    thumbAbsPath,
-    previewAbsPath,
-  });
+  return sendMediaRequest(
+    {
+      type: 'process_heic_fallback',
+      filePath,
+      thumbAbsPath,
+      previewAbsPath,
+    },
+    getMediaRequestTimeoutMs(true)
+  );
 }

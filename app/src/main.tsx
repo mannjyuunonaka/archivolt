@@ -3,24 +3,31 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App.tsx';
 import { isChunkLoadError } from './utils/lazyWithRetry.ts';
+import { I18nProvider, t } from './i18n/index.ts';
 import './index.css';
 
 // Global error handlers to eliminate blank/white screen
 if (typeof window !== 'undefined') {
   const renderGlobalFallbackError = (message: string, detail: string) => {
     const root = document.getElementById('root');
-    if (root && (!root.innerHTML || root.innerHTML.trim() === '' || root.innerHTML.includes('読み込み中…'))) {
+    if (
+      root &&
+      (!root.innerHTML ||
+        root.innerHTML.trim() === '' ||
+        root.innerHTML.includes('読み込み中…') ||
+        root.innerHTML.includes('Loading…'))
+    ) {
       const escaped = `${message}\n${detail}`.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c));
       root.innerHTML = `
         <div style="min-height:100vh;background:#121214;color:#f87171;padding:24px;font-family:monospace;box-sizing:border-box;user-select:text;-webkit-user-select:text;">
-          <h2 style="font-size:18px;margin-bottom:12px;color:#ef4444;">⚠️ 実行時エラーが発生しました</h2>
+          <h2 style="font-size:18px;margin-bottom:12px;color:#ef4444;">${t('error.runtimeTitle')}</h2>
           <pre id="global-err-pre" style="background:#1e1e24;color:#fca5a5;padding:16px;border-radius:8px;font-size:13px;white-space:pre-wrap;word-break:break-all;user-select:text;-webkit-user-select:text;">${escaped}</pre>
           <div style="margin-top:16px;display:flex;gap:12px;flex-wrap:wrap;">
             <button onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('global-err-pre').innerText)" style="background:#27272a;color:#e4e4e7;border:1px solid #3f3f46;padding:10px 18px;border-radius:6px;cursor:pointer;font-weight:bold;">
-              📋 エラー内容をコピー
+              ${t('error.copyDetails')}
             </button>
             <button onclick="localStorage.clear();window.location.href=window.location.pathname;" style="background:#2563eb;color:#fff;border:none;padding:10px 20px;border-radius:6px;cursor:pointer;font-weight:bold;">
-              設定をクリアして再起動
+              ${t('error.clearAndReload')}
             </button>
           </div>
         </div>
@@ -34,7 +41,7 @@ if (typeof window !== 'undefined') {
       event.filename ? `File: ${event.filename}:${event.lineno}:${event.colno}` : '',
       event.error?.stack ? `\nStack:\n${event.error.stack}` : '',
     ].join('');
-    renderGlobalFallbackError(event.message || 'Unknown Error', detail);
+    renderGlobalFallbackError(event.message || t('common.unknownError'), detail);
   });
 
   window.addEventListener('unhandledrejection', (event) => {
@@ -119,7 +126,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
 
   render() {
     if (this.state.hasError) {
-      const errorString = this.state.error?.toString() || '不明なエラーが発生しました';
+      const errorString = this.state.error?.toString() || t('common.unknownError');
       const isChunkError = isChunkLoadError(this.state.error);
       const stack = this.state.error?.stack || '';
       const componentStack = this.state.errorInfo?.componentStack || '';
@@ -155,8 +162,8 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
               }}>
                 <span>⚠️</span>
                 {isChunkError
-                  ? '画面更新後のキャッシュ不一致を検出しました'
-                  : 'コンポーネント描画エラーが発生しました'}
+                  ? t('error.chunkUpdateTitle')
+                  : t('error.boundaryTitle')}
               </h2>
 
               <button
@@ -178,7 +185,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
                 }}
               >
                 <span>{this.state.copied ? '✓' : '📋'}</span>
-                <span>{this.state.copied ? 'コピーしました！' : 'エラー内容をコピー'}</span>
+                <span>{this.state.copied ? t('common.copied') : t('error.copyDetails')}</span>
               </button>
             </div>
 
@@ -236,7 +243,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
                   fontWeight: 600
                 }}
               >
-                再読み込み
+                {t('error.reloadPage')}
               </button>
               <button
                 type="button"
@@ -254,7 +261,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
                   fontSize: '13px'
                 }}
               >
-                設定キャッシュをクリアして再起動
+                {t('error.resetSettings')}
               </button>
             </div>
           </div>
@@ -267,8 +274,10 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, E
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <RootErrorBoundary>
-      <App />
-    </RootErrorBoundary>
+    <I18nProvider>
+      <RootErrorBoundary>
+        <App />
+      </RootErrorBoundary>
+    </I18nProvider>
   </React.StrictMode>
 );

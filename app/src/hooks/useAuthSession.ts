@@ -1,10 +1,12 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { getClientErrorMessage } from '../types.ts';
+import { t, useI18n } from '../i18n/index.ts';
 
 /**
  * 認証ステータス・ログイン・初期セットアップ・ログアウト管理フック
  */
 export function useAuthSession() {
+  const { locale } = useI18n();
   const [authChecked, setAuthChecked] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [needsInitialSetup, setNeedsInitialSetup] = useState(false);
@@ -12,6 +14,7 @@ export function useAuthSession() {
   const [authHint, setAuthHint] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState('');
+  const lastFetchedLocaleRef = useRef(locale);
 
   const checkAuthStatus = useCallback(async () => {
     try {
@@ -34,6 +37,14 @@ export function useAuthSession() {
     void checkAuthStatus();
   }, [checkAuthStatus]);
 
+  useEffect(() => {
+    if (lastFetchedLocaleRef.current === locale) return;
+    lastFetchedLocaleRef.current = locale;
+    if (authChecked && !authenticated) {
+      void checkAuthStatus();
+    }
+  }, [locale, authChecked, authenticated, checkAuthStatus]);
+
   const handleLoginSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
@@ -49,13 +60,13 @@ export function useAuthSession() {
           error?: string;
         } | null;
         if (!res.ok || !data?.ok) {
-          setLoginError(data?.error || 'パスワードが正しくありません');
+          setLoginError(data?.error || t('hook.authInvalidPassword'));
           return;
         }
         setPasswordInput('');
         setAuthenticated(true);
       } catch (err: unknown) {
-        setLoginError(getClientErrorMessage(err, 'ログイン処理中にエラーが発生しました'));
+        setLoginError(getClientErrorMessage(err, t('hook.authLoginError')));
       }
     },
     [passwordInput]
@@ -82,7 +93,7 @@ export function useAuthSession() {
           error?: string;
         } | null;
         if (!res.ok || !data?.ok) {
-          setLoginError(data?.error || '初期セットアップに失敗しました');
+          setLoginError(data?.error || t('hook.authSetupFailed'));
           return;
         }
         setNeedsInitialSetup(false);
@@ -90,7 +101,7 @@ export function useAuthSession() {
         setAuthHint(String(data.hint || ''));
         setAuthenticated(true);
       } catch (err: unknown) {
-        setLoginError(getClientErrorMessage(err, '初期セットアップ中にエラーが発生しました'));
+        setLoginError(getClientErrorMessage(err, t('hook.authSetupError')));
       }
     },
     []

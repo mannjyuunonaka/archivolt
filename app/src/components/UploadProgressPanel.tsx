@@ -17,16 +17,21 @@ import {
 } from 'lucide-react';
 import type { UploadQueueItem, UseUploadQueueReturn } from '../hooks/useUploadQueue.ts';
 import { formatDownloadBytes } from '../utils/downloadHelper.ts';
+import { useI18n, t as translate } from '../i18n/index.ts';
 
 function formatEta(seconds: number | null): string {
   if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) return '';
-  if (seconds < 60) return `残り約 ${seconds} 秒`;
+  if (seconds < 60) return translate('upload.etaSec', { s: seconds });
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
-  if (mins < 60) return secs > 0 ? `残り約 ${mins} 分 ${secs} 秒` : `残り約 ${mins} 分`;
+  if (mins < 60) {
+    return secs > 0
+      ? translate('upload.etaMinSec', { m: mins, s: secs })
+      : translate('upload.etaMin', { m: mins });
+  }
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
-  return `残り約 ${hours} 時間 ${remMins} 分`;
+  return translate('upload.etaHourMin', { h: hours, m: remMins });
 }
 
 function getFileTypeIcon(filename: string) {
@@ -49,6 +54,7 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
   queue,
   compact = false,
 }) => {
+  const { t } = useI18n();
   const { items, summary, cancelItem, cancelAll, retryItem, retryFailed, clearFinished } = queue;
   const hasRetryable = summary.failedCount > 0 || summary.canceledCount > 0;
   const hasFinished = summary.doneCount > 0 || hasRetryable;
@@ -72,13 +78,13 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
             <span className="text-xs sm:text-sm font-bold text-white truncate">
               {summary.isUploading
                 ? summary.currentItem?.status === 'processing'
-                  ? `サーバー処理中（サムネイル・解析）… (${summary.doneCount}/${summary.totalCount} 件完了)`
-                  : `アップロード中 (${summary.doneCount}/${summary.totalCount} 件完了)`
+                  ? t('upload.serverProcessing', { done: summary.doneCount, total: summary.totalCount })
+                  : t('upload.uploadingSummary', { done: summary.doneCount, total: summary.totalCount })
                 : summary.failedCount > 0
-                ? `${summary.doneCount}/${summary.totalCount} 件完了（${summary.failedCount} 件失敗）`
+                ? t('upload.doneWithFailed', { done: summary.doneCount, total: summary.totalCount, failed: summary.failedCount })
                 : summary.canceledCount > 0
-                ? `${summary.doneCount}/${summary.totalCount} 件完了（${summary.canceledCount} 件キャンセル）`
-                : `全 ${summary.doneCount} 件のアップロードが完了しました`}
+                ? t('upload.doneWithCanceled', { done: summary.doneCount, total: summary.totalCount, canceled: summary.canceledCount })
+                : t('upload.allDone', { done: summary.doneCount })}
             </span>
           </div>
           <span className="text-xs font-mono font-bold text-blue-300 tabular-nums-ui shrink-0">
@@ -118,7 +124,7 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
                 className="px-2 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
-                失敗/中断を再試行
+                {t('upload.retryFailed')}
               </button>
             )}
             {summary.isUploading && (
@@ -128,7 +134,7 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
                 className="px-2 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-200 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <Ban className="w-3 h-3" />
-                すべて中止
+                {t('upload.cancelAll')}
               </button>
             )}
             {!summary.isUploading && hasFinished && (
@@ -138,7 +144,7 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
                 className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3 h-3" />
-                履歴をクリア
+                {t('upload.clearHistory')}
               </button>
             )}
           </div>
@@ -146,7 +152,7 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
 
         {summary.isUploading && (
           <p className="text-[10px] text-zinc-400/90 leading-relaxed">
-            ※ ウィンドウを閉じても裏で転送は継続します。iPad / モバイルでは転送完了までブラウザを開いたままにしてください。
+            {t('upload.backgroundHint')}
           </p>
         )}
       </div>
@@ -177,6 +183,7 @@ interface UploadQueueRowProps {
 }
 
 const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCancel, onRetry }) => {
+  const { t } = useI18n();
   const canCancel = item.status === 'queued' || item.status === 'uploading';
   const canRetry = item.status === 'error' || item.status === 'canceled';
 
@@ -185,40 +192,40 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
       case 'queued':
         return (
           <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-medium shrink-0">
-            待機中
+            {t('upload.status.queued')}
           </span>
         );
       case 'uploading':
         return (
           <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px] font-mono font-bold tabular-nums-ui shrink-0">
-            転送中 {item.progress}%
+            {t('upload.status.uploading', { pct: item.progress })}
           </span>
         );
       case 'processing':
         return (
           <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px] font-semibold flex items-center gap-1 shrink-0">
             <Loader2 className="w-2.5 h-2.5 animate-spin" />
-            処理中
+            {t('upload.status.processing')}
           </span>
         );
       case 'done':
         return (
           <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold flex items-center gap-1 shrink-0">
             <CheckCircle2 className="w-2.5 h-2.5" />
-            完了
+            {t('upload.status.done')}
           </span>
         );
       case 'error':
         return (
           <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-semibold flex items-center gap-1 shrink-0">
             <AlertCircle className="w-2.5 h-2.5" />
-            失敗
+            {t('upload.status.error')}
           </span>
         );
       case 'canceled':
         return (
           <span className="px-1.5 py-0.5 rounded bg-zinc-700/70 text-zinc-300 text-[10px] font-medium shrink-0">
-            中止
+            {t('upload.status.canceled')}
           </span>
         );
     }
@@ -251,8 +258,8 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
             <button
               type="button"
               onClick={onCancel}
-              title="このファイルのアップロードを中止"
-              aria-label={`${item.filename} を中止`}
+              title={t('upload.cancelFileTitle')}
+              aria-label={t('upload.cancelFileAria', { name: item.filename })}
               className="p-1 rounded bg-zinc-800 hover:bg-rose-500/30 text-zinc-400 hover:text-rose-200 transition-colors cursor-pointer"
             >
               <X className="w-3 h-3" />
@@ -262,12 +269,12 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
             <button
               type="button"
               onClick={onRetry}
-              title="このファイルを再試行"
-              aria-label={`${item.filename} を再試行`}
+              title={t('upload.retryFileTitle')}
+              aria-label={t('upload.retryFileAria', { name: item.filename })}
               className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 text-[10px] font-semibold flex items-center gap-0.5 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-2.5 h-2.5" />
-              再試行
+              {t('common.retry')}
             </button>
           )}
         </div>
@@ -289,7 +296,7 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
           <div className="flex items-center justify-between text-[10px] text-zinc-400 tabular-nums-ui">
             <span>
               {item.status === 'processing'
-                ? 'サーバー側でハッシュ計算・サムネイル生成中…'
+                ? t('upload.processingDetail')
                 : `${formatDownloadBytes(item.loaded)} / ${formatDownloadBytes(item.size)}`}
             </span>
           </div>
@@ -316,6 +323,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
   isModalOpen,
   onOpenModal,
 }) => {
+  const { t } = useI18n();
   const { items, summary, clearFinished, retryFailed } = queue;
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -371,7 +379,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
               type="button"
               onClick={() => setIsExpanded(true)}
               className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
-              title="タップしてアップロード詳細を表示"
+              title={t('upload.pillTitle')}
             >
               {summary.isUploading ? (
                 <Loader2 className="w-4 h-4 text-blue-400 animate-spin shrink-0" />
@@ -384,12 +392,12 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
               <div className="min-w-0">
                 <div className="text-xs font-bold text-white truncate tabular-nums-ui">
                   {summary.isUploading
-                    ? `アップロード ${summary.doneCount}/${summary.totalCount} (${summary.overallPercent}%)`
+                    ? t('upload.pillUploading', { done: summary.doneCount, total: summary.totalCount, pct: summary.overallPercent })
                     : summary.failedCount > 0
-                    ? `${summary.doneCount}/${summary.totalCount} 完了・${summary.failedCount} 件失敗`
+                    ? t('upload.pillFailed', { done: summary.doneCount, total: summary.totalCount, failed: summary.failedCount })
                     : summary.canceledCount > 0
-                    ? `${summary.doneCount}/${summary.totalCount} 完了（中止あり）`
-                    : `${summary.doneCount} 件のアップロード完了`}
+                    ? t('upload.pillCanceled', { done: summary.doneCount, total: summary.totalCount })
+                    : t('upload.pillDone', { done: summary.doneCount })}
                 </div>
                 {summary.isUploading && summary.currentItem && (
                   <div className="text-[10px] text-zinc-400 truncate max-w-[190px] sm:max-w-[240px]">
@@ -406,7 +414,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
                 onClick={retryFailed}
                 className="px-2 py-1 rounded-md bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 text-[10px] font-bold shrink-0 cursor-pointer"
               >
-                再試行
+                {t('common.retry')}
               </button>
             )}
 
@@ -414,7 +422,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
               <button
                 type="button"
                 onClick={clearFinished}
-                aria-label="アップロード通知を閉じる"
+                aria-label={t('upload.dismissNotification')}
                 className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -437,7 +445,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
           <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#2c2c34]">
             <div className="flex items-center gap-1.5 text-xs font-bold text-white">
               <Upload className="w-3.5 h-3.5 text-blue-400" />
-              <span>バックグラウンド・アップロード</span>
+              <span>{t('upload.bgPanelTitle')}</span>
             </div>
             <div className="flex items-center gap-1">
               <button
@@ -446,17 +454,17 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
                   setIsExpanded(false);
                   onOpenModal();
                 }}
-                title="アップロードウィンドウを開く"
+                title={t('upload.openWindowTitle')}
                 className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <Maximize2 className="w-3 h-3" />
-                <span>ウィンドウ</span>
+                <span>{t('upload.openWindowLabel')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsExpanded(false)}
-                aria-label="折りたたむ"
-                title="コンパクト表示に折りたたむ"
+                aria-label={t('upload.collapseAria')}
+                title={t('upload.collapseTitle')}
                 className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <ChevronUp className="w-4 h-4" />

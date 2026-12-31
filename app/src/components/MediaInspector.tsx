@@ -15,6 +15,7 @@ import {
 import type { MediaFileItem, TagItem, FileTagBadge } from '../types.ts';
 import { HierarchicalTagPicker } from './HierarchicalTagPicker.tsx';
 import { formatDuration } from './VirtualMediaGrid.tsx';
+import { useI18n } from '../i18n/index.ts';
 
 export interface MediaInspectorProps {
   file: MediaFileItem;
@@ -41,6 +42,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
   className = '',
   tagWeightMap,
 }) => {
+  const { t } = useI18n();
   const [showTagPicker, setShowTagPicker] = useState(false);
 
   const attachedTagIds = useMemo(() => {
@@ -72,7 +74,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
       {/* 1. Favorite Toggle */}
       {onToggleFavorite && (
         <div className="flex items-center justify-between pb-3 border-b border-[#2e2e34]">
-          <span className="text-xs font-semibold text-zinc-400">お気に入り</span>
+          <span className="text-xs font-semibold text-zinc-400">{t('lightbox.favorite')}</span>
           <button
             type="button"
             onClick={() => void onToggleFavorite(file.id, !Boolean(file.is_favorite))}
@@ -87,7 +89,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
                 file.is_favorite ? 'text-amber-400 fill-amber-400' : 'text-zinc-400'
               }`}
             />
-            <span>{file.is_favorite ? 'お気に入り済み' : 'お気に入りに追加'}</span>
+            <span>{file.is_favorite ? t('inspector.favorited') : t('inspector.addFavorite')}</span>
           </button>
         </div>
       )}
@@ -97,7 +99,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
         <div className="space-y-2">
           <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
             <Pin className="w-3.5 h-3.5" />
-            ピン留めタグ (ワンタップ付与/解除)
+            {t('inspector.pinnedTagsHeading')}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {pinnedTags.map((tag) => {
@@ -131,7 +133,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
         <div className="flex items-center justify-between">
           <div className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
             <TagIcon className="w-3.5 h-3.5 text-blue-400" />
-            <span>付与中タグ ({file.tags?.length || 0})</span>
+            <span>{t('inspector.attachedTagsHeading', { count: file.tags?.length || 0 })}</span>
           </div>
           <button
             type="button"
@@ -139,7 +141,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
             className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 text-xs font-semibold flex items-center gap-1 transition-colors shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{showTagPicker ? 'ピッカーを閉じる' : 'タグを追加'}</span>
+            <span>{showTagPicker ? t('inspector.closePicker') : t('inspector.addTag')}</span>
           </button>
         </div>
 
@@ -152,7 +154,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
                 type="button"
                 onClick={() => void handleToggleSingleTag(tag.id)}
                 className="px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 bg-blue-600/30 text-blue-200 border border-blue-500/40 hover:bg-rose-600/30 hover:border-rose-500/40 hover:text-rose-200 transition-colors group"
-                title="クリックでタグ解除"
+                title={t('inspector.clickToRemoveTag')}
               >
                 <span
                   className="w-2 h-2 rounded-full"
@@ -164,7 +166,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
             ))
           ) : (
             <span className="text-xs text-zinc-500 italic py-1 px-1">
-              タグは設定されていません（「タグを追加」から選択）
+              {t('inspector.noTagsAssigned')}
             </span>
           )}
         </div>
@@ -177,7 +179,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
               assignedTagIds={attachedTagIds}
               onToggleTag={handleToggleSingleTag}
               onClose={() => setShowTagPicker(false)}
-              title="タグの付与・解除"
+              title={t('inspector.tagPickerTitle')}
               className="w-full shadow-xl"
             />
           </div>
@@ -186,7 +188,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
 
       {/* 4. File Metadata (PC横画面向け・縦画面/モバイルでは非表示) */}
       <div className="pt-3 border-t border-[#2e2e34] space-y-2 text-xs text-zinc-400 max-lg:hidden portrait:hidden">
-        <div className="font-semibold text-zinc-300">ファイル情報</div>
+        <div className="font-semibold text-zinc-300">{t('inspector.fileInfo')}</div>
         <div className="flex items-center gap-2">
           <Folder className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
           <span className="truncate" title={file.relative_path}>
@@ -197,7 +199,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
           <Maximize2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
           <span>
             {file.width} × {file.height} px
-            {file.aspect_ratio ? ` (比率 ${file.aspect_ratio})` : ''}
+            {file.aspect_ratio ? ` (${t('inspector.aspectRatio', { ratio: file.aspect_ratio })})` : ''}
             {file.media_type === 'video' && file.duration ? ` • ${formatDuration(file.duration)}` : ''}
           </span>
         </div>
@@ -220,7 +222,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
             className="w-full py-2 px-3 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/50 text-violet-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-            <span>AI類似検索（構図・絵柄）</span>
+            <span>{t('inspector.aiSimilarShort')}</span>
           </button>
         </div>
       )}
@@ -234,7 +236,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
             className="w-full py-2 px-3 rounded-lg bg-rose-950/30 hover:bg-rose-900/40 border border-rose-800/40 text-rose-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-            <span>ゴミ箱に移動</span>
+            <span>{t('inspector.moveToTrash')}</span>
           </button>
         </div>
       )}

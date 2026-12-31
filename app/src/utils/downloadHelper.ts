@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.ts';
+
 export interface BatchDownloadPrepareResult {
   mode: 'single' | 'zip';
   fileId?: number;
@@ -64,7 +66,7 @@ export async function prepareAndDownloadBatchMedia(
     new Set(fileIds.filter((id) => Number.isInteger(id) && id > 0))
   );
   if (normalizedIds.length === 0) {
-    throw new Error('ダウンロードするファイルが選択されていません');
+    throw new Error(t('download.noFilesSelected'));
   }
 
   const res = await fetch('/api/media/batch-download/prepare', {
@@ -77,7 +79,7 @@ export async function prepareAndDownloadBatchMedia(
   });
 
   if (!res.ok) {
-    let message = `ダウンロード準備に失敗しました (${res.status})`;
+    let message = t('download.prepareFailed', { status: res.status });
     try {
       const errData = (await res.json()) as { error?: string };
       if (errData?.error) message = errData.error;

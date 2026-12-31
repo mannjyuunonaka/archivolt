@@ -16,6 +16,7 @@ import { WatchedFoldersTab } from './folderManager/WatchedFoldersTab.tsx';
 import { SystemStatusTab } from './folderManager/SystemStatusTab.tsx';
 import { MaintenanceHealthTab } from './folderManager/MaintenanceHealthTab.tsx';
 import { BackupsAndAuthTab } from './folderManager/BackupsAndAuthTab.tsx';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface FolderManagerModalProps {
   isOpen: boolean;
@@ -44,6 +45,7 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
   onTriggerScan,
   onRefreshAll,
 }) => {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<'folders' | 'system' | 'maintenance' | 'backup'>(
     'folders'
   );
@@ -58,7 +60,7 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
           <div className="flex items-center gap-2">
             <HardDrive className="w-5 h-5 text-emerald-400" />
             <h3 className="text-base font-bold text-white">
-              Archivolt 設定・ストレージ保守・バックアップ管理
+              {t('folderMgr.title')}
             </h3>
           </div>
           <button
@@ -82,7 +84,7 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
             }`}
           >
             <HardDrive className="w-3.5 h-3.5" />
-            <span>📁 監視フォルダ</span>
+            <span>{t('folderMgr.tabFolders')}</span>
           </button>
           <button
             type="button"
@@ -94,7 +96,7 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
             }`}
           >
             <Server className="w-3.5 h-3.5" />
-            <span>⚡ システム状態・リソース</span>
+            <span>{t('folderMgr.tabSystem')}</span>
           </button>
           <button
             type="button"
@@ -106,7 +108,7 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
-            <span>🩺 保守・健康診断</span>
+            <span>{t('folderMgr.tabMaintenance')}</span>
           </button>
           <button
             type="button"
@@ -118,7 +120,7 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
             }`}
           >
             <Database className="w-3.5 h-3.5" />
-            <span>💾 バックアップ</span>
+            <span>{t('folderMgr.tabBackup')}</span>
           </button>
         </div>
 

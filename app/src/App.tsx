@@ -182,6 +182,7 @@ export const App: React.FC = () => {
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
   const [isViewerSettingsOpen, setIsViewerSettingsOpen] = useState(false);
+  const [isAiHubOpen, setIsAiHubOpen] = useState(false);
   const [viewerSettingsInitialTab, setViewerSettingsInitialTab] = useState<
     'gestures' | 'shortcuts' | 'ai'
   >('gestures');
@@ -379,6 +380,8 @@ export const App: React.FC = () => {
 
   const {
     tagMap,
+    baseQueryMatcher,
+    activeGalleryFilterMatcher,
     bookshelfData,
     bookshelfAxisTopItems,
     displayFiles,
@@ -393,6 +396,7 @@ export const App: React.FC = () => {
     files,
     tags,
     query,
+    selectedIds,
     shuffleSeed,
     isBookshelfMode,
     bookshelfAxis,
@@ -494,6 +498,8 @@ export const App: React.FC = () => {
     setTags,
     tagMap,
     query,
+    baseQueryMatcher,
+    activeGalleryFilterMatcher,
     selectedIds,
     setSelectedIds,
     lastSelectedId,
@@ -567,6 +573,20 @@ export const App: React.FC = () => {
     setActionToast,
   });
 
+  const hasAnyModalOpen =
+    isUploadOpen ||
+    isSaveSmartOpen ||
+    isFolderModalOpen ||
+    isMergeModalOpen ||
+    isBookMetaModalOpen ||
+    isAiHubOpen ||
+    isViewerSettingsOpen ||
+    isDuplicateModalOpen ||
+    Boolean(aiSimilarTargetFile) ||
+    Boolean(stackManagerTargetFile) ||
+    tagCropModal.isOpen ||
+    Boolean(externalEditingTag);
+
   const {
     selectedFilesCache,
     isAllSelected,
@@ -585,11 +605,7 @@ export const App: React.FC = () => {
     cleanupUnselectedDanglingFiles,
     handleToggleFavorite,
     previewFile,
-    isUploadOpen,
-    isSaveSmartOpen,
-    isFolderModalOpen,
-    isMergeModalOpen,
-    isBookMetaModalOpen,
+    hasAnyModalOpen,
   });
 
   // View Navigation & Filter Handlers
@@ -895,7 +911,7 @@ export const App: React.FC = () => {
         onDeleteTagOptimistic={tagManager.deleteTagOptimistic}
         onOpenFolderModal={handleOpenFolderModal}
         onOpenDuplicateModal={handleOpenDuplicateModal}
-        onOpenAiSettings={() => openViewerSettings('ai')}
+        onOpenAiSettings={() => setIsAiHubOpen(true)}
         aiBatchStatus={aiBatchStatus}
         onOpenMergeModal={(tagId) => handleOpenMergeModal([tagId])}
         activePage={activePage}
@@ -970,6 +986,7 @@ export const App: React.FC = () => {
           setIsBookshelfMode={setIsBookshelfMode}
           onOpenUploadModal={handleOpenUploadModalBtn}
           onOpenFolderModal={handleOpenFolderModal}
+          onOpenAiHub={() => setIsAiHubOpen(true)}
           onOpenViewerSettings={openViewerSettings}
           authEnabled={authEnabled}
           onLogout={handleLogout}
@@ -1056,6 +1073,7 @@ export const App: React.FC = () => {
               onReorderTagsOptimistic={tagManager.reorderTagsOptimistic}
               onRenameTagOptimistic={tagManager.renameTagOptimistic}
               onDeleteTagOptimistic={tagManager.deleteTagOptimistic}
+              onBatchColorTagsOptimistic={tagManager.batchColorTagsOptimistic}
               onUndo={tagManager.handleUndo}
               onUpdateTag={handleUpdateTag}
             />
@@ -1179,6 +1197,8 @@ export const App: React.FC = () => {
               onVisibleRangeChange={handleVisibleRangeChange}
               bookshelfSections={bookshelfData?.sections ?? null}
               onClickBookshelfHeader={handleClickBookshelfHeader}
+              activePreviewFileId={previewFile?.id ?? null}
+              activePreviewStackId={previewFile?.stack_id ?? null}
             />
 
             <BatchActionDock
@@ -1221,15 +1241,6 @@ export const App: React.FC = () => {
           isModalOpen={isUploadOpen}
           onOpenModal={() => setIsUploadOpen(true)}
         />
-
-        {actionToast && (
-          <ActionToast
-            message={actionToast.message}
-            undo={actionToast.undo}
-            onClose={() => setActionToast(null)}
-            duration={3000}
-          />
-        )}
 
         <SubBarTagContextMenuOverlay
           menu={subBarTagContextMenu}
@@ -1290,6 +1301,19 @@ export const App: React.FC = () => {
         isViewerSettingsOpen={isViewerSettingsOpen}
         setIsViewerSettingsOpen={setIsViewerSettingsOpen}
         viewerSettingsInitialTab={viewerSettingsInitialTab}
+        isAiHubOpen={isAiHubOpen}
+        setIsAiHubOpen={setIsAiHubOpen}
+        onRunTagAiSearch={(tagName, includeAlreadyTagged) => {
+          const formattedQuery = `#${tagName}`;
+          setAiSearchInput(formattedQuery);
+          setAiSearchIncludeAlreadyTagged(includeAlreadyTagged);
+          void runAiNaturalLanguageSearch(
+            formattedQuery,
+            undefined,
+            false,
+            includeAlreadyTagged
+          );
+        }}
         aiSimilarTargetFile={aiSimilarTargetFile}
         setAiSimilarTargetFile={setAiSimilarTargetFile}
         tagCropModal={tagCropModal}
@@ -1297,6 +1321,7 @@ export const App: React.FC = () => {
         setExternalEditingTag={setExternalEditingTag}
         setActionToast={setActionToast}
         showToast={showToast}
+        fetchTags={fetchTags}
         refreshAll={refreshAll}
         handleUpdateTag={handleUpdateTag}
         handleLoadMore={handleLoadMore}
@@ -1324,6 +1349,15 @@ export const App: React.FC = () => {
         handleTriggerScan={handleTriggerScan}
         handleAiStatusSync={handleAiStatusSync}
       />
+
+      {actionToast && (
+        <ActionToast
+          message={actionToast.message}
+          undo={actionToast.undo}
+          onClose={() => setActionToast(null)}
+          duration={3000}
+        />
+      )}
     </div>
   );
 };

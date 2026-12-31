@@ -14,6 +14,12 @@ import {
   finishTrackedTask,
   recordTaskError,
 } from '../statusTracker.ts';
+import { lText, pickLocale, resolveRequestLocale } from '../i18n.ts';
+import { chunkArray, parsePositiveInt, SQL_IN_CHUNK_SIZE } from './utils.ts';
+import { attachTagsWithHierarchy } from './tags.ts';
+import { invalidateTagPrototypeCache } from '../tagAiSearch.ts';
+import { invalidateDomainCenteringCache } from '../aiDomainCentering.ts';
+import { invalidateWdCorrelationCache } from '../wdCorrelationLearner.ts';
 
 const router = express.Router();
 
@@ -23,9 +29,7 @@ function loadTagsMapForFileIds(fileIds: number[]): Map<number, TagBadge[]> {
   const fileTagMap = new Map<number, TagBadge[]>();
   if (fileIds.length === 0) return fileTagMap;
   const uniqueIds = Array.from(new Set(fileIds));
-  const CHUNK_SIZE = 500;
-  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
-    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+  for (const chunk of chunkArray(uniqueIds, SQL_IN_CHUNK_SIZE)) {
     const ph = chunk.map(() => '?').join(',');
     const rows = db
       .prepare(
@@ -48,7 +52,7 @@ function loadTagsMapForFileIds(fileIds: number[]): Map<number, TagBadge[]> {
 }
 
 // 全件または指定件数の未計算 pHash を一括計算するエンドポイント
-router.post('/system/phash-batch-compute', async (_req, res) => {
+router.post('/system/phash-batch-compute', async (req, res) => {
   const phashTaskId = 'phash-batch';
   try {
     const unhashed = db
@@ -70,10 +74,13 @@ router.post('/system/phash-batch-compute', async (_req, res) => {
       startTrackedTask({
         id: phashTaskId,
         type: 'thumbnail',
-        label: '類似画像指紋(pHash)解析',
+        label: lText('類似画像指紋(pHash)解析', 'Computing perceptual hashes (pHash)'),
         processed: 0,
         total: unhashed.length,
-        detail: `${unhashed.length}件を解析中...`,
+        detail: lText(
+          `${unhashed.length}件を解析中...`,
+          `Analyzing ${unhashed.length} items...`
+        ),
       });
       const updateStmt = db.prepare('UPDATE files SET phash = ? WHERE id = ?');
       const results: Array<{ id: number; phash: string }> = [];
@@ -127,7 +134,13 @@ router.post('/system/phash-batch-compute', async (_req, res) => {
   } catch (err: unknown) {
     recordTaskError('phash', err);
     console.error('[pHash Batch] Error:', err);
-    res.status(500).json({ error: 'Batch compute failed' });
+    res.status(500).json({
+      error: pickLocale(
+        resolveRequestLocale(req),
+        'pHash 一括計算に失敗しました',
+        'Batch compute failed'
+      ),
+    });
   } finally {
     finishTrackedTask(phashTaskId);
   }
@@ -137,6 +150,7 @@ router.post('/system/phash-batch-compute', async (_req, res) => {
 // mode: 'all' | 'hash' | 'datetime' で検出方式を切り替え可能
 router.get('/system/duplicate-pairs', async (req, res) => {
   try {
+    const locale = resolveRequestLocale(req);
     const rawThreshold = req.query.threshold !== undefined ? Number(req.query.threshold) : 10;
     const maxThreshold = isNaN(rawThreshold) ? 10 : rawThreshold;
     const rawMode = String(req.query.mode || 'all').toLowerCase();
@@ -260,7 +274,15 @@ router.get('/system/duplicate-pairs', async (req, res) => {
       for (const matching of hashBuckets.values()) {
         if (exactCount >= exactLimit) break;
         if (matching.length >= 2) {
-          if (tryAddPair(matching[0], matching[1], 0, 'exact', '完全同一ハッシュ')) {
+          if (
+            tryAddPair(
+              matching[0],
+              matching[1],
+              0,
+              'exact',
+              pickLocale(locale, '完全同一ハッシュ', 'Exact hash match')
+            )
+          ) {
             exactCount++;
           }
         }
@@ -314,7 +336,11 @@ router.get('/system/duplicate-pairs', async (req, res) => {
                   candidates[j],
                   0,
                   'icloud',
-                  `撮影日時一致 (${candidates[i].taken_at})`
+                  pickLocale(
+                    locale,
+                    `撮影日時一致 (${candidates[i].taken_at})`,
+                    `Matching capture time (${candidates[i].taken_at})`
+                  )
                 )
               ) {
                 icloudCount++;
@@ -352,7 +378,11 @@ router.get('/system/duplicate-pairs', async (req, res) => {
               matching[1],
               0,
               'icloud',
-              `ファイル容量完全一致 (${(fileSize / 1024).toFixed(1)} KB)`
+              pickLocale(
+                locale,
+                `ファイル容量完全一致 (${(fileSize / 1024).toFixed(1)} KB)`,
+                `Exact file size match (${(fileSize / 1024).toFixed(1)} KB)`
+              )
             )
           ) {
             icloudCount++;
@@ -395,7 +425,15 @@ router.get('/system/duplicate-pairs', async (req, res) => {
 
         for (let i = 0; i < matching.length; i++) {
           for (let j = i + 1; j < matching.length; j++) {
-            if (tryAddPair(matching[i], matching[j], 0, 'phash', 'pHash完全一致 (差異: 0 bit)')) {
+            if (
+              tryAddPair(
+                matching[i],
+                matching[j],
+                0,
+                'phash',
+                pickLocale(locale, 'pHash完全一致 (差異: 0 bit)', 'Exact pHash match (0 bit diff)')
+              )
+            ) {
               phashCount++;
               break;
             }
@@ -422,7 +460,11 @@ router.get('/system/duplicate-pairs', async (req, res) => {
               hashedFiles[indexB],
               dist,
               'phash',
-              `pHash類似 (差異: ${dist} bit)`
+              pickLocale(
+                locale,
+                `pHash類似 (差異: ${dist} bit)`,
+                `Similar pHash (${dist} bit diff)`
+              )
             );
             if (added) {
               phashCount++;
@@ -484,7 +526,13 @@ router.get('/system/duplicate-pairs', async (req, res) => {
     });
   } catch (err: unknown) {
     console.error('[Duplicate API] Error:', err);
-    res.status(500).json({ error: 'Failed to scan duplicates' });
+    res.status(500).json({
+      error: pickLocale(
+        resolveRequestLocale(req),
+        '重複スキャンに失敗しました',
+        'Failed to scan duplicates'
+      ),
+    });
   }
 });
 
@@ -493,7 +541,13 @@ router.get('/system/duplicate-pairs', async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 router.get('/system/find-similar-to-file/:id', async (req, res) => {
   try {
-    const fileId = Number(req.params.id);
+    const locale = resolveRequestLocale(req);
+    const fileId = parsePositiveInt(req.params.id);
+    if (fileId === null) {
+      return res.status(400).json({
+        error: pickLocale(locale, 'ファイルIDが不正です', 'Invalid file ID'),
+      });
+    }
     interface TargetFileRow {
       id: number;
       filename: string;
@@ -516,7 +570,9 @@ router.get('/system/find-similar-to-file/:id', async (req, res) => {
       | TargetFileRow
       | undefined;
     if (!target) {
-      return res.status(404).json({ error: 'Target file not found' });
+      return res.status(404).json({
+        error: pickLocale(locale, '対象ファイルが見つかりません', 'Target file not found'),
+      });
     }
 
     // もしターゲットの phash が無ければ即時計算
@@ -556,7 +612,7 @@ router.get('/system/find-similar-to-file/:id', async (req, res) => {
       // 1. 完全一致
       if (target.content_hash && target.content_hash === c.content_hash) {
         isMatch = true;
-        matchReason = '完全同一ハッシュ';
+        matchReason = pickLocale(locale, '完全同一ハッシュ', 'Exact hash match');
         dist = 0;
       }
       // 2. 近接日時
@@ -566,7 +622,7 @@ router.get('/system/find-similar-to-file/:id', async (req, res) => {
         c.taken_at.startsWith(targetDatePrefix)
       ) {
         isMatch = true;
-        matchReason = '撮影日時近接';
+        matchReason = pickLocale(locale, '撮影日時近接', 'Close capture time');
         dist = 0;
       }
       // 3. pHash (pre-parsed 64bit SWAR popcnt32)
@@ -578,14 +634,14 @@ router.get('/system/find-similar-to-file/:id', async (req, res) => {
           dist = dHi + popcnt32(targetLo ^ cLo);
           if (dist <= 16) {
             isMatch = true;
-            matchReason = `pHash類似 (${dist} bit)`;
+            matchReason = pickLocale(locale, `pHash類似 (${dist} bit)`, `Similar pHash (${dist} bit)`);
           }
         }
       } else if (targetPhash && c.phash) {
         dist = getHammingDistance(targetPhash, c.phash);
         if (dist <= 16) {
           isMatch = true;
-          matchReason = `pHash類似 (${dist} bit)`;
+          matchReason = pickLocale(locale, `pHash類似 (${dist} bit)`, `Similar pHash (${dist} bit)`);
         }
       }
 
@@ -614,20 +670,35 @@ router.get('/system/find-similar-to-file/:id', async (req, res) => {
     res.json({ success: true, target: enrichedTarget, matches });
   } catch (err: unknown) {
     console.error('[Find Similar Error]:', err);
-    res.status(500).json({ error: 'Failed to find similar files' });
+    res.status(500).json({
+      error: pickLocale(
+        resolveRequestLocale(req),
+        '類似ファイルの検索に失敗しました',
+        'Failed to find similar files'
+      ),
+    });
   }
 });
 
 // 重複ペアを「無視（非重複）」として登録するAPI
 router.post('/system/ignore-duplicate', (req, res) => {
-  const { fileIdA, fileIdB }: { fileIdA: number; fileIdB: number } = req.body || {};
-  if (!fileIdA || !fileIdB) {
-    return res.status(400).json({ error: 'fileIdA and fileIdB required' });
+  const locale = resolveRequestLocale(req);
+  const body = (req.body || {}) as { fileIdA?: unknown; fileIdB?: unknown };
+  const idA = parsePositiveInt(body.fileIdA);
+  const idB = parsePositiveInt(body.fileIdB);
+  if (idA === null || idB === null || idA === idB) {
+    return res.status(400).json({
+      error: pickLocale(
+        locale,
+        '有効で異なる fileIdA と fileIdB を指定してください',
+        'Valid, distinct fileIdA and fileIdB are required'
+      ),
+    });
   }
 
   try {
-    const minId = Math.min(Number(fileIdA), Number(fileIdB));
-    const maxId = Math.max(Number(fileIdA), Number(fileIdB));
+    const minId = Math.min(idA, idB);
+    const maxId = Math.max(idA, idB);
 
     db.prepare(`
       INSERT OR IGNORE INTO ignored_duplicates (file_id_a, file_id_b, created_at)
@@ -638,49 +709,125 @@ router.post('/system/ignore-duplicate', (req, res) => {
     res.json({ success: true, ignored: { minId, maxId } });
   } catch (err: unknown) {
     console.error('[Ignore Duplicate Error]:', err);
-    res.status(500).json({ error: 'Failed to ignore duplicate' });
+    res.status(500).json({
+      error: pickLocale(
+        locale,
+        '重複除外の登録に失敗しました',
+        'Failed to ignore duplicate'
+      ),
+    });
   }
 });
 
 // 重複ペアの整理アクション（タグ統合＆低画質ゴミ箱退避、または個別削除）
 router.post('/system/resolve-duplicate', (req, res) => {
-  const {
-    keepId,
-    removeId,
-    action, // 'merge_tags_and_trash' | 'trash_remove_only' | 'keep_both'
-  }: { keepId: number; removeId: number; action: string } = req.body || {};
+  const locale = resolveRequestLocale(req);
+  const body = (req.body || {}) as {
+    keepId?: unknown;
+    removeId?: unknown;
+    action?: unknown;
+  };
+  const action = typeof body.action === 'string' ? body.action : '';
+
+  if (
+    action !== 'merge_tags_and_trash' &&
+    action !== 'trash_remove_only' &&
+    action !== 'keep_both'
+  ) {
+    return res.status(400).json({
+      error: pickLocale(locale, '不正なアクションです', 'Invalid action'),
+    });
+  }
+
+  const parsedKeepId = parsePositiveInt(body.keepId);
+  const parsedRemoveId = parsePositiveInt(body.removeId);
+
+  if (action === 'merge_tags_and_trash') {
+    if (parsedKeepId === null || parsedRemoveId === null || parsedKeepId === parsedRemoveId) {
+      return res.status(400).json({
+        error: pickLocale(
+          locale,
+          '有効で異なる keepId と removeId を指定してください',
+          'Valid, distinct keepId and removeId are required'
+        ),
+      });
+    }
+  } else if (action === 'trash_remove_only') {
+    if (parsedRemoveId === null || (parsedKeepId !== null && parsedKeepId === parsedRemoveId)) {
+      return res.status(400).json({
+        error: pickLocale(
+          locale,
+          '有効な removeId を指定してください',
+          'Valid removeId is required'
+        ),
+      });
+    }
+  }
 
   try {
     if (action === 'merge_tags_and_trash' || action === 'trash_remove_only') {
-      const tx = db.transaction(() => {
-        const targetRow = db
-          .prepare('SELECT stack_id FROM files WHERE id = ?')
-          .get(removeId) as { stack_id: number | null } | undefined;
+      const removeId = parsedRemoveId!;
+      const keepId = parsedKeepId;
 
-        if (action === 'merge_tags_and_trash') {
-          // 1. 削除側のタグを保持側へ移行（重複エラー防止）
-          db.prepare(`
-            INSERT OR IGNORE INTO file_tags (file_id, tag_id, created_at)
-            SELECT ?, tag_id, created_at FROM file_tags WHERE file_id = ?
-          `).run(keepId, removeId);
+      const targetRow = db
+        .prepare('SELECT id, stack_id FROM files WHERE id = ?')
+        .get(removeId) as { id: number; stack_id: number | null } | undefined;
+      if (!targetRow) {
+        return res.status(404).json({
+          error: pickLocale(locale, '削除対象ファイルが見つかりません', 'File to remove not found'),
+        });
+      }
+
+      if (action === 'merge_tags_and_trash') {
+        const keepRow = db.prepare('SELECT id FROM files WHERE id = ?').get(keepId!) as
+          | { id: number }
+          | undefined;
+        if (!keepRow) {
+          return res.status(404).json({
+            error: pickLocale(locale, '保持対象ファイルが見つかりません', 'File to keep not found'),
+          });
+        }
+      }
+
+      const tx = db.transaction(() => {
+        if (action === 'merge_tags_and_trash' && keepId !== null) {
+          const removeTagRows = db
+            .prepare('SELECT tag_id FROM file_tags WHERE file_id = ?')
+            .all(removeId) as Array<{ tag_id: number }>;
+          const removeTagIds = removeTagRows.map((r) => Number(r.tag_id));
+          if (removeTagIds.length > 0) {
+            attachTagsWithHierarchy([keepId], removeTagIds);
+          }
         }
 
-        // 2. 削除側を論理削除（ゴミ箱へ移動）
+        // 削除側を論理削除（ゴミ箱へ移動）
         db.prepare("UPDATE files SET is_deleted = 1, deleted_at = datetime('now') WHERE id = ?").run(
           removeId
         );
 
-        if (targetRow?.stack_id) {
+        if (targetRow.stack_id) {
           repairStacksIntegrity([targetRow.stack_id], { dissolveSingleMember: false });
         }
       });
       tx();
+
+      if (action === 'merge_tags_and_trash') {
+        invalidateTagPrototypeCache();
+        invalidateDomainCenteringCache();
+        invalidateWdCorrelationCache();
+      }
     }
 
     res.json({ success: true });
   } catch (err: unknown) {
     console.error('[Resolve Duplicate] Error:', err);
-    res.status(500).json({ error: 'Failed to resolve duplicate' });
+    res.status(500).json({
+      error: pickLocale(
+        locale,
+        '重複の解決に失敗しました',
+        'Failed to resolve duplicate'
+      ),
+    });
   }
 });
 

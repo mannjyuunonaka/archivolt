@@ -65,6 +65,14 @@ export function releaseVideoElement(video: HTMLVideoElement | null): void {
   }
 }
 
+export function isRecentTagToggleAutoAdvance(
+  lastTagToggleAt: number,
+  now: number,
+  windowMs: number = 1000
+): boolean {
+  return lastTagToggleAt > 0 && now >= lastTagToggleAt && now - lastTagToggleAt <= windowMs;
+}
+
 export function prefetchStackFiles(stackId: number): void {
   if (getStackCache(stackId)) return;
   fetch(`/api/stacks/${stackId}/files`)

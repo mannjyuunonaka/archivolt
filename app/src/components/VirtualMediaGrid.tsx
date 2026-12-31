@@ -26,6 +26,7 @@ import {
 } from './gallery/GridContextMenus.tsx';
 import { useGridHoverAndScrub } from '../hooks/useGridHoverAndScrub.ts';
 import { useGridMarqueeSelection } from '../hooks/useGridMarqueeSelection.ts';
+import { useI18n } from '../i18n/index.ts';
 
 export function shouldTreatContextMenuAsTouchLongPress(params: {
   fileId: number;
@@ -49,6 +50,51 @@ export function shouldTreatContextMenuAsTouchLongPress(params: {
     return true;
   }
   return false;
+}
+
+export type VirtualRowSearchEntry =
+  | { type: 'header' }
+  | { type: 'items'; items: ReadonlyArray<Pick<MediaFileItem, 'id' | 'stack_id'>> };
+
+export function findVirtualRowIndexForMedia(
+  rows: ReadonlyArray<VirtualRowSearchEntry>,
+  target: { id: number; stackId?: number | null } | null | undefined
+): number {
+  if (!target || rows.length === 0) return -1;
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    if (row.type === 'items' && row.items.some((item) => item.id === target.id)) {
+      return r;
+    }
+  }
+  if (target.stackId != null) {
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      if (row.type === 'items' && row.items.some((item) => item.stack_id === target.stackId)) {
+        return r;
+      }
+    }
+  }
+  return -1;
+}
+
+export function isVirtualRowVisibleInViewport(options: {
+  rowStart: number;
+  rowEnd: number;
+  scrollTop: number;
+  viewportHeight: number;
+  paddingPx?: number;
+}): boolean {
+  const { rowStart, rowEnd, scrollTop, viewportHeight, paddingPx = 0 } = options;
+  if (viewportHeight <= 0) return false;
+  const viewTop = scrollTop + paddingPx;
+  const viewBottom = scrollTop + viewportHeight - paddingPx;
+  const rowHeight = rowEnd - rowStart;
+  if (rowHeight >= viewBottom - viewTop) {
+    const viewCenter = scrollTop + viewportHeight / 2;
+    return rowStart <= viewCenter && rowEnd >= viewCenter;
+  }
+  return rowStart >= viewTop && rowEnd <= viewBottom;
 }
 
 interface VirtualMediaGridProps {
@@ -82,7 +128,7 @@ interface VirtualMediaGridProps {
   onOpenTagCropModal?: (tag: TagItem, imageUrl: string, fileId?: number) => void;
   onToggleIncludeTag?: (tagId: number, append?: boolean) => void;
   onToggleExcludeTag?: (tagId: number) => void;
-  onToggleFileTag?: (fileId: number, tagId: number, hasTag: boolean) => Promise<void>;
+  onToggleFileTag?: (fileId: number, tagId: number, hasTag: boolean) => Promise<unknown>;
   onOpenTagEditModal?: (tag: TagItem) => void;
   onToggleFavorite?: (fileId: number, isFavorite: boolean) => void;
   onOpenStackManager?: (file: MediaFileItem) => void;
@@ -99,6 +145,8 @@ interface VirtualMediaGridProps {
   sortBy?: string;
   onLoadAllForScrub?: () => Promise<void> | void;
   collapseStacks?: boolean;
+  activePreviewFileId?: number | null;
+  activePreviewStackId?: number | null;
 }
 
 export function formatDuration(seconds: number): string {
@@ -252,7 +300,10 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
   sortBy = 'taken_at',
   onLoadAllForScrub,
   collapseStacks = true,
+  activePreviewFileId = null,
+  activePreviewStackId = null,
 }) => {
+  const { t, locale } = useI18n();
   const parentRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
@@ -375,7 +426,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
   }, []);
 
   // タグ階層ツリーと重みマップの作成（ピン留め最優先 -> ルート親タグ -> 子 -> 孫、同一階層はsort_order順）
-  const tagTree = useMemo(() => buildTagTree(tags || []), [tags]);
+  const tagTree = useMemo(() => buildTagTree(tags || [], { locale }), [tags, locale]);
 
   const tagWeightMap = useMemo(() => {
     const map = new Map<number, number>();
@@ -740,6 +791,95 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     }
   }, [files.length]);
 
+  const lastActivePreviewRef = useRef<{ id: number; stackId: number | null } | null>(null);
+  const lastSyncedRowIndexRef = useRef<number>(-1);
+  const lightboxFollowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lightboxFollowRafRef = useRef<number | null>(null);
+
+  const cancelPendingLightboxFollow = useCallback(() => {
+    if (lightboxFollowTimerRef.current !== null) {
+      clearTimeout(lightboxFollowTimerRef.current);
+      lightboxFollowTimerRef.current = null;
+    }
+    if (lightboxFollowRafRef.current !== null) {
+      cancelAnimationFrame(lightboxFollowRafRef.current);
+      lightboxFollowRafRef.current = null;
+    }
+  }, []);
+
+  const syncGridToVirtualRow = useCallback(
+    (targetRowIndex: number) => {
+      const scrollEl = parentRef.current;
+      if (!scrollEl || targetRowIndex < 0 || targetRowIndex >= rows.length) return;
+
+      const isTargetVisible = () => {
+        const vItem = rowVirtualizer.getVirtualItems().find((v) => v.index === targetRowIndex);
+        if (!vItem) return false;
+        return isVirtualRowVisibleInViewport({
+          rowStart: vItem.start + padding,
+          rowEnd: vItem.end + padding,
+          scrollTop: scrollEl.scrollTop,
+          viewportHeight: scrollEl.clientHeight,
+        });
+      };
+
+      if (isTargetVisible()) return;
+      rowVirtualizer.scrollToIndex(targetRowIndex, { align: 'center', behavior: 'auto' });
+
+      if (lightboxFollowRafRef.current !== null) {
+        cancelAnimationFrame(lightboxFollowRafRef.current);
+      }
+      lightboxFollowRafRef.current = requestAnimationFrame(() => {
+        lightboxFollowRafRef.current = null;
+        if (!parentRef.current) return;
+        if (!isTargetVisible()) {
+          rowVirtualizer.scrollToIndex(targetRowIndex, { align: 'center', behavior: 'auto' });
+        }
+      });
+    },
+    [rows.length, rowVirtualizer, padding]
+  );
+
+  useEffect(() => {
+    if (activePreviewFileId != null) {
+      const target = { id: activePreviewFileId, stackId: activePreviewStackId ?? null };
+      lastActivePreviewRef.current = target;
+      const targetRowIndex = findVirtualRowIndexForMedia(rows, target);
+      if (targetRowIndex < 0) return;
+      lastSyncedRowIndexRef.current = targetRowIndex;
+      cancelPendingLightboxFollow();
+      lightboxFollowTimerRef.current = setTimeout(() => {
+        lightboxFollowTimerRef.current = null;
+        syncGridToVirtualRow(targetRowIndex);
+      }, 180);
+      return;
+    }
+
+    if (lastActivePreviewRef.current !== null) {
+      cancelPendingLightboxFollow();
+      const lastTarget = lastActivePreviewRef.current;
+      lastActivePreviewRef.current = null;
+      let targetRowIndex = findVirtualRowIndexForMedia(rows, lastTarget);
+      if (targetRowIndex < 0 && lastSyncedRowIndexRef.current >= 0 && rows.length > 0) {
+        targetRowIndex = Math.min(lastSyncedRowIndexRef.current, rows.length - 1);
+      }
+      lastSyncedRowIndexRef.current = -1;
+      if (targetRowIndex >= 0) {
+        syncGridToVirtualRow(targetRowIndex);
+      }
+    }
+  }, [
+    activePreviewFileId,
+    activePreviewStackId,
+    rows,
+    syncGridToVirtualRow,
+    cancelPendingLightboxFollow,
+  ]);
+
+  useEffect(() => {
+    return () => cancelPendingLightboxFollow();
+  }, [cancelPendingLightboxFollow]);
+
   // 画面内に現在見えているアイテムのインデックス範囲（開始〜終了）を通知
   const virtualItems = rowVirtualizer.getVirtualItems();
   const firstRenderedIndex = virtualItems.length > 0 ? virtualItems[0].index : -1;
@@ -857,7 +997,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
 
     e.dataTransfer.effectAllowed = 'copyMove';
     e.dataTransfer.setData('application/x-allusion-media', JSON.stringify(draggedIds));
-    e.dataTransfer.setData('text/plain', `${draggedIds.length}件のメディア`);
+    e.dataTransfer.setData('text/plain', t('grid.dragCount', { count: draggedIds.length }));
 
     // Create custom floating drag preview badge
     const badge = document.createElement('div');
@@ -874,8 +1014,8 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     badge.style.border = '1px solid rgba(255,255,255,0.25)';
     badge.style.zIndex = '9999';
     badge.innerText = isCustomOrder
-      ? `⇄ ${draggedIds.length}件のメディアを並び替え`
-      : `📦 ${draggedIds.length}件のメディアをタグへ移動`;
+      ? t('grid.dragReorder', { count: draggedIds.length })
+      : t('grid.dragMoveToTag', { count: draggedIds.length });
     if (dragBadgeTimerRef.current) {
       clearTimeout(dragBadgeTimerRef.current);
       dragBadgeTimerRef.current = null;
@@ -1188,9 +1328,9 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
         <div className="w-16 h-16 rounded-2xl bg-bg-surface border border-border-default flex items-center justify-center mb-4 shadow-sm">
           <ImageIcon className="w-8 h-8 text-text-secondary" />
         </div>
-        <p className="text-base font-medium text-text-primary mb-1">条件に一致するメディアがありません</p>
+        <p className="text-base font-medium text-text-primary mb-1">{t('grid.emptyTitle')}</p>
         <p className="text-xs text-text-secondary max-w-md leading-relaxed">
-          左サイドバーのタグ・スマートリストの選択を解除するか、右上の「追加 / アップロード」または「フォルダ管理」から写真・動画を取り込んでください。
+          {t('grid.emptyDesc')}
         </p>
       </div>
     );
@@ -1200,7 +1340,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
     <div className="flex-1 relative min-h-0 flex overflow-hidden">
       {pinchColumnHud !== null && (
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-white/15 text-xs font-bold text-white shadow-xl">
-          表示列数: {pinchColumnHud}列
+          {t('grid.pinchColumnsHud', { count: pinchColumnHud })}
         </div>
       )}
       <div
@@ -1254,7 +1394,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                     title={
                       sec.isUnassigned
                         ? sec.title
-                        : `「${sec.title}」で絞り込む（クリックでフィルター適用）`
+                        : t('grid.filterSectionTitle', { title: sec.title })
                     }
                     className={`flex items-center gap-2 min-w-0 text-left ${
                       sec.isUnassigned || !onClickBookshelfHeader
@@ -1272,7 +1412,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                     </span>
                     {sec.subtitle && (
                       <span className="text-[11px] text-text-secondary truncate hidden sm:inline">
-                        （{sec.subtitle}）
+                        {locale === 'ja' ? `（${sec.subtitle}）` : `(${sec.subtitle})`}
                       </span>
                     )}
                   </button>
@@ -1284,7 +1424,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                       </span>
                     )}
                     <span className="px-2 py-0.5 rounded-full bg-bg-raised text-text-primary border border-border-subtle text-[11px] font-mono font-bold tabular-nums-ui">
-                      {sec.count} 冊
+                      {t('grid.booksCount', { count: sec.count })}
                     </span>
                   </div>
                 </div>
@@ -1474,7 +1614,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                               e.stopPropagation();
                               onOpenStackManager?.(file);
                             }}
-                            title={`差分・シリーズ (${file.stack_count || 1}枚) - クリックでスタックを開く / 順序編集`}
+                            title={t('grid.stackBadgeTitle', { count: file.stack_count || 1 })}
                             className={`absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 shadow-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] z-10 cursor-pointer ${
                               isStackScrubbing
                                 ? 'bg-indigo-600 text-white ring-1 ring-indigo-400 scale-105 shadow-indigo-500/40'
@@ -1494,7 +1634,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                         {(Boolean(file.is_animated) || file.ext === '.gif') && !file.stack_id && (
                           <div
                             className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-950/90 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold shadow-xs flex items-center gap-1 z-10 select-none pointer-events-none"
-                            title={file.ext === '.gif' ? 'GIFアニメーション' : 'WebPアニメーション'}
+                            title={file.ext === '.gif' ? t('grid.gifAnim') : t('grid.webpAnim')}
                           >
                             <Sparkles className="w-2.5 h-2.5 text-emerald-400" />
                             <span>{file.ext === '.gif' ? 'GIF' : 'ANIM'}</span>
@@ -1505,12 +1645,15 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                         {file.media_type === 'pdf' && !file.stack_id && (
                           <div
                             className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-rose-950/90 text-rose-200 border border-rose-500/40 text-[9px] font-bold shadow-xs flex items-center gap-1 z-10 select-none pointer-events-none"
-                            title={file.page_count ? `PDF (${file.page_count}ページ)` : 'PDFドキュメント'}
+                            title={file.page_count ? t('grid.pdfPagesTitle', { count: file.page_count }) : t('grid.pdfDocTitle')}
                           >
                             <FileText className="w-2.5 h-2.5 text-rose-400" />
                             <span>
                               {typeof file.volume_number === 'number' && Number.isFinite(file.volume_number)
-                                ? `第${file.volume_number}巻${file.page_count && file.page_count > 0 ? ` · ${file.page_count}P` : ''}`
+                                ? t('grid.volumeLabel', {
+                                    vol: file.volume_number,
+                                    pages: file.page_count && file.page_count > 0 ? ` · ${file.page_count}P` : '',
+                                  })
                                 : file.page_count && file.page_count > 0
                                 ? `PDF · ${file.page_count}P`
                                 : 'PDF'}
@@ -1551,8 +1694,8 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                           onClick={(e) => e.stopPropagation()}
                           title={
                             isSelected
-                              ? `選択中の ${selectedIds.size} 件を左のタグへドラッグ移動`
-                              : '左のタグへドラッグして移動・タグ付け'
+                              ? t('grid.dragSelectedTitle', { count: selectedIds.size })
+                              : t('grid.dragSingleTitle')
                           }
                           className={`absolute top-1.5 ${
                             file.stack_id ? 'left-14' : 'left-1.5'
@@ -1564,7 +1707,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                         >
                           <GripHorizontal className="w-3.5 h-3.5" />
                           {isSelected && selectedIds.size > 1 && (
-                            <span>{selectedIds.size}件移動</span>
+                            <span>{t('grid.moveCountLabel', { count: selectedIds.size })}</span>
                           )}
                         </div>
 
@@ -1578,7 +1721,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                             if (e.shiftKey) e.preventDefault();
                             onToggleSelect(file.id, e.shiftKey);
                           }}
-                          aria-label={isSelected ? '選択を解除' : '選択'}
+                          aria-label={isSelected ? t('grid.deselectAria') : t('grid.selectAria')}
                           className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] z-10 cursor-pointer ${
                             isSelected
                               ? 'bg-accent-solid text-white shadow-md scale-105'
@@ -1599,8 +1742,8 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                             e.stopPropagation();
                             onToggleFavorite?.(file.id, !Boolean(file.is_favorite));
                           }}
-                          aria-label={file.is_favorite ? 'お気に入りから削除' : 'お気に入りに追加'}
-                          title={file.is_favorite ? 'お気に入りから削除' : 'お気に入りに追加'}
+                          aria-label={file.is_favorite ? t('grid.unfavAria') : t('grid.favAria')}
+                          title={file.is_favorite ? t('grid.unfavAria') : t('grid.favAria')}
                           className={`absolute top-1.5 right-9.5 w-7 h-7 rounded-full flex items-center justify-center transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] z-10 cursor-pointer ${
                             file.is_favorite
                               ? 'bg-black/70 text-amber-400 shadow-md scale-105'
@@ -1630,33 +1773,33 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                             className="absolute bottom-1.5 left-1.5 flex items-center gap-1 max-w-[75%] overflow-hidden z-10"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            {sortedFileTags.slice(0, 4).map((t) => (
+                            {sortedFileTags.slice(0, 4).map((tagItem) => (
                               <button
-                                key={t.id}
+                                key={tagItem.id}
                                 type="button"
-                                title={`#${t.name}（クリックで一覧へジャンプ / Shift+クリックで条件追加 / 右クリックでメニュー）`}
+                                title={t('grid.tagChipTitle', { name: tagItem.name })}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onToggleIncludeTag?.(t.id, e.shiftKey || e.ctrlKey || e.metaKey);
+                                  onToggleIncludeTag?.(tagItem.id, e.shiftKey || e.ctrlKey || e.metaKey);
                                 }}
                                 onContextMenu={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  handleOpenTagContextMenu(e, t, file);
+                                  handleOpenTagContextMenu(e, tagItem, file);
                                 }}
-                                onTouchStart={(e) => handleTouchStartTagBadge(e, t, file)}
+                                onTouchStart={(e) => handleTouchStartTagBadge(e, tagItem, file)}
                                 onTouchEnd={handleTouchEndTagBadge}
                                 onTouchMove={handleTouchEndTagBadge}
                                 onTouchCancel={handleTouchEndTagBadge}
                                 className={`px-1.5 py-0.2 rounded text-[10px] font-medium shadow-xs truncate max-w-[72px] cursor-pointer hover:brightness-125 hover:scale-105 active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${getColorVisibilityClass(
-                                  t.color
+                                  tagItem.color
                                 )}`}
                                 style={{
-                                  backgroundColor: `${t.color}dd`,
-                                  color: isLightColor(t.color) ? '#09090b' : '#ffffff',
+                                  backgroundColor: `${tagItem.color}dd`,
+                                  color: isLightColor(tagItem.color) ? '#09090b' : '#ffffff',
                                 }}
                               >
-                                {t.name}
+                                {tagItem.name}
                               </button>
                             ))}
                             {sortedFileTags.length > 4 && (
@@ -1690,37 +1833,37 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
                             onClick={(e) => e.stopPropagation()}
                           >
                             {sortedFileTags.length > 0 ? (
-                              sortedFileTags.map((t) => (
+                              sortedFileTags.map((tagItem) => (
                                 <button
-                                  key={t.id}
+                                  key={tagItem.id}
                                   type="button"
-                                  title={`#${t.name}（クリックで一覧へジャンプ / Shift+クリックで条件追加 / 右クリックでメニュー）`}
+                                  title={t('grid.tagChipTitle', { name: tagItem.name })}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    onToggleIncludeTag?.(t.id, e.shiftKey || e.ctrlKey || e.metaKey);
+                                    onToggleIncludeTag?.(tagItem.id, e.shiftKey || e.ctrlKey || e.metaKey);
                                   }}
                                   onContextMenu={(e) => {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    handleOpenTagContextMenu(e, t, file);
+                                    handleOpenTagContextMenu(e, tagItem, file);
                                   }}
-                                  onTouchStart={(e) => handleTouchStartTagBadge(e, t, file)}
+                                  onTouchStart={(e) => handleTouchStartTagBadge(e, tagItem, file)}
                                   onTouchEnd={handleTouchEndTagBadge}
                                   onTouchMove={handleTouchEndTagBadge}
                                   onTouchCancel={handleTouchEndTagBadge}
                                   className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 leading-none cursor-pointer hover:brightness-125 hover:scale-105 active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${getColorVisibilityClass(
-                                    t.color
+                                    tagItem.color
                                   )}`}
                                   style={{
-                                    backgroundColor: `${t.color}cc`,
-                                    color: isLightColor(t.color) ? '#09090b' : '#ffffff',
+                                    backgroundColor: `${tagItem.color}cc`,
+                                    color: isLightColor(tagItem.color) ? '#09090b' : '#ffffff',
                                   }}
                                 >
-                                  #{t.name}
+                                  #{tagItem.name}
                                 </button>
                               ))
                             ) : (
-                              <span className="text-[10px] text-text-muted italic">未タグ</span>
+                              <span className="text-[10px] text-text-muted italic">{t('grid.untagged')}</span>
                             )}
                           </div>
                         </div>
@@ -1748,7 +1891,7 @@ export const VirtualMediaGrid: React.FC<VirtualMediaGridProps> = React.memo(({
           }}
         >
           <div className="absolute -top-6 left-0 px-2 py-0.5 rounded bg-blue-600 text-white text-[11px] font-bold shadow whitespace-nowrap">
-            {selectedIds.size} 件を選択中
+            {t('grid.selectedCountBadge', { count: selectedIds.size })}
           </div>
         </div>
       )}

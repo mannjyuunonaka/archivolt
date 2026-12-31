@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import {
   X,
   ChevronRight,
@@ -23,36 +23,122 @@ import type {
   TagPresetItem,
   BookMetaSuggestions,
   AiSuggestedTagItem,
+  AiFacetSuggestionGroup,
+  AiMediaContext,
+  AiTaxonomyGuidance,
   AiSuggestTagsResponse,
 } from '../../types.ts';
 import { formatDuration } from '../VirtualMediaGrid.tsx';
 import { HierarchicalTagPicker } from '../HierarchicalTagPicker.tsx';
 import { LightboxSyncTagTree } from '../LightboxSyncTagTree.tsx';
+import { LightboxFacetGuideSection } from './LightboxFacetGuideSection.tsx';
+import {
+  buildClientTagTaxonomy,
+  formatDisambiguatedTagLabel,
+} from '../../utils/tagTaxonomy.ts';
 import { isLightColor } from '../../constants/tagColors.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 const stopTouchPropagation = (e: React.TouchEvent | React.MouseEvent | React.WheelEvent) => {
   e.stopPropagation();
 };
 
+const AI_SUGGEST_LRU_MAX = 80;
+const AI_GUIDE_COLLAPSED_STORAGE_KEY = 'archivolt_lightbox_ai_guide_collapsed';
+
+function useAiGuideCollapsedState() {
+  const [isAiGuideCollapsed, setIsAiGuideCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(AI_GUIDE_COLLAPSED_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleAiGuideCollapsed = useCallback(() => {
+    setIsAiGuideCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(AI_GUIDE_COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }, []);
+
+  return { isAiGuideCollapsed, toggleAiGuideCollapsed };
+}
+
+interface CachedSuggestPayload {
+  suggestions: AiSuggestedTagItem[];
+  suggestionsByFacet: AiFacetSuggestionGroup[];
+  mediaContext: AiMediaContext | null;
+  guidance: AiTaxonomyGuidance | null;
+}
+
+const EMPTY_SUGGEST_PAYLOAD: CachedSuggestPayload = {
+  suggestions: [],
+  suggestionsByFacet: [],
+  mediaContext: null,
+  guidance: null,
+};
+
+function setLruSuggestCache(
+  cache: Map<string, CachedSuggestPayload>,
+  key: string,
+  value: CachedSuggestPayload
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  }
+  while (cache.size >= AI_SUGGEST_LRU_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
 function useLightboxAiSuggestedTags(
   file: MediaFileItem,
+  attachedTagKey: string,
+  enabled: boolean,
   onShowToast?: (message: string) => void
 ) {
-  const [aiSuggestedTags, setAiSuggestedTags] = useState<AiSuggestedTagItem[]>([]);
+  const { t, locale } = useI18n();
+  const [suggestState, setSuggestState] = useState<{
+    fileId: number | null;
+    locale: string;
+    data: CachedSuggestPayload;
+  }>({ fileId: null, locale, data: EMPTY_SUGGEST_PAYLOAD });
   const [isLoadingAiSuggestions, setIsLoadingAiSuggestions] = useState<boolean>(false);
-  const aiSuggestCacheRef = useRef<Map<number, AiSuggestedTagItem[]>>(new Map());
+  const aiSuggestCacheRef = useRef<Map<string, CachedSuggestPayload>>(new Map());
+  const cacheKey = `${locale}:${file.id}:${attachedTagKey}`;
+
+  // Release bounded LRU cache completely when inspector unmounts
+  useEffect(() => {
+    const cache = aiSuggestCacheRef.current;
+    return () => {
+      cache.clear();
+    };
+  }, []);
 
   useEffect(() => {
-    if (!file || file.media_type !== 'image') {
-      setAiSuggestedTags([]);
+    if (!enabled || !file || file.media_type !== 'image') {
       setIsLoadingAiSuggestions(false);
+      if (!file || file.media_type !== 'image') {
+        setSuggestState({ fileId: null, locale, data: EMPTY_SUGGEST_PAYLOAD });
+      }
       return;
     }
 
-    const targetId = file.id;
-    const cached = aiSuggestCacheRef.current.get(targetId);
+    const cache = aiSuggestCacheRef.current;
+    const cached = cache.get(cacheKey);
     if (cached) {
-      setAiSuggestedTags(cached);
+      // Refresh LRU recency
+      setLruSuggestCache(cache, cacheKey, cached);
+      setSuggestState({ fileId: file.id, locale, data: cached });
       setIsLoadingAiSuggestions(false);
       return;
     }
@@ -60,18 +146,31 @@ function useLightboxAiSuggestedTags(
     const abortController = new AbortController();
     setIsLoadingAiSuggestions(true);
     const timer = window.setTimeout(() => {
-      fetch(`/api/ai/suggest-tags/${targetId}?limit=8`, { signal: abortController.signal })
+      fetch(`/api/ai/suggest-tags/${file.id}?limit=10`, { signal: abortController.signal })
         .then((res) => (res.ok ? (res.json() as Promise<AiSuggestTagsResponse>) : null))
         .then((data) => {
-          if (!data || abortController.signal.aborted) return;
-          const list = Array.isArray(data.suggestions) ? data.suggestions : [];
-          if (aiSuggestCacheRef.current.size > 300) {
-            aiSuggestCacheRef.current.clear();
+          if (abortController.signal.aborted) return;
+          if (!data) {
+            // Settle state without caching so failed requests do not spin forever
+            setSuggestState({ fileId: file.id, locale, data: EMPTY_SUGGEST_PAYLOAD });
+            return;
           }
-          aiSuggestCacheRef.current.set(targetId, list);
-          setAiSuggestedTags(list);
+          const nextPayload: CachedSuggestPayload = {
+            suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
+            suggestionsByFacet: Array.isArray(data.suggestionsByFacet)
+              ? data.suggestionsByFacet
+              : [],
+            mediaContext: data.mediaContext ?? null,
+            guidance: data.guidance ?? null,
+          };
+          setLruSuggestCache(cache, cacheKey, nextPayload);
+          setSuggestState({ fileId: file.id, locale, data: nextPayload });
         })
-        .catch(() => {})
+        .catch(() => {
+          if (!abortController.signal.aborted) {
+            setSuggestState({ fileId: file.id, locale, data: EMPTY_SUGGEST_PAYLOAD });
+          }
+        })
         .finally(() => {
           if (!abortController.signal.aborted) {
             setIsLoadingAiSuggestions(false);
@@ -83,18 +182,27 @@ function useLightboxAiSuggestedTags(
       window.clearTimeout(timer);
       abortController.abort();
     };
-  }, [file.id, file.media_type]);
+  }, [file.id, file.media_type, cacheKey, enabled, locale]);
 
   const rejectSuggestedTag = useCallback(
     async (sug: AiSuggestedTagItem) => {
       const targetId = file.id;
-      const prevCached = aiSuggestCacheRef.current.get(targetId);
+      const cache = aiSuggestCacheRef.current;
+      const prevCached = cache.get(cacheKey);
 
-      // 楽観的に予測リストとキャッシュから即時除外
-      setAiSuggestedTags((prev) => {
-        const next = prev.filter((item) => item.id !== sug.id);
-        aiSuggestCacheRef.current.set(targetId, next);
-        return next;
+      const stripId = (p: CachedSuggestPayload): CachedSuggestPayload => ({
+        ...p,
+        suggestions: p.suggestions.filter((item) => item.id !== sug.id),
+        suggestionsByFacet: p.suggestionsByFacet
+          .map((g) => ({ ...g, items: g.items.filter((item) => item.id !== sug.id) }))
+          .filter((g) => g.items.length > 0),
+      });
+
+      setSuggestState((prev) => {
+        if (prev.fileId !== targetId) return prev;
+        const next = stripId(prev.data);
+        setLruSuggestCache(cache, cacheKey, next);
+        return { fileId: targetId, locale, data: next };
       });
 
       try {
@@ -106,20 +214,35 @@ function useLightboxAiSuggestedTags(
         if (!res.ok) {
           throw new Error('Failed to reject suggestion');
         }
-        onShowToast?.(`「#${sug.name}」を予測候補から除外しました`);
+        onShowToast?.(t('lightbox.rejectSuccess', { name: sug.name }));
       } catch (err) {
         console.error('[Lightbox] rejectSuggestedTag error:', err);
         if (prevCached) {
-          aiSuggestCacheRef.current.set(targetId, prevCached);
-          setAiSuggestedTags(prevCached);
+          setLruSuggestCache(cache, cacheKey, prevCached);
+          setSuggestState((prev) =>
+            prev.fileId === targetId ? { fileId: targetId, locale, data: prevCached } : prev
+          );
         }
-        onShowToast?.('⚠️ 予測候補の除外に失敗しました');
+        onShowToast?.(t('lightbox.rejectFailed'));
       }
     },
-    [file.id, onShowToast]
+    [file.id, cacheKey, locale, onShowToast, t]
   );
 
-  return { aiSuggestedTags, isLoadingAiSuggestions, rejectSuggestedTag };
+  const isStaleFile =
+    file.media_type === 'image' &&
+    (suggestState.fileId !== file.id || suggestState.locale !== locale);
+  const payload = isStaleFile ? EMPTY_SUGGEST_PAYLOAD : suggestState.data;
+
+  return {
+    aiSuggestedTags: payload.suggestions,
+    suggestionsByFacet: payload.suggestionsByFacet,
+    mediaContext: payload.mediaContext,
+    guidance: payload.guidance,
+    isLoadingAiSuggestions,
+    isStaleFile,
+    rejectSuggestedTag,
+  };
 }
 
 interface LightboxBookMetaEditorProps {
@@ -136,6 +259,7 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
     onBookMetaUpdated,
     onShowToast,
   }) {
+    const { t } = useI18n();
     const [bookAuthor, setBookAuthor] = useState(file.author || '');
     const [bookSourceWork, setBookSourceWork] = useState(file.source_work || '');
     const [bookSeriesName, setBookSeriesName] = useState(file.series_name || '');
@@ -176,7 +300,7 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
         });
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.error || '書誌情報の保存に失敗しました');
+          throw new Error(data.error || t('lightbox.bookMetaSaveFailed'));
         }
         if (data.file) {
           onBookMetaUpdated?.({
@@ -187,9 +311,9 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
             volume_number: data.file.volume_number ?? null,
           });
         }
-        onShowToast?.('✅ 本棚の書誌・巻数情報を保存しました');
+        onShowToast?.(t('lightbox.bookMetaSaved'));
       } catch (err) {
-        onShowToast?.(`❌ 書誌保存エラー: ${String(err)}`);
+        onShowToast?.(t('lightbox.bookMetaSaveError', { error: String(err) }));
       } finally {
         setIsSavingBookMeta(false);
       }
@@ -200,7 +324,7 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold text-rose-200 flex items-center gap-1.5">
             <BookOpen className="w-3.5 h-3.5 text-rose-400" />
-            <span>本棚情報（作者・原作・シリーズ・巻数）</span>
+            <span>{t('lightbox.bookMetaHeading')}</span>
           </span>
           <button
             type="button"
@@ -208,7 +332,7 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
             onClick={() => void handleSaveBookMeta()}
             className="px-2.5 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer"
           >
-            {isSavingBookMeta ? '保存中…' : '保存'}
+            {isSavingBookMeta ? t('lightbox.saving') : t('lightbox.save')}
           </button>
         </div>
         <div className="grid grid-cols-2 gap-1.5 text-xs">
@@ -217,7 +341,7 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
             list="lightbox-meta-authors"
             value={bookAuthor}
             onChange={(e) => setBookAuthor(e.target.value)}
-            placeholder="作者"
+            placeholder={t('lightbox.authorPlaceholder')}
             className="px-2 py-1 rounded bg-[#111115] border border-[#2f2f38] text-white text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
           />
           <input
@@ -225,7 +349,7 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
             list="lightbox-meta-sources"
             value={bookSourceWork}
             onChange={(e) => setBookSourceWork(e.target.value)}
-            placeholder="原作"
+            placeholder={t('lightbox.sourceWorkPlaceholder')}
             className="px-2 py-1 rounded bg-[#111115] border border-[#2f2f38] text-white text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
           />
           <input
@@ -233,11 +357,11 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
             list="lightbox-meta-series"
             value={bookSeriesName}
             onChange={(e) => setBookSeriesName(e.target.value)}
-            placeholder="シリーズ名"
+            placeholder={t('lightbox.seriesPlaceholder')}
             className="px-2 py-1 rounded bg-[#111115] border border-[#2f2f38] text-white text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
           />
           <div className="flex items-center gap-1 bg-[#111115] border border-[#2f2f38] rounded px-2 py-1 focus-within:border-rose-500">
-            <span className="text-[10px] text-zinc-400 shrink-0">第</span>
+            <span className="text-[10px] text-zinc-400 shrink-0">{t('lightbox.volPrefix')}</span>
             <input
               type="number"
               step="any"
@@ -246,7 +370,9 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
               placeholder="-"
               className="w-full bg-transparent text-white text-[11px] font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 text-center"
             />
-            <span className="text-[10px] text-zinc-400 shrink-0">巻</span>
+            {t('lightbox.volSuffix') && (
+              <span className="text-[10px] text-zinc-400 shrink-0">{t('lightbox.volSuffix')}</span>
+            )}
           </div>
         </div>
         {bookMetaSuggestions && (
@@ -309,6 +435,9 @@ export interface LightboxSharedInspectorProps {
   onShowToast?: (message: string) => void;
   onOpenAiSimilar?: (file: MediaFileItem) => void;
   onThumbnailUpdated?: (fileId: number, timestamp?: number) => void;
+  sortCountOverrides?: ReadonlyMap<number, number>;
+  hasPendingTagSortOrderChange?: boolean;
+  onRefreshTagSortOrder?: () => void;
 }
 
 export interface LightboxMobileBottomSheetProps extends LightboxSharedInspectorProps {
@@ -342,14 +471,47 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
     onShowToast,
     onOpenAiSimilar,
     onThumbnailUpdated,
+    sortCountOverrides,
+    hasPendingTagSortOrderChange,
+    onRefreshTagSortOrder,
     isBottomSheetOpen,
     onSetIsBottomSheetOpen,
     showTagPicker,
     onSetShowTagPicker,
   }) {
-    const { aiSuggestedTags, isLoadingAiSuggestions, rejectSuggestedTag } =
-      useLightboxAiSuggestedTags(file, onShowToast);
+    const { t } = useI18n();
+    const attachedTagKey = useMemo(
+      () => Array.from(attachedTagIds).sort((a, b) => a - b).join(','),
+      [attachedTagIds]
+    );
+    const clientTaxonomy = useMemo(() => buildClientTagTaxonomy(tags), [tags]);
+    const { isAiGuideCollapsed, toggleAiGuideCollapsed } = useAiGuideCollapsedState();
+    const {
+      aiSuggestedTags,
+      suggestionsByFacet,
+      mediaContext,
+      guidance,
+      isLoadingAiSuggestions,
+      isStaleFile: isStaleAiSuggestions,
+      rejectSuggestedTag,
+    } = useLightboxAiSuggestedTags(file, attachedTagKey, isBottomSheetOpen, onShowToast);
     const [isRegeneratingThumb, setIsRegeneratingThumb] = useState(false);
+    const sheetScrollRef = useRef<HTMLDivElement>(null);
+    const savedSheetScrollTopRef = useRef<number>(0);
+
+    useEffect(() => {
+      if (!isBottomSheetOpen) {
+        savedSheetScrollTopRef.current = 0;
+      }
+    }, [isBottomSheetOpen]);
+
+    useLayoutEffect(() => {
+      if (!isBottomSheetOpen) return;
+      const el = sheetScrollRef.current;
+      if (el && el.scrollTop !== savedSheetScrollTopRef.current) {
+        el.scrollTop = savedSheetScrollTopRef.current;
+      }
+    }, [isBottomSheetOpen, file.id, attachedTagKey]);
 
     const handleRegenerateThumbnail = async () => {
       if (isRegeneratingThumb) return;
@@ -382,10 +544,10 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
               type="button"
               onClick={() => onSetIsBottomSheetOpen(true)}
               className="px-3.5 py-1.5 rounded-full bg-black/85 hover:bg-black text-zinc-200 hover:text-white border border-white/25 backdrop-blur-md shadow-2xl flex items-center gap-1.5 text-xs font-semibold active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
-              title="タグ・詳細パネルを開く"
+              title={t('lightbox.openInspectorTitle')}
             >
               <ChevronUp className="w-3.5 h-3.5 text-indigo-400" />
-              <span>タグ {sortedFileTags.length > 0 ? `(${sortedFileTags.length})` : ''}</span>
+              <span>{t('lightbox.tagsShort')} {sortedFileTags.length > 0 ? `(${sortedFileTags.length})` : ''}</span>
             </button>
           </div>
         )}
@@ -412,20 +574,28 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
               >
                 <div className="flex items-center gap-2">
                   <TagIcon className="w-4 h-4 text-blue-400" />
-                  <span className="text-xs font-bold text-white">タグ付与・詳細情報</span>
+                  <span className="text-xs font-bold text-white">{t('lightbox.bottomSheetHeading')}</span>
                 </div>
                 <div className="w-10 h-1 bg-zinc-600 rounded-full" />
                 <button
                   type="button"
                   onClick={() => onSetIsBottomSheetOpen(false)}
-                  className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white"
-                  title="シートを閉じる"
+                  aria-label={t('lightbox.closeSheetTitle')}
+                  className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white cursor-pointer"
+                  title={t('lightbox.closeSheetTitle')}
                 >
                   <ChevronDown className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="overflow-y-auto overscroll-y-contain p-4 pb-8 flex-1">
+              <div
+                ref={sheetScrollRef}
+                onScroll={(e) => {
+                  savedSheetScrollTopRef.current = e.currentTarget.scrollTop;
+                }}
+                style={{ overflowAnchor: 'none' }}
+                className="overflow-y-auto overscroll-y-contain p-4 pb-8 flex-1"
+              >
                 <div className="space-y-5">
                   <LightboxBookMetaEditor
                     file={file}
@@ -439,11 +609,13 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                       <div className="flex items-center justify-between gap-2">
                         <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
                           <Pin className="w-3.5 h-3.5" />
-                          <span>ピン留め分類 (ワンタップON/OFF)</span>
+                          <span>{t('lightbox.pinnedFacetsMobile')}</span>
                         </div>
-                        <span className="text-[10px] text-zinc-500 font-mono">
-                          {pinnedTags.filter((t) => attachedTagIds.has(t.id)).length}/
-                          {pinnedTags.length} 付与中
+                        <span className="text-[10px] text-zinc-500 font-mono tabular-nums-ui">
+                          {t('lightbox.pinnedAttachedRatio', {
+                            attached: pinnedTags.filter((tagItem) => attachedTagIds.has(tagItem.id)).length,
+                            total: pinnedTags.length,
+                          })}
                         </span>
                       </div>
 
@@ -456,7 +628,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                                 key={p.id}
                                 type="button"
                                 onClick={() => void onApplyTagPreset?.(p.id)}
-                                title={`プリセット「${p.name}」に切替`}
+                                title={t('lightbox.switchPresetTitle', { name: p.name })}
                                 className={`px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                                   isActive
                                     ? 'bg-amber-500 text-zinc-950 shadow-xs'
@@ -492,13 +664,13 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                                 }}
                                 title={
                                   active
-                                    ? `✓ #${tag.name} (付与済み — クリックで解除 / 右クリックでメニュー)`
-                                    : `+#${tag.name} (未付与 — クリックで付与 / 右クリックでメニュー)`
+                                    ? t('lightbox.pinnedAssignedTitle', { name: tag.name })
+                                    : t('lightbox.pinnedUnassignedTitle', { name: tag.name })
                                 }
-                                className={`px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer ${
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer ${
                                   active
-                                    ? 'font-bold ring-2 ring-white shadow-md scale-[1.02]'
-                                    : 'font-medium bg-[#1f1f26] text-zinc-400 hover:text-zinc-100 hover:bg-[#282832] border border-dashed border-zinc-700 hover:border-zinc-500'
+                                    ? 'border-white/85 shadow-md'
+                                    : 'bg-[#1f1f26] text-zinc-400 hover:text-zinc-100 hover:bg-[#282832] border-dashed border-zinc-700 hover:border-zinc-500'
                                 }`}
                                 style={
                                   active
@@ -509,26 +681,27 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                                     : undefined
                                 }
                               >
-                                {active ? (
-                                  <Check
-                                    className="w-3.5 h-3.5 stroke-[3] shrink-0"
-                                    style={{ color: lightBg ? '#09090b' : '#ffffff' }}
-                                  />
-                                ) : (
-                                  <span
-                                    className="w-2 h-2 rounded-full shrink-0"
-                                    style={{ backgroundColor: tag.color }}
-                                  />
-                                )}
+                                <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
+                                  {active ? (
+                                    <Check
+                                      className="w-3.5 h-3.5 stroke-[3]"
+                                      style={{ color: lightBg ? '#09090b' : '#ffffff' }}
+                                    />
+                                  ) : (
+                                    <span
+                                      className="w-2 h-2 rounded-full"
+                                      style={{ backgroundColor: tag.color }}
+                                    />
+                                  )}
+                                </span>
                                 <span>#{tag.name}</span>
-                                {!active && <Plus className="w-3 h-3 opacity-50 shrink-0" />}
                               </button>
                             );
                           })}
                         </div>
                       ) : (
                         <div className="text-[11px] text-zinc-500 italic py-1">
-                          上のプリセットを選択するとピン留めタグが表示されます
+                          {t('lightbox.selectPresetHint')}
                         </div>
                       )}
                     </div>
@@ -538,7 +711,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                     <div className="flex items-center justify-between">
                       <div className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
                         <TagIcon className="w-3.5 h-3.5 text-blue-400" />
-                        <span>付与中タグ一覧 ({file.tags.length})</span>
+                        <span className="tabular-nums-ui">{t('lightbox.assignedTagsList', { count: file.tags.length })}</span>
                       </div>
                       <button
                         type="button"
@@ -546,11 +719,14 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                         className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 text-xs font-semibold flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>{showTagPicker ? 'ピッカーを閉じる' : 'タグを追加'}</span>
+                        <span>{showTagPicker ? t('inspector.closePicker') : t('inspector.addTag')}</span>
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5 min-h-[34px] p-2 rounded-xl bg-[#16161a] border border-[#2e2e34]">
+                    <div
+                      style={{ overflowAnchor: 'none' }}
+                      className="flex flex-wrap content-start gap-1.5 h-[76px] overflow-y-auto overscroll-y-contain p-2 rounded-xl bg-[#16161a] border border-[#2e2e34]"
+                    >
                       {sortedFileTags.length > 0 ? (
                         sortedFileTags.map((tag) => (
                           <div
@@ -572,10 +748,12 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                               onTouchEnd={onTouchEndTagBadge}
                               onTouchMove={onTouchEndTagBadge}
                               onTouchCancel={onTouchEndTagBadge}
-                              title={`#${tag.name} の画像一覧へジャンプ（Shift+クリックでAND追加 / 右クリックでメニュー）`}
+                              title={t('lightbox.tagBadgeJumpTitle', {
+                                path: clientTaxonomy.byId.get(tag.id)?.breadcrumbPath || `#${tag.name}`,
+                              })}
                               className="flex items-center gap-1.5 hover:text-blue-300 hover:underline cursor-pointer"
                             >
-                              <span>#{tag.name}</span>
+                              <span>#{formatDisambiguatedTagLabel(tag, clientTaxonomy)}</span>
                             </button>
                             <button
                               type="button"
@@ -583,7 +761,8 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                                 e.stopPropagation();
                                 onToggleTag(tag.id, true);
                               }}
-                              title="この画像からタグを外す"
+                              aria-label={`${t('lightbox.tagCtx.removeFromMedia')}: #${tag.name}`}
+                              title={t('lightbox.tagCtx.removeFromMedia')}
                               className="p-0.5 rounded hover:bg-rose-500/40 hover:text-rose-200 text-zinc-400 opacity-70 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
                             >
                               <X className="w-3 h-3" />
@@ -592,67 +771,32 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                         ))
                       ) : (
                         <span className="text-xs text-zinc-500 italic py-1 px-1">
-                          タグ未設定（「タグを追加」から選択）
+                          {t('lightbox.noTagsMobile')}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {file.media_type === 'image' &&
-                    (isLoadingAiSuggestions ||
-                      aiSuggestedTags.some((s) => !attachedTagIds.has(s.id))) && (
-                      <div className="space-y-1.5 p-2.5 rounded-xl bg-violet-950/20 border border-violet-500/30">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-violet-300 flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-                            <span>AIおすすめタグ候補（類似画像より）</span>
-                          </span>
-                          {isLoadingAiSuggestions && (
-                            <RefreshCw className="w-3 h-3 animate-spin text-violet-400" />
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {aiSuggestedTags
-                            .filter((s) => !attachedTagIds.has(s.id))
-                            .map((sug) => (
-                              <div
-                                key={sug.id}
-                                className="inline-flex items-center rounded-lg bg-[#1f1d2b] border border-violet-500/40 overflow-hidden"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => onToggleTag(sug.id, false)}
-                                  title={`類似画像 ${sug.hitCount} 件に付与（最大類似度 ${Math.round(
-                                    sug.maxSimilarity * 100
-                                  )}%）— タップで付与`}
-                                  className="pl-2.5 pr-1.5 py-1 text-xs font-medium hover:bg-violet-600/30 text-violet-100 flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer"
-                                >
-                                  <span
-                                    className="w-2 h-2 rounded-full shrink-0"
-                                    style={{ backgroundColor: sug.color }}
-                                  />
-                                  <span>+#{sug.name}</span>
-                                  <span className="text-[10px] font-mono text-violet-300/80">
-                                    ({sug.hitCount})
-                                  </span>
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`「${sug.name}」を予測候補から除外`}
-                                  title="この画像では予測候補から除外（不採用）"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void rejectSuggestedTag(sug);
-                                  }}
-                                  className="px-1.5 py-1 text-violet-300/70 hover:text-rose-300 hover:bg-rose-500/20 border-l border-violet-500/25 transition-colors cursor-pointer"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
-                    )}
+                  <LightboxFacetGuideSection
+                    fileId={file.id}
+                    mediaType={file.media_type}
+                    tags={tags}
+                    attachedTagIds={attachedTagIds}
+                    aiSuggestedTags={aiSuggestedTags}
+                    suggestionsByFacet={suggestionsByFacet}
+                    mediaContext={mediaContext}
+                    guidance={guidance}
+                    isLoadingAiSuggestions={isLoadingAiSuggestions}
+                    isStaleFile={isStaleAiSuggestions}
+                    onToggleTag={onToggleTag}
+                    onRejectSuggestion={(sug) => void rejectSuggestedTag(sug)}
+                    onFocusFacetRoot={() => onSetShowTagPicker(true)}
+                    onOpenTagContextMenu={onOpenTagContextMenu}
+                    compact
+                    fixedSlot
+                    isCollapsed={isAiGuideCollapsed}
+                    onToggleCollapsed={toggleAiGuideCollapsed}
+                  />
 
                   {showTagPicker && (
                     <div className="space-y-1.5 animate-in fade-in duration-150">
@@ -664,19 +808,23 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                           onToggleTag(tagId, active);
                         }}
                         onClose={() => onSetShowTagPicker(false)}
-                        title="階層タグ選択・追加"
+                        title={t('lightbox.hierarchicalPickerTitle')}
                         className="w-full shadow-lg border border-[#3f3f46]"
                         expandedIds={effectiveExpandedIds}
                         onToggleExpand={onToggleExpandTag}
                         onExpandAll={onExpandAllTags}
                         onCollapseAll={onCollapseAllTags}
+                        fileId={file.id}
+                        sortCountOverrides={sortCountOverrides}
+                        hasPendingSortOrderChange={hasPendingTagSortOrderChange}
+                        onRefreshSortOrder={onRefreshTagSortOrder}
                       />
                     </div>
                   )}
 
                   <div className="pt-3 border-t border-[#2e2e34] space-y-2 text-xs text-zinc-400 max-lg:hidden portrait:hidden">
                     <div className="font-semibold text-zinc-300">
-                      ファイル情報 (非破壊・相対パス管理)
+                      {t('lightbox.fileInfoNonDestructive')}
                     </div>
                     <div className="flex items-center gap-2">
                       <Folder className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
@@ -687,7 +835,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                     <div className="flex items-center gap-2">
                       <Maximize2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                       <span>
-                        {file.width} × {file.height} px (比率 {file.aspect_ratio})
+                        {file.width} × {file.height} px ({t('inspector.aspectRatio', { ratio: file.aspect_ratio })})
                         {file.media_type === 'video' ? ` • ${formatDuration(file.duration)}` : ''}
                       </span>
                     </div>
@@ -706,10 +854,10 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                         onClick={() => onOpenAiSimilar(file)}
                         onTouchStart={stopTouchPropagation}
                         className="w-full py-2 px-3 rounded-lg border border-violet-500/50 bg-violet-600/20 hover:bg-violet-600/35 text-violet-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
-                        title="CLIP AIベクトルにより構図・絵柄・雰囲気の似た画像を検索します"
+                        title={t('lightbox.aiSimilarButtonTitle')}
                       >
                         <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-                        <span>AI類似検索（構図・絵柄）</span>
+                        <span>{t('inspector.aiSimilarShort')}</span>
                       </button>
                     </div>
                   )}
@@ -721,7 +869,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                       onClick={() => void handleRegenerateThumbnail()}
                       onTouchStart={stopTouchPropagation}
                       className="w-full py-1.5 px-3 rounded-lg border border-zinc-700 bg-zinc-800/60 hover:bg-zinc-700 text-zinc-300 text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                      title="白抜け・黒抜けなどの破損サムネイルを再生成します"
+                      title={t('lightbox.regenerateThumbTitle')}
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${
@@ -729,7 +877,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                         }`}
                       />
                       <span>
-                        {isRegeneratingThumb ? 'サムネイル再生成中…' : 'サムネイルを再生成'}
+                        {isRegeneratingThumb ? t('lightbox.regeneratingThumb') : t('lightbox.regenerateThumb')}
                       </span>
                     </button>
                   </div>
@@ -772,12 +920,30 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
     onShowToast,
     onOpenAiSimilar,
     onThumbnailUpdated,
+    sortCountOverrides,
+    hasPendingTagSortOrderChange,
+    onRefreshTagSortOrder,
     showInspector,
     onCloseInspector,
     tagTreeSearchInputRef,
   }) {
-    const { aiSuggestedTags, isLoadingAiSuggestions, rejectSuggestedTag } =
-      useLightboxAiSuggestedTags(file, onShowToast);
+    const { t } = useI18n();
+    const attachedTagKey = useMemo(
+      () => Array.from(attachedTagIds).sort((a, b) => a - b).join(','),
+      [attachedTagIds]
+    );
+    const clientTaxonomy = useMemo(() => buildClientTagTaxonomy(tags), [tags]);
+    const { isAiGuideCollapsed, toggleAiGuideCollapsed } = useAiGuideCollapsedState();
+    const {
+      aiSuggestedTags,
+      suggestionsByFacet,
+      mediaContext,
+      guidance,
+      isLoadingAiSuggestions,
+      isStaleFile: isStaleAiSuggestions,
+      rejectSuggestedTag,
+    } = useLightboxAiSuggestedTags(file, attachedTagKey, showInspector, onShowToast);
+    const [focusFacetTagId, setFocusFacetTagId] = useState<{ id: number; nonce: number } | null>(null);
     const [showDesktopFileDetails, setShowDesktopFileDetails] = useState(false);
     const [isRegeneratingThumb, setIsRegeneratingThumb] = useState(false);
 
@@ -809,13 +975,14 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
         <div className="flex items-center justify-between pb-2 border-b border-[#2e2e34] shrink-0">
           <span className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
             <TagIcon className="w-3.5 h-3.5 text-blue-400" />
-            タグ・詳細パネル
+            {t('lightbox.inspectorPanel')}
           </span>
           <button
             type="button"
             onClick={onCloseInspector}
+            aria-label={t('lightbox.collapsePanelTitle')}
             className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
-            title="パネルを折りたたむ"
+            title={t('lightbox.collapsePanelTitle')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -823,12 +990,15 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
 
         <div className="shrink-0 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-300">
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1 tabular-nums-ui">
               <TagIcon className="w-3 h-3 text-blue-400" />
-              付与中タグ ({file.tags.length})
+              {t('inspector.attachedTagsHeading', { count: file.tags.length })}
             </span>
           </div>
-          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto overscroll-y-contain p-2 rounded-xl bg-[#16161a] border border-[#2e2e34]">
+          <div
+            style={{ overflowAnchor: 'none' }}
+            className="flex flex-wrap content-start gap-1.5 h-[76px] overflow-y-auto overscroll-y-contain p-2 rounded-xl bg-[#16161a] border border-[#2e2e34]"
+          >
             {sortedFileTags.length > 0 ? (
               sortedFileTags.map((tag) => (
                 <div
@@ -844,10 +1014,12 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                       e.stopPropagation();
                       onOpenTagContextMenu(e, tag);
                     }}
-                    title={`#${tag.name} の画像一覧へジャンプ（Shift+クリックでAND追加 / 右クリックでメニュー）`}
+                    title={t('lightbox.jumpToTagBreadcrumbTitle', {
+                      label: clientTaxonomy.byId.get(tag.id)?.breadcrumbPath || `#${tag.name}`,
+                    })}
                     className="flex items-center gap-1 hover:text-blue-300 hover:underline cursor-pointer"
                   >
-                    <span>#{tag.name}</span>
+                    <span>#{formatDisambiguatedTagLabel(tag, clientTaxonomy)}</span>
                   </button>
                   <button
                     type="button"
@@ -855,7 +1027,8 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                       e.stopPropagation();
                       onToggleTag(tag.id, true);
                     }}
-                    title="この画像からタグを外す"
+                    aria-label={`${t('lightbox.removeTagFromMediaTitle')}: #${tag.name}`}
+                    title={t('lightbox.removeTagFromMediaTitle')}
                     className="p-0.5 rounded hover:bg-rose-500/40 hover:text-rose-200 text-zinc-400 opacity-70 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
                   >
                     <X className="w-3 h-3" />
@@ -864,7 +1037,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
               ))
             ) : (
               <span className="text-[11px] text-zinc-500 italic py-0.5">
-                下のタグ一覧からクリックして付与できます
+                {t('lightbox.emptyTagsDesktop')}
               </span>
             )}
           </div>
@@ -875,9 +1048,9 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-semibold text-amber-400 flex items-center gap-1">
                 <Pin className="w-3 h-3" />
-                <span>ピン留め分類</span>
+                <span>{t('lightbox.pinnedFacetsShort')}</span>
               </div>
-              <span className="text-[10px] text-zinc-500 font-mono">
+              <span className="text-[10px] text-zinc-500 font-mono tabular-nums-ui">
                 {pinnedTags.filter((t) => attachedTagIds.has(t.id)).length}/{pinnedTags.length}
               </span>
             </div>
@@ -890,7 +1063,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                       key={p.id}
                       type="button"
                       onClick={() => void onApplyTagPreset?.(p.id)}
-                      title={`プリセット「${p.name}」に切替`}
+                      title={t('lightbox.switchPresetTitle', { name: p.name })}
                       className={`px-2 py-0.5 rounded-md text-[10px] font-semibold flex items-center gap-1 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                         isActive
                           ? 'bg-amber-500 text-zinc-950 shadow-xs'
@@ -923,13 +1096,13 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                       }}
                       title={
                         idx < 9
-                          ? `#${tag.name} (ショートカットキー: ${idx + 1})`
+                          ? t('lightbox.pinnedShortcutTitle', { name: tag.name, key: idx + 1 })
                           : `#${tag.name}`
                       }
-                      className={`px-2 py-1 rounded-md text-[11px] flex items-center gap-1 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer ${
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold border flex items-center gap-1 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer ${
                         active
-                          ? 'font-bold ring-1 ring-white shadow-sm'
-                          : 'font-medium bg-[#1f1f26] text-zinc-400 hover:text-zinc-100 hover:bg-[#282832] border border-dashed border-zinc-700 hover:border-zinc-500'
+                          ? 'border-white/80 shadow-sm'
+                          : 'bg-[#1f1f26] text-zinc-400 hover:text-zinc-100 hover:bg-[#282832] border-dashed border-zinc-700 hover:border-zinc-500'
                       }`}
                       style={
                         active
@@ -942,7 +1115,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                     >
                       {idx < 9 && (
                         <span
-                          className={`text-[9px] font-mono px-1 rounded ${
+                          className={`text-[9px] font-mono tabular-nums-ui px-1 rounded ${
                             active
                               ? lightBg
                                 ? 'bg-black/15 text-zinc-900'
@@ -953,17 +1126,19 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                           {idx + 1}
                         </span>
                       )}
-                      {active ? (
-                        <Check
-                          className="w-3 h-3 stroke-[3] shrink-0"
-                          style={{ color: lightBg ? '#09090b' : '#ffffff' }}
-                        />
-                      ) : (
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: tag.color }}
-                        />
-                      )}
+                      <span className="w-3 h-3 flex items-center justify-center shrink-0">
+                        {active ? (
+                          <Check
+                            className="w-3 h-3 stroke-[3]"
+                            style={{ color: lightBg ? '#09090b' : '#ffffff' }}
+                          />
+                        ) : (
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: tag.color }}
+                          />
+                        )}
+                      </span>
                       <span>#{tag.name}</span>
                     </button>
                   );
@@ -973,75 +1148,27 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
           </div>
         )}
 
-        {file.media_type === 'image' &&
-          (isLoadingAiSuggestions ||
-            aiSuggestedTags.some((s) => !attachedTagIds.has(s.id))) && (
-            <div className="shrink-0 space-y-1.5 p-2 rounded-xl bg-violet-950/20 border border-violet-500/30">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[11px] font-semibold text-violet-300 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-violet-400" />
-                  <span>AIおすすめタグ候補</span>
-                </div>
-                {isLoadingAiSuggestions ? (
-                  <RefreshCw className="w-3 h-3 animate-spin text-violet-400" />
-                ) : (
-                  <span className="text-[10px] text-violet-300/70">ワンタップ付与</span>
-                )}
-              </div>
-              {aiSuggestedTags.some((s) => !attachedTagIds.has(s.id)) && (
-                <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto overscroll-y-contain pt-0.5">
-                  {aiSuggestedTags
-                    .filter((s) => !attachedTagIds.has(s.id))
-                    .map((sug) => {
-                      const fullTag = tags.find((t) => t.id === sug.id);
-                      return (
-                        <div
-                          key={sug.id}
-                          className="inline-flex items-center rounded-md bg-[#1f1d2b] border border-violet-500/40 hover:border-violet-400 overflow-hidden transition-colors"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onToggleTag(sug.id, false)}
-                            onContextMenu={(e) => {
-                              if (!fullTag) return;
-                              e.preventDefault();
-                              e.stopPropagation();
-                              onOpenTagContextMenu(e, fullTag);
-                            }}
-                            title={`類似画像 ${sug.hitCount} 件に付与（最大類似度 ${Math.round(
-                              sug.maxSimilarity * 100
-                            )}%）— クリックで付与`}
-                            className="pl-2 pr-1 py-0.5 text-[11px] font-medium hover:bg-violet-600/35 text-violet-100 flex items-center gap-1 transition-colors active:scale-95 cursor-pointer"
-                          >
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: sug.color }}
-                            />
-                            <span>#{sug.name}</span>
-                            <span className="text-[9px] font-mono px-1 rounded bg-violet-500/20 text-violet-200">
-                              {sug.hitCount}
-                            </span>
-                            <Plus className="w-2.5 h-2.5 text-violet-300 shrink-0" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`「${sug.name}」を予測候補から除外`}
-                            title="この画像では予測候補から除外（不採用）"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void rejectSuggestedTag(sug);
-                            }}
-                            className="px-1 py-0.5 text-violet-300/70 hover:text-rose-300 hover:bg-rose-500/20 border-l border-violet-500/25 transition-colors cursor-pointer"
-                          >
-                            <X className="w-2.5 h-2.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                </div>
-              )}
-            </div>
-          )}
+        <LightboxFacetGuideSection
+          fileId={file.id}
+          mediaType={file.media_type}
+          tags={tags}
+          attachedTagIds={attachedTagIds}
+          aiSuggestedTags={aiSuggestedTags}
+          suggestionsByFacet={suggestionsByFacet}
+          mediaContext={mediaContext}
+          guidance={guidance}
+          isLoadingAiSuggestions={isLoadingAiSuggestions}
+          isStaleFile={isStaleAiSuggestions}
+          onToggleTag={onToggleTag}
+          onRejectSuggestion={(sug) => void rejectSuggestedTag(sug)}
+          onFocusFacetRoot={(rootTagId) =>
+            setFocusFacetTagId((prev) => ({ id: rootTagId, nonce: (prev?.nonce ?? 0) + 1 }))
+          }
+          onOpenTagContextMenu={onOpenTagContextMenu}
+          fixedSlot
+          isCollapsed={isAiGuideCollapsed}
+          onToggleCollapsed={toggleAiGuideCollapsed}
+        />
 
         <LightboxSyncTagTree
           tags={tags}
@@ -1055,6 +1182,10 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
           onCreateTag={onCreateTag}
           searchInputRef={tagTreeSearchInputRef}
           fileId={file.id}
+          focusTagRequest={focusFacetTagId}
+          sortCountOverrides={sortCountOverrides}
+          hasPendingSortOrderChange={hasPendingTagSortOrderChange}
+          onRefreshSortOrder={onRefreshTagSortOrder}
         />
 
         <LightboxBookMetaEditor
@@ -1064,17 +1195,26 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
           onShowToast={onShowToast}
         />
 
-        {file.media_type === 'image' && onOpenAiSimilar && (
+        {onOpenAiSimilar && (
           <div className="shrink-0 pt-2 border-t border-[#2e2e34]">
             <button
               type="button"
-              onClick={() => onOpenAiSimilar(file)}
+              disabled={file.media_type !== 'image'}
+              onClick={() => {
+                if (file.media_type === 'image') {
+                  onOpenAiSimilar(file);
+                }
+              }}
               onTouchStart={stopTouchPropagation}
-              className="w-full py-2 px-3 rounded-lg border border-violet-500/50 bg-violet-600/20 hover:bg-violet-600/35 text-violet-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
-              title="CLIP AIベクトルにより構図・絵柄・雰囲気の似た画像を検索します"
+              className="w-full py-2 px-3 rounded-lg border border-violet-500/50 bg-violet-600/20 hover:bg-violet-600/35 disabled:opacity-45 disabled:border-border-default disabled:bg-bg-sunken disabled:text-text-muted disabled:hover:bg-bg-sunken disabled:cursor-not-allowed text-violet-200 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
+              title={
+                file.media_type === 'image'
+                  ? t('lightbox.aiSimilarButtonTitle')
+                  : t('lightbox.aiSimilarImageOnlyTitle')
+              }
             >
               <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-              <span>AI類似検索（構図・絵柄）</span>
+              <span>{t('inspector.aiSimilarShort')}</span>
             </button>
           </div>
         )}
@@ -1087,7 +1227,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
           >
             <span className="flex items-center gap-1.5">
               <Info className="w-3.5 h-3.5 text-zinc-500" />
-              <span>ファイル情報・サムネイル再生成</span>
+              <span>{t('lightbox.fileInfoAndRegen')}</span>
             </span>
             {showDesktopFileDetails ? (
               <ChevronDown className="w-3.5 h-3.5" />
@@ -1106,7 +1246,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
               <div className="flex items-center gap-2">
                 <Maximize2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                 <span>
-                  {file.width} × {file.height} px (比率 {file.aspect_ratio})
+                  {file.width} × {file.height} px {t('lightbox.aspectRatioLabel', { ratio: file.aspect_ratio })}
                   {file.media_type === 'video' ? ` • ${formatDuration(file.duration)}` : ''}
                 </span>
               </div>
@@ -1122,14 +1262,14 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                 onClick={() => void handleRegenerateThumbnail()}
                 onTouchStart={stopTouchPropagation}
                 className="w-full py-1.5 px-3 rounded-lg border border-zinc-700 bg-zinc-800/60 hover:bg-zinc-700 text-zinc-300 text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                title="白抜け・黒抜けなどの破損サムネイルを再生成します"
+                title={t('lightbox.regenerateThumbTitle')}
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${
                     isRegeneratingThumb ? 'animate-spin text-blue-400' : 'text-zinc-400'
                   }`}
                 />
-                <span>{isRegeneratingThumb ? 'サムネイル再生成中…' : 'サムネイルを再生成'}</span>
+                <span>{isRegeneratingThumb ? t('lightbox.regeneratingThumb') : t('lightbox.regenerateThumb')}</span>
               </button>
             </div>
           )}

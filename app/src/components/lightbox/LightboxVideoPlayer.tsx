@@ -14,6 +14,7 @@ import {
 import type { MediaFileItem, FileTagBadge } from '../../types.ts';
 import type { VideoPlaybackRate, VideoLoadingEvent } from '../../hooks/useLightboxVideoPlayback.ts';
 import { formatDuration } from '../VirtualMediaGrid.tsx';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface LightboxVideoPlayerProps {
   file: MediaFileItem;
@@ -111,6 +112,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
     currentTime,
     duration,
   }) {
+    const { t } = useI18n();
     const lastSeekTouchEndAtRef = useRef<number>(0);
 
     return (
@@ -182,7 +184,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
         {isVideoLoading && !playFeedback && !seekFeedback && (
           <div
             role="status"
-            aria-label="動画を読み込み中"
+            aria-label={t('lightbox.videoLoading')}
             className="absolute inset-0 flex items-center justify-center pointer-events-none z-25"
           >
             <svg
@@ -247,7 +249,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
             type="button"
             onClick={() => onToggleFavorite?.(file.id, !Boolean(file.is_favorite))}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
-            title="お気に入り (F)"
+            title={t('lightbox.favoriteTitle')}
           >
             <div
               className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-lg ${
@@ -262,14 +264,14 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
                 }`}
               />
             </div>
-            <span className="text-[10px] text-white/85 font-medium drop-shadow">お気に入り</span>
+            <span className="text-[10px] text-white/85 font-medium drop-shadow">{t('lightbox.favorite')}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenTagManager}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
-            title="タグ管理を開く"
+            title={t('lightbox.openTagManagerTitle')}
           >
             <div className="w-11 h-11 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white/90 flex items-center justify-center hover:bg-black/65 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-lg relative">
               <TagIcon className="w-5 h-5" />
@@ -279,26 +281,26 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
                 </span>
               )}
             </div>
-            <span className="text-[10px] text-white/85 font-medium drop-shadow">タグ</span>
+            <span className="text-[10px] text-white/85 font-medium drop-shadow">{t('lightbox.tagsShort')}</span>
           </button>
 
           <button
             type="button"
             onClick={onRotate}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
-            title="90°回転 (R)"
+            title={t('lightbox.rotateTitle')}
           >
             <div className="w-11 h-11 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white/90 flex items-center justify-center hover:bg-black/65 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-lg">
               <RotateCw className="w-5 h-5" />
             </div>
-            <span className="text-[10px] text-white/85 font-medium drop-shadow">回転</span>
+            <span className="text-[10px] text-white/85 font-medium drop-shadow">{t('lightbox.rotateShort')}</span>
           </button>
 
           <button
             type="button"
             onClick={onToggleInspector}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
-            title="詳細メタデータ (I)"
+            title={t('lightbox.detailsMetaTitle')}
           >
             <div
               className={`w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-lg ${
@@ -309,14 +311,14 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
             >
               <Info className="w-5 h-5" />
             </div>
-            <span className="text-[10px] text-white/85 font-medium drop-shadow">詳細</span>
+            <span className="text-[10px] text-white/85 font-medium drop-shadow">{t('lightbox.detailsShort')}</span>
           </button>
 
           <button
             type="button"
             onClick={onCyclePlaybackRate}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
-            title="再生速度を切り替え (1x → 1.25x → 1.5x → 2x → 0.5x)"
+            title={t('lightbox.cyclePlaybackRateTitle')}
           >
             <div
               className={`w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-lg ${
@@ -327,7 +329,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
             >
               <Gauge className="w-5 h-5" />
             </div>
-            <span className="text-[10px] text-white/85 font-mono font-semibold drop-shadow">
+            <span className="text-[10px] text-white/85 font-mono tabular-nums-ui font-semibold drop-shadow">
               {playbackRate}x
             </span>
           </button>
@@ -336,7 +338,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
             type="button"
             onClick={onToggleMute}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
-            title={isMuted ? 'ミュート解除 (M)' : 'ミュート (M)'}
+            title={isMuted ? t('lightbox.unmuteTitle') : t('lightbox.muteTitle')}
           >
             <div
               className={`w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-lg ${
@@ -348,7 +350,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
               {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
             </div>
             <span className="text-[10px] text-white/85 font-medium drop-shadow">
-              {isMuted ? '消音中' : '音声'}
+              {isMuted ? t('lightbox.mutedShort') : t('lightbox.audioShort')}
             </span>
           </button>
         </div>
@@ -370,31 +372,31 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
               onTouchEnd={stopPropagation}
               onClick={(e) => e.stopPropagation()}
             >
-              {sortedFileTags.slice(0, 5).map((t) => (
+              {sortedFileTags.slice(0, 5).map((tagItem) => (
                 <button
-                  key={t.id}
+                  key={tagItem.id}
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onJumpToTag?.(t.id, e.shiftKey || e.ctrlKey || e.metaKey);
+                    onJumpToTag?.(tagItem.id, e.shiftKey || e.ctrlKey || e.metaKey);
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    onOpenTagContextMenu(e, t);
+                    onOpenTagContextMenu(e, tagItem);
                   }}
-                  onTouchStart={(e) => onTouchStartTagBadge(e, t)}
+                  onTouchStart={(e) => onTouchStartTagBadge(e, tagItem)}
                   onTouchEnd={onTouchEndTagBadge}
                   onTouchMove={onTouchEndTagBadge}
                   onTouchCancel={onTouchEndTagBadge}
-                  title={`#${t.name} の画像一覧へジャンプ（右クリックでメニュー）`}
+                  title={t('lightbox.jumpToTagTitle', { name: tagItem.name })}
                   className="text-xs px-2.5 py-0.5 rounded-full bg-white/20 hover:bg-white/35 backdrop-blur-md text-white border border-white/20 drop-shadow flex items-center gap-1 cursor-pointer transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95"
                 >
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: t.color }}
+                    style={{ backgroundColor: tagItem.color }}
                   />
-                  <span>#{t.name}</span>
+                  <span>#{tagItem.name}</span>
                 </button>
               ))}
               {sortedFileTags.length > 5 && (
@@ -405,7 +407,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
                     onOpenBottomSheet();
                   }}
                   className="text-xs px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-white/80 border border-white/10 cursor-pointer"
-                  title="すべてのタグを表示"
+                  title={t('lightbox.showAllTagsTitle')}
                 >
                   +{sortedFileTags.length - 5}
                 </button>
@@ -462,7 +464,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
         >
           <div
             ref={seekTimeLabelRef}
-            className={`absolute bottom-7 left-4 px-2 py-0.5 rounded bg-black/75 backdrop-blur-md text-[11px] font-mono text-white border border-white/10 pointer-events-none transition-opacity ${
+            className={`absolute bottom-7 left-4 px-2 py-0.5 rounded bg-black/75 backdrop-blur-md text-[11px] font-mono tabular-nums-ui text-white border border-white/10 pointer-events-none transition-opacity ${
               isScrubbing ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
             }`}
           >

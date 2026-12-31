@@ -30,10 +30,17 @@ import {
 } from 'lucide-react';
 import type { TagItem, TagTreeNode } from '../../types.ts';
 import { getColorVisibilityClass } from '../../constants/tagColors.ts';
+import {
+  getFacetRoleLabel,
+  getMediaDomainLabel,
+  formatMediaScopeLabel,
+  type ClientTagTaxonomy,
+} from '../../utils/tagTaxonomy.ts';
 import { TagColorPicker } from '../TagColorPicker.tsx';
 import type { DropPosition } from '../../hooks/useTagManagerDragScroll.ts';
 import type { TagManagerUpdatePayload } from './TagPreviewDrawer.tsx';
 import type { SortPreset } from '../TagManagerView.tsx';
+import { useI18n } from '../../i18n/index.ts';
 
 interface TagManagerNodeRowProps {
   node: TagTreeNode;
@@ -59,7 +66,8 @@ interface TagManagerNodeRowProps {
   openSortMenuTagId: number | null;
   previewTagId: number | null;
   tagPathMap: Map<number, string>;
-  onToggleSelectTag: (id: number) => void;
+  clientTaxonomy?: ClientTagTaxonomy;
+  onToggleSelectTag: (id: number, shiftKey?: boolean) => void;
   onToggleExpand: (id: number) => void;
   onExpandTag: (id: number) => void;
   onSetColorPickerId: (id: number | null) => void;
@@ -92,6 +100,7 @@ interface TagManagerNodeRowProps {
 }
 
 export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((props) => {
+  const { t, locale } = useI18n();
   const {
     node,
     getSiblings,
@@ -112,6 +121,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
     openSortMenuTagId,
     previewTagId,
     tagPathMap,
+    clientTaxonomy,
     onToggleSelectTag,
     onToggleExpand,
     onExpandTag,
@@ -231,20 +241,20 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
         {activeDropPos === 'before' && (
           <div className="pointer-events-none absolute -top-1.5 inset-x-2 h-1 rounded-full bg-blue-400 shadow-[0_0_8px_#60a5fa] flex items-center z-20">
             <span className="ml-4 -mt-4 px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold shadow">
-              ↑「#{node.name}」のすぐ上へ移動
+              {t('tagRow.dropBefore', { name: node.name })}
             </span>
           </div>
         )}
         {activeDropPos === 'after' && (
           <div className="pointer-events-none absolute -bottom-1.5 inset-x-2 h-1 rounded-full bg-blue-400 shadow-[0_0_8px_#60a5fa] flex items-center z-20">
             <span className="ml-4 mt-4 px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold shadow">
-              ↓「#{node.name}」のすぐ下へ移動
+              {t('tagRow.dropAfter', { name: node.name })}
             </span>
           </div>
         )}
         {activeDropPos === 'inside' && (
           <div className="pointer-events-none absolute right-4 -top-2.5 px-2 py-0.5 rounded bg-purple-600 text-white text-[10px] font-bold shadow z-20">
-            📂「#{node.name}」の子タグへ入れる
+            {t('tagRow.dropInside', { name: node.name })}
           </div>
         )}
 
@@ -263,7 +273,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                 : 'bg-purple-500/15 text-purple-300 border-purple-500/30'
             }`}
-            title={`第${node.depth + 1}階層タグ`}
+            title={t('tagRow.depthTitle', { level: node.depth + 1 })}
           >
             L{node.depth + 1}
           </span>
@@ -271,7 +281,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           {/* ドラッグハンドル */}
           <div
             className="cursor-grab active:cursor-grabbing text-zinc-500 hover:text-white p-0.5"
-            title="ここを掴んでドラッグして階層・並び順を変更"
+            title={t('tagRow.dragTitle')}
           >
             <GripVertical className="w-3.5 h-3.5" />
           </div>
@@ -279,9 +289,9 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           {/* 選択チェックボックス */}
           <button
             type="button"
-            onClick={() => onToggleSelectTag(node.id)}
-            className="text-zinc-500 hover:text-blue-400 p-0.5"
-            title="一括操作用に選択"
+            onClick={(e) => onToggleSelectTag(node.id, e.shiftKey)}
+            className="text-zinc-500 hover:text-blue-400 p-0.5 cursor-pointer"
+            title={t('tagRow.selectTitle')}
           >
             {isSelected ? (
               <CheckSquare className="w-4 h-4 text-blue-400" />
@@ -296,7 +306,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               type="button"
               onClick={() => onToggleExpand(node.id)}
               className="p-1 rounded-md hover:bg-white/10 text-zinc-300 flex items-center gap-1"
-              title={isExpanded ? '子タグを折りたたむ' : '子タグを展開'}
+              title={isExpanded ? t('tagRow.collapseChildren') : t('tagRow.expandChildren')}
             >
               {isExpanded ? (
                 <ChevronDown className="w-3.5 h-3.5" style={{ color: node.color || '#3b82f6' }} />
@@ -317,7 +327,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               <button
                 type="button"
                 onClick={() => onSetColorPickerId(colorPickerId === node.id ? null : node.id)}
-                title="カラー / アイコンを変更"
+                title={t('tagRow.changeColorIcon')}
                 className="w-5 h-5 rounded-full ring-2 ring-white/20 hover:ring-white transition-transform hover:scale-110 shrink-0 shadow-xs cursor-pointer flex items-center justify-center p-[1px]"
                 style={{ backgroundColor: node.color }}
               >
@@ -332,7 +342,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               <button
                 type="button"
                 onClick={() => onSetColorPickerId(colorPickerId === node.id ? null : node.id)}
-                title="カラーを変更"
+                title={t('tagRow.changeColor')}
                 className={`w-3.5 h-3.5 rounded-full ring-2 ring-white/20 hover:ring-white transition-transform hover:scale-110 shrink-0 ${getColorVisibilityClass(
                   node.color
                 )}`}
@@ -352,7 +362,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                       onSetColorPickerId(null);
                       await onUpdateTag(node.id, { color: newColor });
                     }}
-                    title="タグカラーを選択"
+                    title={t('tagRow.pickColorTitle')}
                     onClose={() => onSetColorPickerId(null)}
                   />
                 </div>
@@ -398,74 +408,108 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               <span
                 onDoubleClick={() => onStartEditName(node)}
                 className="text-xs sm:text-sm font-bold text-zinc-100 truncate cursor-pointer hover:text-blue-300"
-                title="ダブルクリックでタグ名を編集"
+                title={t('tagRow.doubleClickRename')}
               >
                 #{node.name}
               </span>
 
               {hasChildren && (
                 <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700/60">
-                  子 {node.children.length}
+                  {t('tagRow.childCount', { count: node.children.length })}
                 </span>
               )}
 
               {node.is_pinned === 1 && (
                 <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-semibold flex items-center gap-0.5">
                   <Pin className="w-2.5 h-2.5" />
-                  ピン
+                  {t('tagRow.pinBadge')}
                 </span>
               )}
 
               {node.pin_position === 'top' && (
                 <span className="px-1.5 py-0.2 rounded bg-amber-500/25 text-amber-300 border border-amber-500/40 text-[9px] font-bold flex items-center gap-0.5">
                   <Pin className="w-2.5 h-2.5" />
-                  最上部固定
+                  {t('tagRow.pinnedTopBadge')}
                 </span>
               )}
 
               {node.pin_position === 'bottom' && (
                 <span className="px-1.5 py-0.2 rounded bg-purple-500/25 text-purple-300 border border-purple-500/40 text-[9px] font-bold flex items-center gap-0.5">
                   <Anchor className="w-2.5 h-2.5" />
-                  最下部固定
+                  {t('tagRow.pinnedBottomBadge')}
                 </span>
               )}
 
               {hasChildren && node.sort_rule && node.sort_rule !== 'manual' && (
                 <span
-                  title={`配下の自動整列: ${
-                    node.sort_rule === 'name-asc'
-                      ? '五十音順 (あ→ん)'
-                      : node.sort_rule === 'name-desc'
-                      ? '五十音順 (ん→あ)'
-                      : node.sort_rule === 'count-desc'
-                      ? '登録件数順 (多い順)'
-                      : '登録件数順 (少ない順)'
-                  }`}
+                  title={t('tagRow.autoSortTitle', {
+                    rule:
+                      node.sort_rule === 'name-asc'
+                        ? t('tagRow.ruleNameAsc')
+                        : node.sort_rule === 'name-desc'
+                        ? t('tagRow.ruleNameDesc')
+                        : node.sort_rule === 'count-desc'
+                        ? t('tagRow.ruleCountDesc')
+                        : t('tagRow.ruleCountAsc'),
+                  })}
                   className="px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[9px] font-semibold flex items-center gap-0.5 font-mono"
                 >
                   <ArrowUpDown className="w-2.5 h-2.5" />
                   {node.sort_rule === 'name-asc' || node.sort_rule === 'name-desc'
-                    ? '五十音自動'
-                    : '件数自動'}
+                    ? t('tagRow.autoAlphaShort')
+                    : t('tagRow.autoCountShort')}
                 </span>
               )}
 
               {Boolean(node.is_category) && (
                 <span className="px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[9px] font-semibold flex items-center gap-0.5">
                   <ChevronRight className="w-2.5 h-2.5" />
-                  見出し
+                  {t('tagRow.categoryBadge')}
                 </span>
               )}
 
               {Boolean(node.is_exclusive) && (
                 <span
-                  title="排他カテゴリ（子タグ同士をAI検索・提案でNOT負例学習・除外）"
+                  title={t('tagRow.exclusiveTitle')}
                   className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/35 text-[9px] font-semibold flex items-center gap-0.5"
                 >
                   <Ban className="w-2.5 h-2.5" />
-                  排他
+                  {t('tagRow.exclusiveBadge')}
                 </span>
               )}
+
+              {(() => {
+                const taxMeta = clientTaxonomy?.byId.get(node.id);
+                if (!taxMeta) return null;
+                return (
+                  <>
+                    {taxMeta.effectiveFacetRole && !taxMeta.facetInherited && (
+                      <span
+                        title={t('tagRow.facetTitle', { label: getFacetRoleLabel(taxMeta.effectiveFacetRole, locale) })}
+                        className="px-1.5 py-0.2 rounded bg-violet-500/20 text-violet-200 border border-violet-400/35 text-[9px] font-semibold shrink-0"
+                      >
+                        {getFacetRoleLabel(taxMeta.effectiveFacetRole, locale)}
+                      </span>
+                    )}
+                    {taxMeta.ownMediaScope && taxMeta.ownMediaScope !== 'all' && (
+                      <span
+                        title={t('tagRow.scopeTitle', { label: formatMediaScopeLabel(taxMeta.ownMediaScope, locale) })}
+                        className="px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-200 border border-sky-400/35 text-[9px] font-semibold shrink-0"
+                      >
+                        {formatMediaScopeLabel(taxMeta.ownMediaScope, locale)}
+                      </span>
+                    )}
+                    {taxMeta.ownMediaDomain && (
+                      <span
+                        title={t('tagRow.domainTitle', { label: getMediaDomainLabel(taxMeta.ownMediaDomain, locale) })}
+                        className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 text-[9px] font-semibold shrink-0"
+                      >
+                        {t('tagRow.domainBadge', { label: getMediaDomainLabel(taxMeta.ownMediaDomain, locale) })}
+                      </span>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -479,7 +523,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               e.stopPropagation();
               onSelectPreviewTag(node);
             }}
-            title={`「#${node.name}」の画像を右サイドパネルでクイックプレビュー`}
+            title={t('tagRow.previewTitle', { name: node.name })}
             className={`px-2 py-0.5 rounded-lg border text-[11px] font-mono font-semibold flex items-center gap-1 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
               previewTagId === node.id
                 ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
@@ -487,7 +531,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             }`}
           >
             <Eye className="w-3 h-3" />
-            <span>{node.recursive_count ?? node.count ?? 0}件</span>
+            <span>{t('tagRow.itemCount', { count: node.recursive_count ?? node.count ?? 0 })}</span>
           </button>
 
           {/* ギャラリー画面へ移動して全件表示 */}
@@ -497,7 +541,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               e.stopPropagation();
               onOpenTagInGallery(node.id);
             }}
-            title="ギャラリー画面へ移動して全件表示"
+            title={t('tagRow.openGalleryTitle')}
             className="p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-zinc-200 cursor-pointer mr-1"
           >
             <ExternalLink className="w-3 h-3" />
@@ -512,7 +556,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             >
               <button
                 type="button"
-                title={`「#${node.name}」配下の子タグ(${directChildren.length}件)を自動整列`}
+                title={t('tagRow.sortChildrenTitle', { name: node.name, count: directChildren.length })}
                 onClick={() => onSetOpenSortMenuTagId(isSortingChildren ? null : node.id)}
                 className={`p-1.5 rounded-lg border text-xs transition-colors flex items-center gap-1 cursor-pointer mr-0.5 ${
                   isSortingChildren
@@ -521,7 +565,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 }`}
               >
                 <ArrowDownUp className="w-3 h-3" />
-                <span className="hidden xl:inline text-[10px]">整列</span>
+                <span className="hidden xl:inline text-[10px]">{t('tagRow.sortShort')}</span>
               </button>
 
               {isSortingChildren && (
@@ -530,7 +574,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                     <div className="px-3 py-1.5 text-[10px] text-zinc-400 font-semibold flex items-center justify-between">
                       <span className="flex items-center gap-1 text-blue-400 font-bold">
                         <ArrowUpDown className="w-3 h-3" />
-                        配下の自動整列ルール（動的）
+                        {t('tagRow.dynamicSortHeading')}
                       </span>
                       <button
                         type="button"
@@ -541,15 +585,15 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                       </button>
                     </div>
                     <p className="px-3 pb-1 text-[9px] text-zinc-500">
-                      件数変動や新規タグ追加時も常に自動で再ソートされます
+                      {t('tagRow.dynamicSortDesc')}
                     </p>
                     {(
                       [
-                        { rule: 'manual', label: '🖐️ 手動（ドラッグ配置順）' },
-                        { rule: 'name-asc', label: '🔤 五十音順（あ→ん / A→Z）' },
-                        { rule: 'name-desc', label: '🔤 五十音順（ん→あ / Z→A）' },
-                        { rule: 'count-desc', label: '📊 登録件数順（多い順）' },
-                        { rule: 'count-asc', label: '📉 登録件数順（少ない順）' },
+                        { rule: 'manual', label: t('tagRow.optManual') },
+                        { rule: 'name-asc', label: t('tagRow.optNameAsc') },
+                        { rule: 'name-desc', label: t('tagRow.optNameDesc') },
+                        { rule: 'count-desc', label: t('tagRow.optCountDesc') },
+                        { rule: 'count-asc', label: t('tagRow.optCountAsc') },
                       ] as const
                     ).map((item) => (
                       <button
@@ -575,21 +619,21 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
 
                   <div className="pt-1">
                     <div className="px-3 py-1 text-[10px] text-zinc-400 font-semibold">
-                      手動ワンタイム整列（固定採番）
+                      {t('tagRow.oneTimeSortHeading')}
                     </div>
                     <button
                       type="button"
                       className="w-full text-left px-3 py-1.5 hover:bg-blue-600/20 hover:text-blue-300 flex items-center gap-2 cursor-pointer transition-colors text-zinc-400"
                       onClick={() => void onApplySort(node.id, 'alphabetical')}
                     >
-                      <span>🔤</span> 五十音順で1回並び替え
+                      <span>🔤</span> {t('tagRow.oneTimeAlpha')}
                     </button>
                     <button
                       type="button"
                       className="w-full text-left px-3 py-1.5 hover:bg-blue-600/20 hover:text-blue-300 flex items-center gap-2 cursor-pointer transition-colors text-zinc-400"
                       onClick={() => void onApplySort(node.id, 'count-desc')}
                     >
-                      <span>📊</span> 件数順（多い順）で1回並び替え
+                      <span>📊</span> {t('tagRow.oneTimeCount')}
                     </button>
                   </div>
                 </div>
@@ -603,7 +647,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               type="button"
               disabled={isFirstSibling}
               onClick={() => void onMoveUpDown(node, 'up')}
-              title="同じ階層内で位置を1つ上へ移動"
+              title={t('tagRow.moveUpTitle')}
               className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:pointer-events-none"
             >
               <ArrowUp className="w-3 h-3" />
@@ -612,7 +656,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               type="button"
               disabled={isLastSibling}
               onClick={() => void onMoveUpDown(node, 'down')}
-              title="同じ階層内で位置を1つ下へ移動"
+              title={t('tagRow.moveDownTitle')}
               className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:pointer-events-none"
             >
               <ArrowDown className="w-3 h-3" />
@@ -625,7 +669,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               type="button"
               disabled={node.parent_id === null}
               onClick={() => void onOutdentTag(node)}
-              title="階層を1つ上げる（親タグと同じ階層へ出す）"
+              title={t('tagRow.outdentTitle')}
               className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:pointer-events-none"
             >
               <ArrowLeft className="w-3 h-3" />
@@ -634,7 +678,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               type="button"
               disabled={isFirstSibling}
               onClick={() => void onIndentTag(node)}
-              title="階層を1つ下げる（すぐ上のタグの子タグにする）"
+              title={t('tagRow.indentTitle')}
               className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:pointer-events-none"
             >
               <ArrowRight className="w-3 h-3" />
@@ -649,7 +693,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 onSetReparentingTagId(isReparenting ? null : node.id);
                 onChangeReparentSearchText('');
               }}
-              title="親タグ（所属階層）を検索して変更"
+              title={t('tagRow.reparentTitle')}
               className={`p-1.5 rounded-lg border text-xs transition-colors flex items-center gap-1 ${
                 isReparenting
                   ? 'bg-blue-600 text-white border-blue-500'
@@ -658,7 +702,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             >
               <FolderTree className="w-3 h-3" />
               <span className="hidden xl:inline text-[10px]">
-                {node.parent_id ? '親変更' : 'ルート'}
+                {node.parent_id ? t('tagRow.reparentLabel') : t('tagRow.rootLabel')}
               </span>
             </button>
 
@@ -669,7 +713,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 className="absolute right-0 top-8 z-40 w-72 p-2.5 rounded-xl bg-[#202024] border border-[#2e2e34] shadow-2xl space-y-2"
               >
                 <div className="flex items-center justify-between text-xs font-bold text-zinc-200 pb-1 border-b border-[#2e2e34]">
-                  <span>親タグを選択</span>
+                  <span>{t('tagRow.selectParentHeading')}</span>
                   <button
                     type="button"
                     onClick={() => onSetReparentingTagId(null)}
@@ -685,7 +729,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                     type="text"
                     value={reparentSearchText}
                     onChange={(e) => onChangeReparentSearchText(e.target.value)}
-                    placeholder="親タグを検索…"
+                    placeholder={t('tagRow.searchParentPlaceholder')}
                     autoFocus
                     className="w-full pl-6 pr-2 py-1 rounded-lg bg-[#141417] border border-[#2e2e34] text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
                   />
@@ -705,7 +749,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                     }`}
                   >
                     <CornerLeftUp className="w-3 h-3 text-blue-400" />
-                    <span>ルート最上位（親なし）にする</span>
+                    <span>{t('tagRow.makeRoot')}</span>
                   </button>
 
                   {reparentCandidates.map((cand) => (
@@ -729,7 +773,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                   ))}
                   {reparentCandidates.length === 0 && (
                     <div className="text-[11px] text-zinc-500 py-2 text-center">
-                      該当する親タグがありません
+                      {t('tagRow.noMatchingParent')}
                     </div>
                   )}
                 </div>
@@ -744,7 +788,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               onSetCreatingChildForId(creatingChildForId === node.id ? null : node.id);
               onChangeChildTagName('');
             }}
-            title="このタグの下に子タグを追加"
+            title={t('tagRow.addChildTitle')}
             className="p-1.5 rounded-lg bg-[#141417] hover:bg-blue-600/20 border border-[#2e2e34] text-zinc-400 hover:text-blue-300"
           >
             <Plus className="w-3 h-3" />
@@ -754,7 +798,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           <button
             type="button"
             onClick={() => onStartEditName(node)}
-            title="タグ名を変更"
+            title={t('tagRow.renameTitle')}
             className="p-1.5 rounded-lg bg-[#141417] hover:bg-[#28282e] border border-[#2e2e34] text-zinc-400 hover:text-zinc-200"
           >
             <Edit3 className="w-3 h-3" />
@@ -764,7 +808,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           <button
             type="button"
             onClick={() => void onUpdateTag(node.id, { is_pinned: !node.is_pinned })}
-            title={node.is_pinned ? 'ピン留め解除' : 'サイドバー上部にピン留め'}
+            title={node.is_pinned ? t('tagRow.unpinTitle') : t('tagRow.pinTitle')}
             className={`p-1.5 rounded-lg border transition-colors ${
               node.is_pinned
                 ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
@@ -784,8 +828,8 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               }}
               title={
                 node.pin_position === 'top'
-                  ? '最上部固定を解除'
-                  : 'このタグを階層の最上部に固定（自動ソートより優先）'
+                  ? t('tagRow.unpinTopTitle')
+                  : t('tagRow.pinTopTitle')
               }
               className={`p-1 rounded transition-colors ${
                 node.pin_position === 'top'
@@ -803,8 +847,8 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               }}
               title={
                 node.pin_position === 'bottom'
-                  ? '最下部固定を解除'
-                  : 'このタグを階層の最下部に固定（自動ソートより優先）'
+                  ? t('tagRow.unpinBottomTitle')
+                  : t('tagRow.pinBottomTitle')
               }
               className={`p-1 rounded transition-colors ${
                 node.pin_position === 'bottom'
@@ -820,7 +864,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           <button
             type="button"
             onClick={() => void onUpdateTag(node.id, { is_category: !node.is_category })}
-            title={node.is_category ? '見出し解除（通常タグに戻す）' : '目次・分類見出しに設定'}
+            title={node.is_category ? t('tagRow.unsetCategoryTitle') : t('tagRow.setCategoryTitle')}
             className={`p-1.5 rounded-lg border transition-colors ${
               node.is_category
                 ? 'bg-purple-500/20 border-purple-500/40 text-purple-300'
@@ -836,8 +880,8 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             onClick={() => void onUpdateTag(node.id, { is_exclusive: !node.is_exclusive })}
             title={
               node.is_exclusive
-                ? '排他カテゴリを解除（子タグ共存可）'
-                : '排他カテゴリに設定（子タグ同士は共存しない・AI検索でNOT学習）'
+                ? t('tagRow.unsetExclusiveTitle')
+                : t('tagRow.setExclusiveTitle')
             }
             className={`p-1.5 rounded-lg border transition-colors ${
               node.is_exclusive
@@ -853,7 +897,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             <button
               type="button"
               onClick={() => onOpenMergeModal([node.id])}
-              title="他のタグと統合…"
+              title={t('tagRow.mergeTitle')}
               className="p-1.5 rounded-lg bg-[#141417] hover:bg-purple-600/25 border border-[#2e2e34] text-zinc-500 hover:text-purple-300"
             >
               <Merge className="w-3 h-3" />
@@ -864,7 +908,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           <button
             type="button"
             onClick={() => onRequestDeleteTag(node)}
-            title="このタグを削除…"
+            title={t('tagRow.deleteTitle')}
             className="p-1.5 rounded-lg bg-[#141417] hover:bg-rose-500/25 border border-[#2e2e34] text-zinc-500 hover:text-rose-300"
           >
             <Trash2 className="w-3 h-3" />
@@ -880,13 +924,13 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           style={{ marginLeft: `${indentPx + 20}px` }}
         >
           <span className="text-xs text-blue-300 font-semibold shrink-0">
-            「#{node.name}」の子タグ追加:
+            {t('tagRow.addChildPrefix', { name: node.name })}
           </span>
           <input
             type="text"
             value={childTagName}
             onChange={(e) => onChangeChildTagName(e.target.value)}
-            placeholder="新しい子タグ名…"
+            placeholder={t('tagRow.newChildPlaceholder')}
             autoFocus
             className="flex-1 px-3 py-1 rounded-lg bg-[#121214] border border-[#2e2e34] text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
           />
@@ -894,14 +938,14 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             type="submit"
             className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"
           >
-            追加
+            {t('tagRow.addBtn')}
           </button>
           <button
             type="button"
             onClick={() => onSetCreatingChildForId(null)}
             className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 text-xs"
           >
-            キャンセル
+            {t('tagMgr.cancel')}
           </button>
         </form>
       )}

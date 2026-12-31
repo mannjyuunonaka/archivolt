@@ -16,6 +16,7 @@ import type { TagItem, SmartListItem, SearchQueryState, SmartListFormQuery } fro
 import { getColorVisibilityClass } from '../constants/tagColors.ts';
 import { TagColorPicker } from './TagColorPicker.tsx';
 import { useDragAutoScroll } from '../hooks/useDragAutoScroll.ts';
+import { useI18n } from '../i18n/index.ts';
 
 export type { SmartListItem };
 
@@ -45,6 +46,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
   onOpenSmartListInGallery,
   onBackToGallery,
 }) => {
+  const { t } = useI18n();
   // 並び順でソート
   const sortedLists = useMemo(() => {
     return [...smartLists].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
@@ -142,7 +144,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
 
   // 削除処理
   const handleDelete = async (id: number) => {
-    if (!window.confirm('このスマートリストを削除しますか？')) return;
+    if (!window.confirm(t('smartMgr.deleteConfirm'))) return;
     try {
       const res = await fetch(`/api/smart-lists/${id}`, { method: 'DELETE' });
       if (!res.ok) {
@@ -278,10 +280,10 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
           </div>
           <div>
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              スマートリスト管理 ＆ ルール設定
+              {t('smartMgr.title')}
             </h2>
             <p className="text-xs text-zinc-400">
-              タグ条件、お気に入り、未分類、動画/画像を自由に組み合わせた動的アルバムを作成・並び替え整理できます
+              {t('smartMgr.subtitle')}
             </p>
           </div>
         </div>
@@ -293,14 +295,14 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
             className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>空から新規作成</span>
+            <span>{t('smartMgr.createNew')}</span>
           </button>
           <button
             type="button"
             onClick={onBackToGallery}
             className="px-4 py-2 rounded-xl bg-[#202024] hover:bg-[#28282e] border border-[#2e2e34] text-zinc-300 hover:text-white text-xs font-bold transition-colors cursor-pointer"
           >
-            メディア一覧へ戻る
+            {t('tagMgr.backToGallery')}
           </button>
         </div>
       </div>
@@ -310,8 +312,8 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
         {sortedLists.length === 0 ? (
           <div className="p-12 rounded-2xl bg-[#18181b] border border-[#2e2e34] text-center text-zinc-500 space-y-2">
             <Sparkles className="w-8 h-8 mx-auto text-zinc-600" />
-            <div className="text-sm font-medium text-zinc-300">スマートリストがありません</div>
-            <div className="text-xs">右上の「空から新規作成」ボタンから独自の抽出ルールを作成してください。</div>
+            <div className="text-sm font-medium text-zinc-300">{t('smartMgr.emptyTitle')}</div>
+            <div className="text-xs">{t('smartMgr.emptyDesc')}</div>
           </div>
         ) : (
           sortedLists.map((item, idx) => {
@@ -340,7 +342,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div
                     className="cursor-grab active:cursor-grabbing text-zinc-500 hover:text-zinc-300 p-0.5"
-                    title="ドラッグして並び替え"
+                    title={t('smartMgr.dragTitle')}
                   >
                     <GripVertical className="w-4 h-4" />
                   </div>
@@ -350,7 +352,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       type="button"
                       disabled={isFirst}
                       onClick={() => void handleMoveUpDown(idx, 'up')}
-                      title="上へ移動"
+                      title={t('smartMgr.moveUp')}
                       className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
@@ -359,7 +361,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       type="button"
                       disabled={isLast}
                       onClick={() => void handleMoveUpDown(idx, 'down')}
-                      title="下へ移動"
+                      title={t('smartMgr.moveDown')}
                       className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
@@ -378,7 +380,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       <span className="text-sm font-bold text-white truncate">{item.name}</span>
                       {item.matchingCount !== undefined && (
                         <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#141417] text-zinc-400 font-mono border border-[#28282e]">
-                          {item.matchingCount} 件
+                          {t('smartMgr.matchingCount', { count: item.matchingCount })}
                         </span>
                       )}
                     </div>
@@ -387,43 +389,43 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                       {q.favoriteOnly && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold flex items-center gap-0.5">
-                          <Star className="w-2.5 h-2.5 fill-amber-400" /> お気に入り
+                          <Star className="w-2.5 h-2.5 fill-amber-400" /> {t('smartMgr.badgeFavorite')}
                         </span>
                       )}
                       {q.untaggedOnly && (
                         <span className="px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-300 text-[10px] font-semibold">
-                          未分類のみ
+                          {t('smartMgr.badgeUntagged')}
                         </span>
                       )}
                       {q.mediaType && q.mediaType !== 'all' && (
                         <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px]">
                           {q.mediaType === 'video'
-                            ? '🎬 動画のみ'
+                            ? t('smartMgr.badgeVideo')
                             : q.mediaType === 'animation'
-                            ? '✨ GIF・アニメ'
+                            ? t('smartMgr.badgeAnimation')
                             : q.mediaType === 'pdf'
-                            ? '📖 PDF本棚'
-                            : '🖼️ 画像のみ'}
+                            ? t('smartMgr.badgePdf')
+                            : t('smartMgr.badgeImage')}
                         </span>
                       )}
                       {q.daysWithin && (
                         <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">
-                          直近 {q.daysWithin} 日以内
+                          {t('smartMgr.badgeDaysWithin', { days: q.daysWithin })}
                         </span>
                       )}
                       {q.sortBy === 'random' && (
                         <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[10px] font-semibold flex items-center gap-0.5">
-                          🔀 ランダム順
+                          {t('smartMgr.badgeRandom')}
                         </span>
                       )}
                       {(q.includeTagIds?.length ?? 0) > 0 && (
                         <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[10px]">
-                          タグ {q.includeMode ?? 'AND'} ({q.includeTagIds.length}件)
+                          {t('smartMgr.badgeTags', { mode: q.includeMode ?? 'AND', count: q.includeTagIds.length })}
                         </span>
                       )}
                       {(q.excludeTagIds?.length ?? 0) > 0 && (
                         <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px]">
-                          除外 ({q.excludeTagIds.length}件)
+                          {t('smartMgr.badgeExclude', { count: q.excludeTagIds.length })}
                         </span>
                       )}
                       {q.searchText && (
@@ -440,16 +442,16 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenSmartListInGallery(item)}
-                    title="このスマートリストをギャラリーで開く"
+                    title={t('smartMgr.openTitle')}
                     className="p-1.5 rounded-lg bg-[#141417] hover:bg-purple-600/30 border border-[#2e2e34] text-zinc-300 hover:text-purple-300 flex items-center gap-1 text-xs cursor-pointer transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">開く</span>
+                    <span className="hidden sm:inline">{t('smartMgr.open')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleStartEdit(item)}
-                    title="ルールや設定を変更"
+                    title={t('smartMgr.editTitle')}
                     className="p-1.5 rounded-lg bg-[#141417] hover:bg-[#28282e] border border-[#2e2e34] text-zinc-400 hover:text-white cursor-pointer transition-colors"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
@@ -457,7 +459,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleDelete(item.id)}
-                    title="削除"
+                    title={t('smartMgr.deleteTitle')}
                     className="p-1.5 rounded-lg bg-[#141417] hover:bg-rose-500/25 border border-[#2e2e34] text-zinc-500 hover:text-rose-300 cursor-pointer transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -480,7 +482,11 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
             <div className="px-5 py-3.5 border-b border-[#2e2e34] flex items-center justify-between bg-[#16161a]">
               <div className="flex items-center gap-2 text-sm font-bold text-white">
                 <Sparkles className="w-4 h-4 text-purple-400" />
-                <span>{isCreatingNew ? '新しいスマートリストを作成' : `「${editingItem?.name}」のルール編集`}</span>
+                <span>
+                  {isCreatingNew
+                    ? t('smartMgr.modalCreateTitle')
+                    : t('smartMgr.modalEditTitle', { name: editingItem?.name || '' })}
+                </span>
               </div>
               <button
                 type="button"
@@ -499,19 +505,19 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
               {/* 名前とカラー */}
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <label className="text-zinc-400 font-semibold">リスト名</label>
+                  <label className="text-zinc-400 font-semibold">{t('smartMgr.nameLabel')}</label>
                   <input
                     type="text"
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
-                    placeholder="例: ★夜景イラスト、未整理動画…"
+                    placeholder={t('smartMgr.namePlaceholder')}
                     autoFocus
                     required
                     className="w-full px-3 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-purple-500 font-medium"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-zinc-400 font-semibold">カラー（20色プリセット ＆ 自由色）</label>
+                  <label className="text-zinc-400 font-semibold">{t('smartMgr.colorLabel')}</label>
                   <div className="pt-1">
                     <TagColorPicker
                       value={formColor}
@@ -524,7 +530,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
 
               {/* フラグ＆メディア種別設定 */}
               <div className="p-3 rounded-xl bg-[#141417] border border-[#2e2e34] space-y-3">
-                <div className="font-semibold text-zinc-300">基本フィルター条件:</div>
+                <div className="font-semibold text-zinc-300">{t('smartMgr.basicFilters')}</div>
                 <div className="flex flex-wrap items-center gap-4">
                   <label className="flex items-center gap-2 cursor-pointer text-zinc-200">
                     <input
@@ -535,7 +541,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       }
                       className="rounded accent-amber-500 cursor-pointer"
                     />
-                    <span>★ お気に入りのみ</span>
+                    <span>{t('smartMgr.favoritesOnly')}</span>
                   </label>
 
                   <label className="flex items-center gap-2 cursor-pointer text-zinc-200">
@@ -547,11 +553,11 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       }
                       className="rounded accent-pink-500 cursor-pointer"
                     />
-                    <span>未分類（タグなし）のみ</span>
+                    <span>{t('smartMgr.untaggedOnly')}</span>
                   </label>
 
                   <div className="flex items-center gap-2">
-                    <span className="text-zinc-400">メディア:</span>
+                    <span className="text-zinc-400">{t('smartMgr.mediaLabel')}</span>
                     <select
                       value={formQuery.mediaType || 'all'}
                       onChange={(e) =>
@@ -562,16 +568,16 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       }
                       className="px-2 py-1 rounded bg-[#202024] border border-[#2e2e34] text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                     >
-                      <option value="all">すべて (画像・動画)</option>
-                      <option value="image">画像のみ</option>
-                      <option value="video">動画のみ</option>
-                      <option value="animation">GIF・WebPアニメ</option>
-                      <option value="pdf">PDF本棚 (PDFのみ)</option>
+                      <option value="all">{t('smartMgr.mediaAll')}</option>
+                      <option value="image">{t('smartMgr.mediaImage')}</option>
+                      <option value="video">{t('smartMgr.mediaVideo')}</option>
+                      <option value="animation">{t('smartMgr.mediaAnimation')}</option>
+                      <option value="pdf">{t('smartMgr.mediaPdf')}</option>
                     </select>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className="text-zinc-400">期間:</span>
+                    <span className="text-zinc-400">{t('smartMgr.periodLabel')}</span>
                     <select
                       value={formQuery.daysWithin ?? ''}
                       onChange={(e) =>
@@ -582,18 +588,18 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       }
                       className="px-2 py-1 rounded bg-[#202024] border border-[#2e2e34] text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                     >
-                      <option value="">全期間</option>
-                      <option value="7">直近7日以内</option>
-                      <option value="14">直近14日以内</option>
-                      <option value="30">直近30日以内</option>
-                      <option value="90">直近90日以内</option>
-                      <option value="180">直近180日以内</option>
-                      <option value="365">直近1年以内</option>
+                      <option value="">{t('smartMgr.periodAll')}</option>
+                      <option value="7">{t('smartMgr.period7')}</option>
+                      <option value="14">{t('smartMgr.period14')}</option>
+                      <option value="30">{t('smartMgr.period30')}</option>
+                      <option value="90">{t('smartMgr.period90')}</option>
+                      <option value="180">{t('smartMgr.period180')}</option>
+                      <option value="365">{t('smartMgr.period365')}</option>
                     </select>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className="text-zinc-400">並び順:</span>
+                    <span className="text-zinc-400">{t('smartMgr.sortLabel')}</span>
                     <select
                       value={
                         formQuery.sortBy === 'random'
@@ -609,25 +615,25 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       }}
                       className="px-2 py-1 rounded bg-[#202024] border border-[#2e2e34] text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                     >
-                      <option value="taken_at:desc">📅 撮影日 (新しい順)</option>
-                      <option value="taken_at:asc">📅 撮影日 (古い順)</option>
-                      <option value="random:desc">🔀 ランダム (シャッフル)</option>
-                      <option value="custom:asc">カスタム手動順</option>
-                      <option value="file_size:desc">💾 サイズ (大きい順)</option>
-                      <option value="filename:asc">🔤 ファイル名 (A→Z)</option>
+                      <option value="taken_at:desc">{t('smartMgr.sortTakenDesc')}</option>
+                      <option value="taken_at:asc">{t('smartMgr.sortTakenAsc')}</option>
+                      <option value="random:desc">{t('smartMgr.sortRandom')}</option>
+                      <option value="custom:asc">{t('smartMgr.sortCustom')}</option>
+                      <option value="file_size:desc">{t('smartMgr.sortSizeDesc')}</option>
+                      <option value="filename:asc">{t('smartMgr.sortNameAsc')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-[#242429] flex items-center gap-2">
-                  <span className="text-zinc-400 shrink-0">フリーワード検索:</span>
+                  <span className="text-zinc-400 shrink-0">{t('smartMgr.searchLabel')}</span>
                   <input
                     type="text"
                     value={formQuery.searchText || ''}
                     onChange={(e) =>
                       setFormQuery((prev) => ({ ...prev, searchText: e.target.value }))
                     }
-                    placeholder="ファイル名・メモ等に含まれる語句…"
+                    placeholder={t('smartMgr.searchPlaceholder')}
                     className="flex-1 px-2.5 py-1 rounded bg-[#18181b] border border-[#2e2e34] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                   />
                 </div>
@@ -636,9 +642,9 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
               {/* タグ条件ビルダー */}
               <div className="p-3 rounded-xl bg-[#141417] border border-[#2e2e34] space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <div className="font-semibold text-zinc-300">タグ絞り込み条件:</div>
+                  <div className="font-semibold text-zinc-300">{t('smartMgr.tagFilterHeading')}</div>
                   <div className="flex items-center gap-2">
-                    <span className="text-zinc-400">タグの一致方式:</span>
+                    <span className="text-zinc-400">{t('smartMgr.tagMatchMode')}</span>
                     <select
                       value={formQuery.includeMode || 'AND'}
                       onChange={(e) =>
@@ -649,8 +655,8 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                       }
                       className="px-2 py-0.5 rounded bg-[#202024] border border-[#2e2e34] text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                     >
-                      <option value="AND">すべてのタグを含む (AND)</option>
-                      <option value="OR">いずれかのタグを含む (OR)</option>
+                      <option value="AND">{t('smartMgr.modeAnd')}</option>
+                      <option value="OR">{t('smartMgr.modeOr')}</option>
                     </select>
                   </div>
                 </div>
@@ -658,13 +664,13 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                 {/* 選択中タグ一覧 */}
                 <div className="flex flex-wrap gap-1.5 min-h-[32px] p-2 rounded-lg bg-[#121214] border border-[#242428] items-center">
                   {(formQuery.includeTagIds || []).map((id: number) => {
-                    const t = tags.find((x) => x.id === id);
+                    const tagItem = tags.find((x) => x.id === id);
                     return (
                       <span
                         key={id}
                         className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 flex items-center gap-1 font-mono text-[11px]"
                       >
-                        <span>#{t?.name || id}</span>
+                        <span>#{tagItem?.name || id}</span>
                         <X
                           className="w-3 h-3 cursor-pointer hover:text-white"
                           onClick={() => handleToggleTag(id, 'include')}
@@ -673,13 +679,13 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                     );
                   })}
                   {(formQuery.excludeTagIds || []).map((id: number) => {
-                    const t = tags.find((x) => x.id === id);
+                    const tagItem = tags.find((x) => x.id === id);
                     return (
                       <span
                         key={id}
                         className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 flex items-center gap-1 font-mono text-[11px]"
                       >
-                        <span>NOT #{t?.name || id}</span>
+                        <span>NOT #{tagItem?.name || id}</span>
                         <X
                           className="w-3 h-3 cursor-pointer hover:text-white"
                           onClick={() => handleToggleTag(id, 'exclude')}
@@ -689,7 +695,7 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                   })}
                   {!formQuery.includeTagIds?.length && !formQuery.excludeTagIds?.length && (
                     <span className="text-zinc-500 text-[11px]">
-                      下のリストから含めるタグ（#名）または除外タグ（NOT）を選択してください
+                      {t('smartMgr.tagFilterEmpty')}
                     </span>
                   )}
                 </div>
@@ -701,35 +707,35 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                     type="text"
                     value={tagSearchText}
                     onChange={(e) => setTagSearchText(e.target.value)}
-                    placeholder="タグを検索して追加…"
+                    placeholder={t('smartMgr.tagSearchPlaceholder')}
                     className="w-full pl-8 pr-3 py-1 rounded bg-[#18181b] border border-[#2e2e34] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                   />
                 </div>
 
                 <div className="max-h-36 overflow-y-auto overscroll-y-contain flex flex-wrap gap-1 p-1">
-                  {filteredTags.map((t) => {
-                    const isInc = (formQuery.includeTagIds || []).includes(t.id);
-                    const isExc = (formQuery.excludeTagIds || []).includes(t.id);
+                  {filteredTags.map((tagItem) => {
+                    const isInc = (formQuery.includeTagIds || []).includes(tagItem.id);
+                    const isExc = (formQuery.excludeTagIds || []).includes(tagItem.id);
                     return (
                       <div
-                        key={t.id}
+                        key={tagItem.id}
                         className="flex items-center rounded border border-[#2e2e34] bg-[#18181b] overflow-hidden"
                       >
                         <button
                           type="button"
-                          onClick={() => handleToggleTag(t.id, 'include')}
+                          onClick={() => handleToggleTag(tagItem.id, 'include')}
                           className={`px-2 py-1 text-[11px] cursor-pointer transition-colors ${
                             isInc
                               ? 'bg-purple-600 text-white font-bold'
                               : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
                           }`}
                         >
-                          #{t.name}
+                          #{tagItem.name}
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleToggleTag(t.id, 'exclude')}
-                          title="このタグを除外(NOT)に設定"
+                          onClick={() => handleToggleTag(tagItem.id, 'exclude')}
+                          title={t('smartMgr.excludeNotTitle')}
                           className={`px-1.5 py-1 text-[10px] border-l border-[#2e2e34] cursor-pointer transition-colors ${
                             isExc
                               ? 'bg-rose-600 text-white font-bold'
@@ -755,13 +761,13 @@ export const SmartListManagerView: React.FC<SmartListManagerViewProps> = ({
                 }}
                 className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold cursor-pointer"
               >
-                キャンセル
+                {t('tagMgr.cancel')}
               </button>
               <button
                 type="submit"
                 className="px-5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow cursor-pointer transition-colors"
               >
-                {isCreatingNew ? 'スマートリストを作成' : '変更を保存'}
+                {isCreatingNew ? t('smartMgr.saveCreateBtn') : t('smartMgr.saveEditBtn')}
               </button>
             </div>
           </form>

@@ -1,5 +1,39 @@
+import { t } from './i18n/index.ts';
+
 export type TagSortRule = 'manual' | 'name-asc' | 'name-desc' | 'count-desc' | 'count-asc';
 export type TagPinPosition = 'none' | 'top' | 'bottom';
+export type TagFacetRole =
+  | 'medium'
+  | 'ai_flag'
+  | 'subject_scale'
+  | 'work_character'
+  | 'person_name'
+  | 'creator'
+  | 'ai_creator'
+  | 'camera'
+  | 'pose'
+  | 'costume'
+  | 'attribute';
+export type MediaDomain = 'photo' | 'illust' | '3d';
+
+export interface TagUpdatePayload {
+  name?: string;
+  parent_id?: number | null;
+  color?: string;
+  is_pinned?: boolean;
+  is_category?: boolean;
+  is_exclusive?: boolean;
+  description?: string;
+  aliases?: string;
+  facet_role?: TagFacetRole | '';
+  media_scope?: string;
+  media_domain?: MediaDomain | '';
+  sort_order?: number;
+  sort_rule?: TagSortRule;
+  pin_position?: TagPinPosition;
+  hide_unclassified_badge?: boolean;
+  thumbnail_file_id?: number | null;
+}
 
 export interface TagItem {
   id: number;
@@ -9,6 +43,11 @@ export interface TagItem {
   is_pinned: number;
   is_category?: number;
   is_exclusive?: number;
+  description?: string;
+  aliases?: string;
+  facet_role?: TagFacetRole | '';
+  media_scope?: string;
+  media_domain?: MediaDomain | '';
   thumbnail_file_id?: number | null;
   thumbnail_url?: string | null;
   custom_avatar_path?: string | null;
@@ -432,9 +471,55 @@ export interface AiSuggestedTagItem {
   name: string;
   color: string;
   parent_id: number | null;
+  parentPath?: string;
+  facetRole?: TagFacetRole | '';
+  isDuplicateName?: boolean;
   hitCount: number;
   maxSimilarity: number;
   weightScore: number;
+  sources?: string[];
+}
+
+export interface AiFacetSuggestionGroup {
+  facetRole: TagFacetRole | 'other';
+  label: string;
+  items: AiSuggestedTagItem[];
+}
+
+export interface AiMediaContext {
+  confirmedDomains: MediaDomain[];
+  inferredDomain: MediaDomain | null;
+  inferredConfidence: number;
+  activeDomainCentroids: number;
+}
+
+export interface AiTaxonomyGuidance {
+  missingFacets: Array<{
+    facetRole: TagFacetRole;
+    label: string;
+    rootTagId: number | null;
+  }>;
+  exclusiveConflicts: Array<{
+    exclusiveRootId: number;
+    exclusiveRootName: string;
+    conflictingTags: Array<{
+      id: number;
+      name: string;
+      color: string;
+      parentPath: string;
+    }>;
+  }>;
+  softHints: Array<{
+    kind: 'ai_creator_missing_flag' | 'creator_ai_overlap' | 'visual_subject_scale';
+    message: string;
+    suggestedTagIds: number[];
+    suggestedTags: Array<{
+      id: number;
+      name: string;
+      color: string;
+      parentPath: string;
+    }>;
+  }>;
 }
 
 export interface AiSuggestTagsResponse {
@@ -443,14 +528,17 @@ export interface AiSuggestTagsResponse {
   neighborCount: number;
   elapsedMs: number;
   suggestions: AiSuggestedTagItem[];
+  suggestionsByFacet?: AiFacetSuggestionGroup[];
+  mediaContext?: AiMediaContext;
+  guidance?: AiTaxonomyGuidance;
 }
 
-export function getClientErrorMessage(err: unknown, fallback = '不明なエラーが発生しました'): string {
+export function getClientErrorMessage(err: unknown, fallback?: string): string {
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'string' && err) return err;
   if (err && typeof err === 'object' && 'message' in err) {
     const msg = (err as { message?: unknown }).message;
     if (typeof msg === 'string' && msg) return msg;
   }
-  return fallback;
+  return fallback ?? t('common.unknownError');
 }

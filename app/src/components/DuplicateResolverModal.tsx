@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { FileTagBadge, AiStatusResponse } from '../types.ts';
 import { isLightColor, getColorVisibilityClass } from '../constants/tagColors.ts';
+import { formatNumber, useI18n } from '../i18n/index.ts';
 
 type DetectionMode = 'all' | 'hash' | 'datetime';
 
@@ -104,6 +105,7 @@ export const DuplicateResolverModal: React.FC<{
   onResolved?: () => void;
   onAiStatusChange?: (status: AiStatusResponse) => void;
 }> = ({ isOpen, onClose, onResolved, onAiStatusChange }) => {
+  const { t, locale } = useI18n();
   const [pairs, setPairs] = useState<DuplicatePair[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [remainingUnhashed, setRemainingUnhashed] = useState<number>(0);
@@ -374,7 +376,7 @@ export const DuplicateResolverModal: React.FC<{
 
   const handlePurgeInactiveModel = async (modelId: string, label: string) => {
     if (isAiActionPending) return;
-    if (!window.confirm(`非アクティブなモデル「${label}」のベクトルデータをDBから削除しますか？`)) return;
+    if (!window.confirm(t('dup.confirmPurgeModel', { label }))) return;
     setIsAiActionPending(true);
     try {
       const res = await fetch(`/api/ai/models/embeddings?modelId=${encodeURIComponent(modelId)}`, {
@@ -446,7 +448,7 @@ export const DuplicateResolverModal: React.FC<{
             setInspectSide(side);
           }}
           className="w-full sm:w-64 sm:h-64 h-48 bg-black/70 rounded-xl overflow-hidden shrink-0 flex items-center justify-center border border-zinc-850 p-1.5 relative group cursor-zoom-in"
-          title="クリックして拡大・切り替え比較"
+          title={t('dup.zoomCompareTitle')}
         >
           <img
             src={thumbUrl}
@@ -457,7 +459,7 @@ export const DuplicateResolverModal: React.FC<{
             {file.width} × {file.height}
           </div>
           <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-sm text-[10px] text-zinc-300 border border-zinc-700/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-            <span>拡大比較</span>
+            <span>{t('dup.zoomCompareBadge')}</span>
           </div>
         </div>
 
@@ -470,26 +472,26 @@ export const DuplicateResolverModal: React.FC<{
               </span>
               {isRecommended && (
                 <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/40 shrink-0">
-                  キープ推奨
+                  {t('dup.recommended')}
                 </span>
               )}
             </div>
 
             <div className="text-[11px] text-zinc-400 space-y-0.5 font-mono bg-zinc-900/60 p-2 rounded-lg border border-zinc-850 mb-2">
               <div className="flex justify-between">
-                <span className="text-zinc-500">解像度:</span>
+                <span className="text-zinc-500">{t('dup.resolution')}</span>
                 <span className={isHigherRes ? 'text-emerald-400 font-bold' : 'text-zinc-300'}>
                   {file.width} × {file.height}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">容量:</span>
+                <span className="text-zinc-500">{t('dup.size')}</span>
                 <span className={isLargerSize ? 'text-zinc-200' : 'text-zinc-400'}>
                   {(file.file_size / (1024 * 1024)).toFixed(2)} MB
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">日時:</span>
+                <span className="text-zinc-500">{t('dup.date')}</span>
                 <span className="text-zinc-300 truncate max-w-[140px]">
                   {file.taken_at || file.created_at}
                 </span>
@@ -497,7 +499,7 @@ export const DuplicateResolverModal: React.FC<{
               <div className="flex justify-between">
                 <span className="text-zinc-500">Hash:</span>
                 <span className="text-emerald-400/90 truncate max-w-[140px]">
-                  {file.phash || (file.content_hash ? file.content_hash.slice(0, 16) : '未解析')}
+                  {file.phash || (file.content_hash ? file.content_hash.slice(0, 16) : t('dup.unhashed'))}
                 </span>
               </div>
             </div>
@@ -505,26 +507,26 @@ export const DuplicateResolverModal: React.FC<{
             {/* 付与タグ */}
             <div className="space-y-0.5">
               <span className="text-[10px] text-zinc-500">
-                付与タグ ({file.tags?.length || 0}):
+                {t('dup.tagsCount', { count: file.tags?.length || 0 })}
               </span>
               <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto overscroll-y-contain p-1 bg-zinc-950/40 rounded border border-zinc-850">
                 {file.tags && file.tags.length > 0 ? (
-                  file.tags.map((t: FileTagBadge) => (
+                  file.tags.map((tagItem: FileTagBadge) => (
                     <span
-                      key={t.id}
+                      key={tagItem.id}
                       className={`px-1.5 py-0.2 rounded text-[9px] truncate max-w-[120px] ${getColorVisibilityClass(
-                        t.color
+                        tagItem.color
                       )}`}
                       style={{
-                        backgroundColor: t.color,
-                        color: isLightColor(t.color) ? '#09090b' : '#ffffff',
+                        backgroundColor: tagItem.color,
+                        color: isLightColor(tagItem.color) ? '#09090b' : '#ffffff',
                       }}
                     >
-                      #{t.name}
+                      #{tagItem.name}
                     </span>
                   ))
                 ) : (
-                  <span className="text-[9px] text-zinc-600 italic">タグなし</span>
+                  <span className="text-[9px] text-zinc-600 italic">{t('dup.noTags')}</span>
                 )}
               </div>
             </div>
@@ -538,12 +540,12 @@ export const DuplicateResolverModal: React.FC<{
               className="flex-1 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-colors shadow-sm"
             >
               <Check className="w-3.5 h-3.5" />
-              こちらを残しタグ統合
+              {t('dup.keepAndMergeBtn')}
             </button>
             <button
               type="button"
               onClick={onTrash}
-              title="この画像のみゴミ箱へ"
+              title={t('dup.trashThisOnlyTitle')}
               className="px-2 py-1.5 text-zinc-500 hover:text-rose-400 rounded-lg hover:bg-rose-950/30 border border-zinc-800 hover:border-rose-900/50 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -562,14 +564,14 @@ export const DuplicateResolverModal: React.FC<{
           <div className="flex items-center gap-2 min-w-0">
             <Layers className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
             <h3 className="text-sm font-bold text-zinc-100 truncate">
-              <span className="sm:hidden">重複・類似選別</span>
-              <span className="hidden sm:inline">重複・類似画像の選別リスト</span>
+              <span className="sm:hidden">{t('dup.titleShort')}</span>
+              <span className="hidden sm:inline">{t('dup.titleFull')}</span>
             </h3>
             <span className="text-[11px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono font-semibold tabular-nums-ui whitespace-nowrap shrink-0">
-              <span className="hidden sm:inline">検出: </span>
+              <span className="hidden sm:inline">{t('dup.detectedPrefix')}</span>
               {pairs.length}
-              <span className="hidden sm:inline"> ペア</span>
-              <span className="sm:hidden">件</span>
+              <span className="hidden sm:inline">{t('dup.pairsUnit')}</span>
+              <span className="sm:hidden">{t('dup.itemsShort')}</span>
             </span>
           </div>
 
@@ -583,10 +585,10 @@ export const DuplicateResolverModal: React.FC<{
                   ? 'bg-violet-600/20 border-violet-500/50 text-violet-200 hover:bg-violet-600/30'
                   : 'bg-zinc-900 border-zinc-700/80 text-zinc-300 hover:bg-zinc-800'
               }`}
-              title="診断統計・AIインデックス設定パネルを開閉"
+              title={t('dup.toolsToggleTitle')}
             >
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-              <span>詳細・AI</span>
+              <span>{t('dup.toolsBtn')}</span>
               {(aiStatus?.isBatchRunning || isAnySiglipBackfilling) && (
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
               )}
@@ -601,17 +603,17 @@ export const DuplicateResolverModal: React.FC<{
               type="button"
               onClick={() => void fetchPairs(threshold, detectionMode)}
               disabled={isLoading}
-              title="再スキャン"
+              title={t('dup.rescan')}
               className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">再スキャン</span>
+              <span className="hidden sm:inline">{t('dup.rescan')}</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="閉じる"
+              aria-label={t('tagPreview.close')}
               className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 shrink-0"
             >
               <X className="w-5 h-5" />
@@ -637,7 +639,7 @@ export const DuplicateResolverModal: React.FC<{
             >
               <Hash className="w-3.5 h-3.5 shrink-0" />
               <span className="md:hidden">Hash</span>
-              <span className="hidden md:inline">Hash検出 (pHash・完全一致)</span>
+              <span className="hidden md:inline">{t('dup.modeHashFull')}</span>
             </button>
             <button
               type="button"
@@ -652,8 +654,8 @@ export const DuplicateResolverModal: React.FC<{
               }`}
             >
               <Calendar className="w-3.5 h-3.5 shrink-0" />
-              <span className="md:hidden">日時</span>
-              <span className="hidden md:inline">日時検出 (iCloud等)</span>
+              <span className="md:hidden">{t('dup.modeDateShort')}</span>
+              <span className="hidden md:inline">{t('dup.modeDateFull')}</span>
             </button>
             <button
               type="button"
@@ -667,7 +669,7 @@ export const DuplicateResolverModal: React.FC<{
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              すべて
+              {t('dup.modeAll')}
             </button>
           </div>
 
@@ -675,9 +677,9 @@ export const DuplicateResolverModal: React.FC<{
             className={`shrink-0 flex items-center gap-1 bg-zinc-900 px-2 py-1 rounded-lg border border-zinc-800 text-xs transition-opacity ${
               detectionMode === 'datetime' ? 'opacity-40 pointer-events-none' : ''
             }`}
-            title={detectionMode === 'datetime' ? 'Hash検出時のみ有効' : 'pHash類似度の許容ビット数'}
+            title={detectionMode === 'datetime' ? t('dup.hashOnlyTitle') : t('dup.hashSensTitle')}
           >
-            <span className="text-zinc-400 hidden sm:inline whitespace-nowrap">Hash感度:</span>
+            <span className="text-zinc-400 hidden sm:inline whitespace-nowrap">{t('dup.hashSensLabel')}</span>
             <select
               value={threshold}
               onChange={(e) => {
@@ -688,19 +690,19 @@ export const DuplicateResolverModal: React.FC<{
               className="bg-transparent text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
             >
               <option value={0} className="bg-zinc-900">
-                完全一致のみ (0 bit)
+                {t('dup.sens0')}
               </option>
               <option value={4} className="bg-zinc-900">
-                高精度 (〜4 bit)
+                {t('dup.sens4')}
               </option>
               <option value={6} className="bg-zinc-900">
-                標準 (〜6 bit)
+                {t('dup.sens6')}
               </option>
               <option value={10} className="bg-zinc-900">
-                類似含む (〜10 bit)
+                {t('dup.sens10')}
               </option>
               <option value={14} className="bg-zinc-900">
-                広域類似 (〜14 bit)
+                {t('dup.sens14')}
               </option>
             </select>
           </div>
@@ -715,8 +717,8 @@ export const DuplicateResolverModal: React.FC<{
               <Sparkles className={`w-3.5 h-3.5 shrink-0 ${isBatchComputing ? 'animate-spin' : ''}`} />
               <span>
                 {isBatchComputing
-                  ? `解析中 (残り ${remainingUnhashed})…`
-                  : `全件解析 (${remainingUnhashed}件)`}
+                  ? t('dup.computingProgress', { count: remainingUnhashed })
+                  : t('dup.computeAllBtn', { count: remainingUnhashed })}
               </span>
             </button>
           )}
@@ -729,7 +731,7 @@ export const DuplicateResolverModal: React.FC<{
             <div className="px-3 sm:px-4 py-1.5 bg-zinc-900/90 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-400">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                 <span className="whitespace-nowrap">
-                  解析済: <strong className="text-zinc-200">{diagnostics?.totalHashed ?? 0}</strong> 枚
+                  {t('dup.diagHashed')} <strong className="text-zinc-200">{diagnostics?.totalHashed ?? 0}</strong>
                 </span>
                 <span className="text-zinc-600">•</span>
                 <button
@@ -742,8 +744,8 @@ export const DuplicateResolverModal: React.FC<{
                     detectionMode === 'hash' ? 'text-zinc-100 font-semibold' : ''
                   }`}
                 >
-                  完全一致:{' '}
-                  <strong className="text-blue-400">{diagnostics?.exactCount ?? 0}</strong> / pHash類似:{' '}
+                  {t('dup.diagExact')}{' '}
+                  <strong className="text-blue-400">{diagnostics?.exactCount ?? 0}</strong> / {t('dup.diagPhash')}{' '}
                   <strong className="text-emerald-400">{diagnostics?.phashCount ?? 0}</strong>
                 </button>
                 <span className="text-zinc-600">•</span>
@@ -757,12 +759,12 @@ export const DuplicateResolverModal: React.FC<{
                     detectionMode === 'datetime' ? 'text-zinc-100 font-semibold' : ''
                   }`}
                 >
-                  日時・ベース名:{' '}
+                  {t('dup.diagDate')}{' '}
                   <strong className="text-purple-400">{diagnostics?.icloudCount ?? 0}</strong>
                 </button>
               </div>
               <span className="text-zinc-500">
-                ※「重複ではない」を押すと次回以降リストから除外されます
+                {t('dup.ignoreNote')}
               </span>
             </div>
 
@@ -778,17 +780,17 @@ export const DuplicateResolverModal: React.FC<{
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="inline-flex items-center gap-1.5 font-bold text-violet-300 whitespace-nowrap">
                       <Sparkles className={`w-3.5 h-3.5 text-violet-400 ${isAiRunning ? 'animate-pulse' : ''}`} />
-                      <span>AI構図・絵柄インデックス (CLIP)</span>
+                      <span>{t('dup.aiIndexTitle')}</span>
                     </span>
                     {isAiRunning && (
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-bold whitespace-nowrap">
                         <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
                         <span>
                           {isAiStopping
-                            ? '停止処理中…'
+                            ? t('dup.stopping')
                             : aiStatus?.jobMode === 'auto'
-                              ? '自動・省負荷実行中'
-                              : 'バックグラウンド実行中'}
+                              ? t('dup.autoLowLoad')
+                              : t('dup.bgRunning')}
                         </span>
                       </span>
                     )}
@@ -798,7 +800,7 @@ export const DuplicateResolverModal: React.FC<{
                       ) : (
                         <Cpu className="w-3 h-3 text-zinc-400" />
                       )}
-                      <span>{aiStatus?.provider || '確認中…'}</span>
+                      <span>{aiStatus?.provider || t('dup.checking')}</span>
                     </span>
                     <div
                       role="status"
@@ -806,20 +808,20 @@ export const DuplicateResolverModal: React.FC<{
                       className="flex items-center gap-2 text-[11px] text-zinc-300 whitespace-nowrap"
                     >
                       <span>
-                        計算済:{' '}
+                        {t('dup.computedLabel')}{' '}
                         <strong className="text-violet-300 font-mono">
-                          {(aiStatus?.embeddedCount ?? 0).toLocaleString()}
+                          {formatNumber(aiStatus?.embeddedCount ?? 0, locale)}
                         </strong>{' '}
-                        / {(aiStatus?.totalImages ?? 0).toLocaleString()} 枚 (
+                        / {formatNumber(aiStatus?.totalImages ?? 0, locale)} (
                         {aiStatus?.progressPercent ?? 0}%)
                       </span>
                       {isAiRunning && aiSpeed !== null && (
-                        <span className="text-amber-300 font-mono">({aiSpeed} 枚/秒)</span>
+                        <span className="text-amber-300 font-mono">{t('dup.speedUnit', { speed: aiSpeed })}</span>
                       )}
                     </div>
                     <progress
                       className="ai-progress w-32 sm:w-44 h-2 block"
-                      aria-label="CLIP AIベクトル計算の進捗"
+                      aria-label={t('dup.aiProgressAria')}
                       max={Math.max(1, aiStatus?.totalImages ?? 1)}
                       {...(aiStatus ? { value: aiStatus.embeddedCount } : {})}
                     />
@@ -827,7 +829,7 @@ export const DuplicateResolverModal: React.FC<{
 
                   <div className="flex flex-wrap items-center gap-2">
                     <label
-                      title="スキャン・アップロード・画像回転後や一定周期（10分おき）に、GPU負荷と温度を抑えた省負荷モード（待機180ms・1回最大400件）で未解析画像を自動インデックス化します"
+                      title={t('dup.autoMaintainTitle')}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700/80 text-[11px] text-zinc-200 cursor-pointer hover:border-violet-500/50 transition-colors whitespace-nowrap"
                     >
                       <input
@@ -837,7 +839,7 @@ export const DuplicateResolverModal: React.FC<{
                         onChange={() => void handleToggleAutoAi()}
                         className="accent-violet-500"
                       />
-                      <span>自動維持 (省負荷)</span>
+                      <span>{t('dup.autoMaintain')}</span>
                     </label>
 
                     {unembedded > 0 || isAiRunning ? (
@@ -852,31 +854,31 @@ export const DuplicateResolverModal: React.FC<{
                         }`}
                         title={
                           isAiRunning
-                            ? 'サーバー側でGPU解析がバックグラウンド実行中です。クリックで安全に一時停止できます（モーダルを閉じても処理は継続します）'
-                            : 'SSD上のWebPサムネイルのみを使用してCLIPベクトルを一括計算します（原本HDD非アクセス・モーダルを閉じても継続）'
+                            ? t('dup.stopTitle')
+                            : t('dup.startTitle')
                         }
                       >
                         {isAiStopping ? (
                           <>
                             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            <span>停止中…</span>
+                            <span>{t('dup.stoppingShort')}</span>
                           </>
                         ) : isAiRunning ? (
                           <>
                             <Pause className="w-3.5 h-3.5" />
-                            <span>解析中・一時停止 (残り {unembedded.toLocaleString()}件)</span>
+                            <span>{t('dup.pauseRemaining', { count: formatNumber(unembedded, locale) })}</span>
                           </>
                         ) : (
                           <>
                             <Play className="w-3.5 h-3.5" />
-                            <span>AIベクトル一括解析 ({unembedded.toLocaleString()}件)</span>
+                            <span>{t('dup.startEmbed', { count: formatNumber(unembedded, locale) })}</span>
                           </>
                         )}
                       </button>
                     ) : (
                       <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1 whitespace-nowrap">
                         <Check className="w-3.5 h-3.5" />
-                        全画像AIベクトル解析完了
+                        {t('dup.allEmbedded')}
                       </span>
                     )}
                   </div>
@@ -893,18 +895,18 @@ export const DuplicateResolverModal: React.FC<{
               return (
                 <div className="px-3 sm:px-4 py-1.5 bg-[#12121b] flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <div className="flex flex-wrap items-center gap-2 text-zinc-300">
-                    <span className="font-semibold text-sky-300 whitespace-nowrap">検索モデル:</span>
+                    <span className="font-semibold text-sky-300 whitespace-nowrap">{t('dup.searchModelLabel')}</span>
                     <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-200 font-semibold whitespace-nowrap">
                       {siglip.isActive ? siglip.displayName : clip.displayName}
                     </span>
                     <span className="text-zinc-400 whitespace-nowrap">
-                      SigLIP 2 多言語:{' '}
+                      SigLIP 2:{' '}
                       <strong className="text-sky-300 font-mono">
-                        {siglip.embeddedCount.toLocaleString()}
+                        {formatNumber(siglip.embeddedCount, locale)}
                       </strong>{' '}
-                      / {siglip.totalImages.toLocaleString()} ({siglip.progressPercent}%)
+                      / {formatNumber(siglip.totalImages, locale)} ({siglip.progressPercent}%)
                       {siglip.isBackfilling && siglip.speedImgPerSec !== null && (
-                        <span className="text-amber-300 font-mono ml-1">({siglip.speedImgPerSec} 枚/秒)</span>
+                        <span className="text-amber-300 font-mono ml-1">{t('dup.speedUnit', { speed: siglip.speedImgPerSec })}</span>
                       )}
                     </span>
                   </div>
@@ -921,10 +923,10 @@ export const DuplicateResolverModal: React.FC<{
                         }`}
                       >
                         {siglip.isStopping
-                          ? '停止中…'
+                          ? t('dup.stoppingShort')
                           : siglip.isBackfilling
-                            ? 'SigLIP 2 構築停止'
-                            : 'SigLIP 2 裏で事前構築'}
+                            ? t('dup.siglipBackfillStop')
+                            : t('dup.siglipBackfillStart')}
                       </button>
                     )}
                     {siglip.modelReady && (
@@ -937,11 +939,11 @@ export const DuplicateResolverModal: React.FC<{
                         className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40"
                         title={
                           siglip.isActive
-                            ? '検索エンジンを CLIP 512d に切り替えます'
-                            : '検索エンジンを多言語 SigLIP 2 (768d) に切り替えます'
+                            ? t('dup.switchToClipTitle')
+                            : t('dup.switchToSiglipTitle')
                         }
                       >
-                        {siglip.isActive ? 'CLIP に戻す' : 'SigLIP 2 に切替'}
+                        {siglip.isActive ? t('dup.switchToClip') : t('dup.switchToSiglip')}
                       </button>
                     )}
                     {inactiveWithData && (
@@ -955,9 +957,9 @@ export const DuplicateResolverModal: React.FC<{
                           )
                         }
                         className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-rose-950/70 text-zinc-400 hover:text-rose-300 border border-zinc-800 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40"
-                        title="非アクティブなモデルのベクトルを削除して容量を解放します"
+                        title={t('dup.purgeOldModelTitle')}
                       >
-                        旧モデル削除
+                        {t('dup.purgeOldModel')}
                       </button>
                     )}
                   </div>
@@ -972,12 +974,12 @@ export const DuplicateResolverModal: React.FC<{
           {isLoading ? (
             <div className="h-64 flex flex-col items-center justify-center gap-2 text-zinc-400 text-xs">
               <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
-              <span>重複・類似ペアを走査中…</span>
+              <span>{t('dup.scanningPairs')}</span>
             </div>
           ) : pairs.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center gap-2 text-zinc-500 text-sm">
               <Check className="w-8 h-8 text-emerald-500" />
-              <span>現在未処理の重複・類似画像ペアはありません！</span>
+              <span>{t('dup.noPairs')}</span>
             </div>
           ) : (
             pairs.map((pair, index) => (
@@ -999,7 +1001,9 @@ export const DuplicateResolverModal: React.FC<{
                       }`}
                     >
                       {pair.reason ||
-                        (pair.distance === 0 ? '完全一致' : `差異: ${pair.distance} bit`)}
+                        (pair.distance === 0
+                          ? t('dup.exactMatch')
+                          : t('dup.distanceBits', { bits: pair.distance }))}
                     </span>
                   </div>
 
@@ -1010,8 +1014,8 @@ export const DuplicateResolverModal: React.FC<{
                     className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center gap-1.5 transition-colors border border-zinc-700/60 whitespace-nowrap shrink-0"
                   >
                     <EyeOff className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                    <span className="sm:hidden">重複ではない</span>
-                    <span className="hidden sm:inline">重複ではない (無視)</span>
+                    <span className="sm:hidden">{t('dup.notDuplicateShort')}</span>
+                    <span className="hidden sm:inline">{t('dup.notDuplicateFull')}</span>
                   </button>
                 </div>
 
@@ -1079,7 +1083,7 @@ export const DuplicateResolverModal: React.FC<{
             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4 bg-zinc-900/80 border border-zinc-800 rounded-xl shrink-0">
               <div className="flex items-center gap-2 sm:gap-3 text-xs flex-wrap min-w-0">
                 <span className="font-mono px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30 whitespace-nowrap">
-                  表示中: {isA ? '画像 A (キープ推奨)' : '画像 B'}
+                  {isA ? t('dup.viewingA') : t('dup.viewingB')}
                 </span>
                 <span className="font-mono font-bold text-zinc-200 truncate max-w-[160px] sm:max-w-[280px]">
                   #{currentFile.id}: {currentFile.filename}
@@ -1098,7 +1102,7 @@ export const DuplicateResolverModal: React.FC<{
                     isA ? 'bg-blue-600 text-white shadow' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  ◀ A画像
+                  {t('dup.imageA')}
                 </button>
                 <button
                   type="button"
@@ -1107,7 +1111,7 @@ export const DuplicateResolverModal: React.FC<{
                     !isA ? 'bg-blue-600 text-white shadow' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  B画像 ▶
+                  {t('dup.imageB')}
                 </button>
               </div>
 
@@ -1115,7 +1119,7 @@ export const DuplicateResolverModal: React.FC<{
                 type="button"
                 onClick={() => setInspectingPair(null)}
                 className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
-                title="閉じる (Esc)"
+                title={`${t('tagPreview.close')} (Esc)`}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1125,7 +1129,7 @@ export const DuplicateResolverModal: React.FC<{
             <div
               className="flex-1 flex items-center justify-center p-2 relative overflow-hidden cursor-pointer min-h-0"
               onClick={() => setInspectSide((prev) => (prev === 'A' ? 'B' : 'A'))}
-              title="クリックまたは左右キーでA/B切り替え"
+              title={t('dup.toggleHint')}
             >
               <img
                 key={currentFile.id}
@@ -1151,7 +1155,7 @@ export const DuplicateResolverModal: React.FC<{
                 className={`absolute left-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-zinc-900/80 hover:bg-blue-600 text-white border border-zinc-700/80 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                   isA ? 'opacity-40 pointer-events-none' : 'opacity-90'
                 }`}
-                title="A画像を表示 (←)"
+                title={t('dup.showATitle')}
               >
                 ◀
               </button>
@@ -1164,7 +1168,7 @@ export const DuplicateResolverModal: React.FC<{
                 className={`absolute right-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-zinc-900/80 hover:bg-blue-600 text-white border border-zinc-700/80 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                   !isA ? 'opacity-40 pointer-events-none' : 'opacity-90'
                 }`}
-                title="B画像を表示 (→)"
+                title={t('dup.showBTitle')}
               >
                 ▶
               </button>
@@ -1173,11 +1177,11 @@ export const DuplicateResolverModal: React.FC<{
             {/* 下部：その場で選別できるアクションバー */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3 bg-zinc-900/90 border border-zinc-800 rounded-xl max-w-4xl mx-auto w-full shrink-0">
               <span className="hidden sm:inline text-[11px] text-zinc-400">
-                ※ 画面クリックまたはキーボードの{' '}
+                {t('dup.kbdHintPre')}{' '}
                 <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700 font-mono">←</kbd>{' '}
                 <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700 font-mono">→</kbd>{' '}
                 <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700 font-mono">Space</kbd>{' '}
-                で瞬時切り替え
+                {t('dup.kbdHintPost')}
               </span>
 
               <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
@@ -1190,7 +1194,7 @@ export const DuplicateResolverModal: React.FC<{
                   className="px-3 sm:px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shadow transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Check className="w-4 h-4 shrink-0" />
-                  表示中の画像（{isA ? 'A' : 'B'}）を残しタグ統合
+                  {t('dup.keepCurrentAndMerge', { side: isA ? 'A' : 'B' })}
                 </button>
                 <button
                   type="button"
@@ -1201,8 +1205,8 @@ export const DuplicateResolverModal: React.FC<{
                   className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs rounded-lg flex items-center gap-1 border border-zinc-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                  <span className="sm:hidden">重複ではない</span>
-                  <span className="hidden sm:inline">重複ではない (無視)</span>
+                  <span className="sm:hidden">{t('dup.notDuplicateShort')}</span>
+                  <span className="hidden sm:inline">{t('dup.notDuplicateFull')}</span>
                 </button>
               </div>
             </div>

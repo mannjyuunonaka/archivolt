@@ -100,6 +100,18 @@ export interface FlatVectorIndex {
 }
 
 const vectorIndexesByModel = new Map<string, FlatVectorIndex>();
+const vectorIndexDropListeners = new Set<(modelVersion: string) => void>();
+
+/**
+ * Registers a cleanup listener invoked whenever a model vector index is dropped
+ * from RAM, preventing dependent caches from holding stale metadata or centroids.
+ */
+export function onVectorIndexDropped(listener: (modelVersion: string) => void): () => void {
+  vectorIndexDropListeners.add(listener);
+  return () => {
+    vectorIndexDropListeners.delete(listener);
+  };
+}
 
 function createFlatVectorIndex(
   modelVersion: string,
@@ -230,6 +242,13 @@ export function invalidateFileEmbeddingEverywhere(fileId: number, modelVersion?:
 
 export function dropModelVectorIndexFromMemory(modelVersion: string): void {
   vectorIndexesByModel.delete(modelVersion);
+  for (const listener of vectorIndexDropListeners) {
+    try {
+      listener(modelVersion);
+    } catch {
+      // Ignore listener errors during index eviction
+    }
+  }
 }
 
 export async function getOrComputeSingleFileEmbedding(

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, X, Hash, Sparkles, RotateCcw, Save } from 'lucide-react';
 import type { BookMetaSuggestions, MediaFileItem } from '../types.ts';
 import { extractVolumeFromFilename, naturalCompare } from '../utils/bookshelf.ts';
+import { useI18n } from '../i18n/index.ts';
 
 interface BookMetaModalProps {
   isOpen: boolean;
@@ -27,6 +28,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const { t, locale } = useI18n();
   const [author, setAuthor] = useState('');
   const [sourceWork, setSourceWork] = useState('');
   const [seriesName, setSeriesName] = useState('');
@@ -93,7 +95,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
   if (!isOpen || files.length === 0) return null;
 
   const sortedFiles = [...files].sort((a, b) =>
-    naturalCompare(a.original_name || a.filename, b.original_name || b.filename)
+    naturalCompare(a.original_name || a.filename, b.original_name || b.filename, locale)
   );
 
   const handleAssignSequential = () => {
@@ -148,7 +150,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || '書誌情報の保存に失敗しました');
+        throw new Error(data.error || t('bookMeta.saveFailed'));
       }
       onSaved(items, data.suggestions);
       onClose();
@@ -184,7 +186,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
           <div className="flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-teal-400" />
             <h3 className="text-sm sm:text-base font-bold text-white">
-              本棚メタデータ・巻数設定（{files.length} 件選択）
+              {t('bookMeta.title', { count: files.length })}
             </h3>
           </div>
           <button
@@ -202,45 +204,45 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
           <div className="space-y-2 p-3.5 rounded-xl bg-[#18181b] border border-[#2e2e34]">
             {files.length > 1 && (
               <div className="text-[11px] text-zinc-400">
-                ※ 複数選択時は既存値保護のため、入力した項目（またはチェックをONにした項目）のみが一括更新されます。未変更項目はそのまま維持されます。
+                {t('bookMeta.multiHint')}
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
                 {
                   key: 'author' as const,
-                  label: '作者',
+                  label: t('bookMeta.authorLabel'),
                   listId: 'book-meta-authors',
                   value: author,
                   setValue: setAuthor,
                   apply: applyAuthor,
                   setApply: setApplyAuthor,
                   isMixed: mixedFields.author,
-                  defaultPlaceholder: '例: 山田太郎 / サークル名',
+                  defaultPlaceholder: t('bookMeta.authorPlaceholder'),
                   options: suggestions.authors,
                 },
                 {
                   key: 'sourceWork' as const,
-                  label: '原作',
+                  label: t('bookMeta.sourceLabel'),
                   listId: 'book-meta-sources',
                   value: sourceWork,
                   setValue: setSourceWork,
                   apply: applySourceWork,
                   setApply: setApplySourceWork,
                   isMixed: mixedFields.sourceWork,
-                  defaultPlaceholder: '例: オリジナル / 原作タイトル',
+                  defaultPlaceholder: t('bookMeta.sourcePlaceholder'),
                   options: suggestions.sourceWorks,
                 },
                 {
                   key: 'seriesName' as const,
-                  label: '作品シリーズ',
+                  label: t('bookMeta.seriesLabel'),
                   listId: 'book-meta-series',
                   value: seriesName,
                   setValue: setSeriesName,
                   apply: applySeriesName,
                   setApply: setApplySeriesName,
                   isMixed: mixedFields.seriesName,
-                  defaultPlaceholder: '例: シリーズ名',
+                  defaultPlaceholder: t('bookMeta.seriesPlaceholder'),
                   options: suggestions.seriesNames,
                 },
               ].map((field) => (
@@ -255,14 +257,14 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
                             : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
                         }`}
                       >
-                        {field.apply ? '更新' : '維持'}
+                        {field.apply ? t('bookMeta.badgeUpdate') : t('bookMeta.badgeKeep')}
                       </span>
                     </span>
                     <input
                       type="checkbox"
                       checked={field.apply}
                       onChange={(e) => field.setApply(e.target.checked)}
-                      title={`${field.label}を一括更新対象にする`}
+                      title={t('bookMeta.applyFieldTitle', { label: field.label })}
                       className="accent-teal-500"
                     />
                   </label>
@@ -278,7 +280,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
                     }}
                     placeholder={
                       field.isMixed && !field.apply
-                        ? '混在（変更しない場合は空欄/維持）'
+                        ? t('bookMeta.mixedPlaceholder')
                         : field.defaultPlaceholder
                     }
                     className={`w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-teal-500 ${
@@ -300,10 +302,10 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                 <Hash className="w-3.5 h-3.5 text-amber-400" />
-                <span>何巻目（巻数）をファイルごとに設定</span>
+                <span>{t('bookMeta.volumesHeading')}</span>
               </span>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-zinc-400">開始:</span>
+                <span className="text-zinc-400">{t('bookMeta.startLabel')}</span>
                 <input
                   type="number"
                   step="any"
@@ -316,7 +318,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
                   onClick={handleAssignSequential}
                   className="px-2.5 py-1 rounded-md bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-500/40 font-semibold cursor-pointer"
                 >
-                  1, 2, 3… 連番付与
+                  {t('bookMeta.seqAssignBtn')}
                 </button>
                 <button
                   type="button"
@@ -324,7 +326,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
                   className="px-2.5 py-1 rounded-md bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/40 font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   <Sparkles className="w-3 h-3" />
-                  <span>ファイル名から推測</span>
+                  <span>{t('bookMeta.extractBtn')}</span>
                 </button>
                 <button
                   type="button"
@@ -332,7 +334,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
                   className="px-2 py-1 rounded-md bg-[#28282e] hover:bg-[#32323a] text-zinc-300 flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>クリア</span>
+                  <span>{t('upload.clear')}</span>
                 </button>
               </div>
             </div>
@@ -360,13 +362,13 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
                           {f.original_name || f.filename}
                         </div>
                         <div className="text-[10px] text-zinc-500 truncate">
-                          {[f.author, f.source_work, f.series_name].filter(Boolean).join(' / ') || '未設定'}
+                          {[f.author, f.source_work, f.series_name].filter(Boolean).join(' / ') || t('bookMeta.unset')}
                         </div>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[11px] text-zinc-400">第</span>
+                      <span className="text-[11px] text-zinc-400">{t('lightbox.volPrefix')}</span>
                       <input
                         type="number"
                         step="any"
@@ -380,7 +382,9 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
                         }
                         className="w-16 px-2 py-1 rounded-lg bg-[#121214] border border-[#3f3f46] text-xs text-white text-center font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
                       />
-                      <span className="text-[11px] text-zinc-400">巻</span>
+                      {t('lightbox.volSuffix') && (
+                        <span className="text-[11px] text-zinc-400">{t('lightbox.volSuffix')}</span>
+                      )}
                     </div>
                   </div>
                 );
@@ -398,7 +402,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
             onClick={onClose}
             className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium cursor-pointer"
           >
-            キャンセル
+            {t('tagMgr.cancel')}
           </button>
           <button
             type="submit"
@@ -406,7 +410,7 @@ export const BookMetaModal: React.FC<BookMetaModalProps> = ({
             className="px-5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>{isSaving ? '保存中…' : '保存して本棚に反映'}</span>
+            <span>{isSaving ? t('bookMeta.saving') : t('bookMeta.saveBtn')}</span>
           </button>
         </div>
       </form>

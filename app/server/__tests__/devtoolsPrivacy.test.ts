@@ -264,7 +264,7 @@ describe('Internal DevTools Privacy Mode', () => {
 
   it('sanitizes folders, backups, and book-meta suggestions cleanly', () => {
     const foldersOut = sanitizeJsonForDevtoolsPrivacy(
-      [{ id: 3, name: 'RealPrivateFolder', path: 'E:\\SampleLibrary\\Private' }],
+      [{ id: 3, name: 'RealPrivateFolder', path: 'E:\\MediaVault\\Private' }],
       '/api/folders'
     ) as Array<{ name: string; path: string }>;
     expect(foldersOut[0].name).toBe('Folder_3');

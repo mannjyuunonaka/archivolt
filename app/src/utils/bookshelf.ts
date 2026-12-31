@@ -1,9 +1,19 @@
 import type { BookshelfAxis, BookshelfGroupSort, MediaFileItem } from '../types.ts';
+import { getCurrentLocale, getIntlLocale, t, type AppLocale } from '../i18n/index.ts';
 
-const naturalCollator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
+const collatorCache = new Map<string, Intl.Collator>();
+function getNaturalCollator(locale?: AppLocale): Intl.Collator {
+  const loc = getIntlLocale(locale ?? getCurrentLocale());
+  let col = collatorCache.get(loc);
+  if (!col) {
+    col = new Intl.Collator(loc, { numeric: true, sensitivity: 'base' });
+    collatorCache.set(loc, col);
+  }
+  return col;
+}
 
-export function naturalCompare(a: string, b: string): number {
-  return naturalCollator.compare(a, b);
+export function naturalCompare(a: string, b: string, locale?: AppLocale): number {
+  return getNaturalCollator(locale).compare(a, b);
 }
 
 /**
@@ -57,7 +67,8 @@ function compareShelfItems(
   b: MediaFileItem,
   axis: BookshelfAxis,
   isUnassignedSection: boolean,
-  favoriteFirst: boolean
+  favoriteFirst: boolean,
+  locale: AppLocale
 ): number {
   if (favoriteFirst) {
     const aFav = a.is_favorite ? 1 : 0;
@@ -75,7 +86,7 @@ function compareShelfItems(
     const sa = (a.series_name || '').trim();
     const sb = (b.series_name || '').trim();
     if (Boolean(sa) !== Boolean(sb)) return sa ? -1 : 1;
-    if (sa !== sb) return naturalCompare(sa, sb);
+    if (sa !== sb) return naturalCompare(sa, sb, locale);
   }
 
   const va =
@@ -88,7 +99,7 @@ function compareShelfItems(
     return va !== null ? -1 : 1;
   }
 
-  const nameCmp = naturalCompare(getFileDisplayName(a), getFileDisplayName(b));
+  const nameCmp = naturalCompare(getFileDisplayName(a), getFileDisplayName(b), locale);
   if (nameCmp !== 0) return nameCmp;
   return a.id - b.id;
 }
@@ -97,8 +108,10 @@ export function buildBookshelfSections(
   files: MediaFileItem[],
   axis: BookshelfAxis,
   groupSort: BookshelfGroupSort,
-  favoriteFirst: boolean
+  favoriteFirst: boolean,
+  locale?: AppLocale
 ): BookshelfResult {
+  const effectiveLocale = locale ?? getCurrentLocale();
   const buckets = new Map<string, MediaFileItem[]>();
 
   for (const f of files) {
@@ -120,21 +133,20 @@ export function buildBookshelfSections(
 
   const unassignedLabel =
     axis === 'series'
-      ? 'シリーズ未設定 / 単発'
+      ? t('bookshelf.unassignedSeries', undefined, effectiveLocale)
       : axis === 'author'
-      ? '作者未設定'
-      : '原作未設定';
+      ? t('bookshelf.unassignedAuthor', undefined, effectiveLocale)
+      : t('bookshelf.unassignedSource', undefined, effectiveLocale);
 
   const sections: BookshelfSection[] = [];
   for (const [bucketKey, rawItems] of buckets.entries()) {
     const isUnassigned = bucketKey === '__unassigned__';
     const filterValue = isUnassigned ? null : bucketKey.slice(4);
     const items = [...rawItems].sort((a, b) =>
-      compareShelfItems(a, b, axis, isUnassigned, favoriteFirst)
+      compareShelfItems(a, b, axis, isUnassigned, favoriteFirst, effectiveLocale)
     );
     const favoriteCount = items.reduce((acc, item) => acc + (item.is_favorite ? 1 : 0), 0);
 
-    // 補助メタ情報（見出し横に「作者: ○○ / 原作: △△」等をまとめる）
     const metaParts: string[] = [];
     if (!isUnassigned) {
       if (axis !== 'author') {
@@ -142,7 +154,10 @@ export function buildBookshelfSections(
           new Set(items.map((i) => (i.author || '').trim()).filter(Boolean))
         );
         if (authors.length > 0) {
-          metaParts.push(`作者: ${authors.slice(0, 2).join(', ')}${authors.length > 2 ? ' 他' : ''}`);
+          const names = `${authors.slice(0, 2).join(', ')}${
+            authors.length > 2 ? t('bookshelf.etAl', undefined, effectiveLocale) : ''
+          }`;
+          metaParts.push(t('bookshelf.metaAuthor', { names }, effectiveLocale));
         }
       }
       if (axis !== 'source_work') {
@@ -150,7 +165,10 @@ export function buildBookshelfSections(
           new Set(items.map((i) => (i.source_work || '').trim()).filter(Boolean))
         );
         if (sources.length > 0) {
-          metaParts.push(`原作: ${sources.slice(0, 2).join(', ')}${sources.length > 2 ? ' 他' : ''}`);
+          const names = `${sources.slice(0, 2).join(', ')}${
+            sources.length > 2 ? t('bookshelf.etAl', undefined, effectiveLocale) : ''
+          }`;
+          metaParts.push(t('bookshelf.metaSource', { names }, effectiveLocale));
         }
       }
       if (axis !== 'series') {
@@ -158,7 +176,7 @@ export function buildBookshelfSections(
           items.map((i) => (i.series_name || '').trim()).filter(Boolean)
         ).size;
         if (seriesCount > 0) {
-          metaParts.push(`${seriesCount}シリーズ`);
+          metaParts.push(t('bookshelf.seriesCount', { count: seriesCount }, effectiveLocale));
         }
       }
     }
@@ -166,7 +184,7 @@ export function buildBookshelfSections(
     sections.push({
       key: `${axis}:${bucketKey}`,
       title: isUnassigned ? unassignedLabel : (filterValue as string),
-      subtitle: metaParts.join(' ・ '),
+      subtitle: metaParts.join(' · '),
       axis,
       filterValue,
       count: items.length,
@@ -189,7 +207,7 @@ export function buildBookshelfSections(
     if (groupSort === 'count_desc' && a.count !== b.count) {
       return b.count - a.count;
     }
-    return naturalCompare(a.title, b.title);
+    return naturalCompare(a.title, b.title, effectiveLocale);
   });
 
   const orderedFiles: MediaFileItem[] = [];
@@ -203,8 +221,10 @@ export function buildBookshelfSections(
 export function getAxisTopCounts(
   files: MediaFileItem[],
   axis: BookshelfAxis,
-  limit = 12
+  limit = 12,
+  locale?: AppLocale
 ): Array<{ name: string; count: number; favoriteCount: number }> {
+  const effectiveLocale = locale ?? getCurrentLocale();
   const counts = new Map<string, { count: number; favoriteCount: number }>();
   for (const f of files) {
     const val = (
@@ -218,6 +238,8 @@ export function getAxisTopCounts(
   }
   return Array.from(counts.entries())
     .map(([name, stat]) => ({ name, count: stat.count, favoriteCount: stat.favoriteCount }))
-    .sort((a, b) => (b.count !== a.count ? b.count - a.count : naturalCompare(a.name, b.name)))
+    .sort((a, b) =>
+      b.count !== a.count ? b.count - a.count : naturalCompare(a.name, b.name, effectiveLocale)
+    )
     .slice(0, limit);
 }

@@ -36,6 +36,7 @@
   - 自然言語検索・AI 類似画像検索（**CLIP ViT-B/32** / 多言語 **SigLIP 2 Base-384**）
   - イラスト・画像向けの自動タグ解析 ＆ ハイブリッド AI タグ候補提案（**WD-EVA02-Large-Tagger v3**）
   - アイドル時の自動バックグラウンド解析スケジューラ
+- **英語／日本語バイリンガル UI**：ブラウザ言語の自動判定と画面上での即時 EN / 日本語切替に対応し、Web UI とサーバー API 応答の両方を同期します（既定ロケールは `ARCHIVOLT_LOCALE` で変更可能）。
 - **DB 保守・自動バックアップ・LAN セキュリティ**：孤立レコード診断、ゴーストファイル再リンク、WAL メンテナンス、自動 SQLite バックアップローテーション、`scrypt` パスワード認証（HttpOnly Cookie）、ログイン試行回数制限、プライベートネットワーク限定 CORS を内蔵。
 
 ---
@@ -84,6 +85,7 @@ npm run verify   # 型チェック (tsc --noEmit) + 本番ビルド + Vitest 全
 | `ARCHIVOLT_REQUIRE_LOCAL_KEY` | `0` | `1` にすると localhost からの `/api/scan`・`/api/status` にも `X-Archivolt-Local-Key` を必須化 |
 | `ARCHIVOLT_AI_WORKER_IDLE_MS` | `300000` | AI Worker（ONNX / DirectML）のアイドル自動解放までのミリ秒（`0` で無効） |
 | `ARCHIVOLT_LOG_FILE` | *(未設定)* | 単一プロセス直接起動時のログ出力先（起動時に 5 MB 超なら `.old` へローテーション） |
+| `ARCHIVOLT_LOCALE` | `en` | リクエストに明示的な言語ヘッダ／Cookie がない場合のサーバー既定ロケール（`en` または `ja`） |
 
 ---
 

@@ -1,44 +1,51 @@
+import { t, type AppLocale, type TranslationKey } from '../i18n/index.ts';
+
 export interface TagColorOption {
   hex: string;
   name: string;
+  nameKey: TranslationKey;
   isDark?: boolean;
   isLight?: boolean;
 }
 
 export const PRESET_TAG_COLORS: TagColorOption[] = [
-  // モノトーン系（白・グレー・黒）
-  { hex: '#f4f4f5', name: 'オフホワイト', isLight: true },
-  { hex: '#cbd5e1', name: 'ライトスレート' },
-  { hex: '#94a3b8', name: 'クールグレー' },
-  { hex: '#64748b', name: 'ダークグレー' },
-  { hex: '#27272a', name: 'チャコール黒', isDark: true },
-  { hex: '#18181b', name: 'ジェットブラック', isDark: true },
+  // Monotone (white / gray / black)
+  { hex: '#f4f4f5', name: 'Off White', nameKey: 'color.offWhite', isLight: true },
+  { hex: '#cbd5e1', name: 'Light Slate', nameKey: 'color.lightSlate' },
+  { hex: '#94a3b8', name: 'Cool Gray', nameKey: 'color.coolGray' },
+  { hex: '#64748b', name: 'Dark Gray', nameKey: 'color.darkGray' },
+  { hex: '#27272a', name: 'Charcoal', nameKey: 'color.charcoal', isDark: true },
+  { hex: '#18181b', name: 'Jet Black', nameKey: 'color.jetBlack', isDark: true },
 
-  // レッド / ローズ / ピンク
-  { hex: '#ef4444', name: 'レッド' },
-  { hex: '#f43f5e', name: 'ローズ' },
-  { hex: '#ec4899', name: 'ピンク' },
+  // Red / Rose / Pink
+  { hex: '#ef4444', name: 'Red', nameKey: 'color.red' },
+  { hex: '#f43f5e', name: 'Rose', nameKey: 'color.rose' },
+  { hex: '#ec4899', name: 'Pink', nameKey: 'color.pink' },
 
-  // オレンジ / アンバー / イエロー
-  { hex: '#f97316', name: 'オレンジ' },
-  { hex: '#f59e0b', name: 'アンバー' },
-  { hex: '#eab308', name: 'イエロー', isLight: true },
+  // Orange / Amber / Yellow
+  { hex: '#f97316', name: 'Orange', nameKey: 'color.orange' },
+  { hex: '#f59e0b', name: 'Amber', nameKey: 'color.amber' },
+  { hex: '#eab308', name: 'Yellow', nameKey: 'color.yellow', isLight: true },
 
-  // グリーン / エメラルド / ティール
-  { hex: '#84cc16', name: 'ライム', isLight: true },
-  { hex: '#10b981', name: 'エメラルド' },
-  { hex: '#14b8a6', name: 'ティール' },
-  { hex: '#06b6d4', name: 'シアン' },
+  // Green / Emerald / Teal
+  { hex: '#84cc16', name: 'Lime', nameKey: 'color.lime', isLight: true },
+  { hex: '#10b981', name: 'Emerald', nameKey: 'color.emerald' },
+  { hex: '#14b8a6', name: 'Teal', nameKey: 'color.teal' },
+  { hex: '#06b6d4', name: 'Cyan', nameKey: 'color.cyan' },
 
-  // ブルー / スカイ / インディゴ
-  { hex: '#0ea5e9', name: 'スカイブルー' },
-  { hex: '#3b82f6', name: 'ブルー' },
-  { hex: '#6366f1', name: 'インディゴ' },
+  // Blue / Sky / Indigo
+  { hex: '#0ea5e9', name: 'Sky Blue', nameKey: 'color.skyBlue' },
+  { hex: '#3b82f6', name: 'Blue', nameKey: 'color.blue' },
+  { hex: '#6366f1', name: 'Indigo', nameKey: 'color.indigo' },
 
-  // パープル / バイオレット
-  { hex: '#8b5cf6', name: 'パープル' },
-  { hex: '#a855f7', name: 'バイオレット' },
+  // Purple / Violet
+  { hex: '#8b5cf6', name: 'Purple', nameKey: 'color.purple' },
+  { hex: '#a855f7', name: 'Violet', nameKey: 'color.violet' },
 ];
+
+export function getTagColorName(option: TagColorOption, locale?: AppLocale): string {
+  return t(option.nameKey, undefined, locale);
+}
 
 /**
  * 簡易HEX配列としての互換用エクスポート

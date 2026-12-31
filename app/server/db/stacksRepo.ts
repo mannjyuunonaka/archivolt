@@ -1,5 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { DbTagBadge, DbFileRow, QueriedMediaFileItem } from './types.ts';
+import { pickLocale, type ServerLocale } from '../i18n.ts';
+import { chunkArray, SQL_IN_CHUNK_SIZE } from '../routes/utils.ts';
 
 /**
  * スタックから1枚除外（残りが1枚ならスタック自動解消）
@@ -131,24 +133,43 @@ export function repairStacksIntegrityWithDb(
 export function createMediaStackWithDb(
   db: Database.Database,
   fileIds: number[],
-  coverFileId?: number
+  coverFileId?: number,
+  locale: ServerLocale = 'en'
 ): number {
   if (!Array.isArray(fileIds) || fileIds.length < 2) {
-    throw new Error('スタックには2枚以上のメディアが必要です');
+    throw new Error(
+      pickLocale(
+        locale,
+        'スタックには2枚以上のメディアが必要です',
+        'A stack requires at least 2 media items'
+      )
+    );
   }
 
   const uniqueFileIds = Array.from(new Set(fileIds));
   if (uniqueFileIds.length < 2) {
-    throw new Error('スタックには2枚以上のメディアが必要です');
+    throw new Error(
+      pickLocale(
+        locale,
+        'スタックには2枚以上のメディアが必要です',
+        'A stack requires at least 2 media items'
+      )
+    );
   }
 
   let createdStackId = 0;
   const tx = db.transaction(() => {
-    const ph = uniqueFileIds.map(() => '?').join(',');
-    const oldStackRows = db
-      .prepare(`SELECT DISTINCT stack_id FROM files WHERE id IN (${ph}) AND stack_id IS NOT NULL`)
-      .all(...uniqueFileIds) as Array<{ stack_id: number }>;
-    const affectedOldStackIds = oldStackRows.map((r) => r.stack_id);
+    const affectedOldStackSet = new Set<number>();
+    for (const chunk of chunkArray(uniqueFileIds, SQL_IN_CHUNK_SIZE)) {
+      const ph = chunk.map(() => '?').join(',');
+      const oldStackRows = db
+        .prepare(`SELECT DISTINCT stack_id FROM files WHERE id IN (${ph}) AND stack_id IS NOT NULL`)
+        .all(...chunk) as Array<{ stack_id: number }>;
+      for (const r of oldStackRows) {
+        affectedOldStackSet.add(r.stack_id);
+      }
+    }
+    const affectedOldStackIds = Array.from(affectedOldStackSet);
 
     const info = db.prepare("INSERT INTO stack_sequences (created_at) VALUES (datetime('now'))").run();
     createdStackId = Number(info.lastInsertRowid);
@@ -185,14 +206,20 @@ export function addToMediaStackWithDb(
   if (!Array.isArray(fileIds) || fileIds.length === 0) return;
 
   const uniqueFileIds = Array.from(new Set(fileIds));
-  const ph = uniqueFileIds.map(() => '?').join(',');
 
   const tx = db.transaction(() => {
-    const oldStackRows = db
-      .prepare(
-        `SELECT DISTINCT stack_id FROM files WHERE id IN (${ph}) AND stack_id IS NOT NULL AND stack_id != ?`
-      )
-      .all(...uniqueFileIds, stackId) as Array<{ stack_id: number }>;
+    const affectedSet = new Set<number>([stackId]);
+    for (const chunk of chunkArray(uniqueFileIds, SQL_IN_CHUNK_SIZE)) {
+      const ph = chunk.map(() => '?').join(',');
+      const oldStackRows = db
+        .prepare(
+          `SELECT DISTINCT stack_id FROM files WHERE id IN (${ph}) AND stack_id IS NOT NULL AND stack_id != ?`
+        )
+        .all(...chunk, stackId) as Array<{ stack_id: number }>;
+      for (const r of oldStackRows) {
+        affectedSet.add(r.stack_id);
+      }
+    }
 
     const maxOrderRow = db
       .prepare('SELECT COALESCE(MAX(stack_order), -1) AS max_order FROM files WHERE stack_id = ?')
@@ -206,8 +233,7 @@ export function addToMediaStackWithDb(
       updateStmt.run(stackId, curOrder++, fid);
     }
 
-    const affectedIds = [...oldStackRows.map((r) => r.stack_id), stackId];
-    repairStacksIntegrityWithDb(db, affectedIds, { dissolveSingleMember: true });
+    repairStacksIntegrityWithDb(db, Array.from(affectedSet), { dissolveSingleMember: true });
   });
   tx();
 }
@@ -285,35 +311,37 @@ export function getStackFilesWithDb(
   if (fileRows.length === 0) return [];
 
   const fileIds = fileRows.map((r) => r.id);
-  const placeholders = fileIds.map(() => '?').join(',');
-  const ftRows = db
-    .prepare(`
-      SELECT ft.file_id, t.id, t.name, t.color, t.parent_id
-      FROM file_tags ft
-      JOIN tags t ON t.id = ft.tag_id
-      WHERE ft.file_id IN (${placeholders})
-    `)
-    .all(...fileIds) as Array<{
-    file_id: number;
-    id: number;
-    name: string;
-    color: string;
-    parent_id: number | null;
-  }>;
-
   const fileTagsMap = new Map<number, DbTagBadge[]>();
-  for (const ft of ftRows) {
-    let arr = fileTagsMap.get(ft.file_id);
-    if (!arr) {
-      arr = [];
-      fileTagsMap.set(ft.file_id, arr);
+  for (const chunk of chunkArray(fileIds, SQL_IN_CHUNK_SIZE)) {
+    const placeholders = chunk.map(() => '?').join(',');
+    const ftRows = db
+      .prepare(`
+        SELECT ft.file_id, t.id, t.name, t.color, t.parent_id
+        FROM file_tags ft
+        JOIN tags t ON t.id = ft.tag_id
+        WHERE ft.file_id IN (${placeholders})
+      `)
+      .all(...chunk) as Array<{
+      file_id: number;
+      id: number;
+      name: string;
+      color: string;
+      parent_id: number | null;
+    }>;
+
+    for (const ft of ftRows) {
+      let arr = fileTagsMap.get(ft.file_id);
+      if (!arr) {
+        arr = [];
+        fileTagsMap.set(ft.file_id, arr);
+      }
+      arr.push({
+        id: ft.id,
+        name: ft.name,
+        color: ft.color,
+        parent_id: ft.parent_id,
+      });
     }
-    arr.push({
-      id: ft.id,
-      name: ft.name,
-      color: ft.color,
-      parent_id: ft.parent_id,
-    });
   }
 
   const stackCount = fileRows.length;

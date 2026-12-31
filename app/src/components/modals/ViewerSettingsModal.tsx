@@ -7,12 +7,14 @@ import {
   AlertTriangle,
   Smartphone,
   Sparkles,
+  Globe,
 } from 'lucide-react';
-import type { TagItem } from '../../types.ts';
+import { useI18n } from '../../i18n/index.ts';
+import type { TagItem, TagUpdatePayload } from '../../types.ts';
 import { AiAnalysisSettingsPanel } from './AiAnalysisSettingsPanel.tsx';
 import {
   useViewerPreferences,
-  SHORTCUT_ACTION_META,
+  getShortcutActionMeta,
   formatShortcutLabel,
   findShortcutConflicts,
   type ViewerShortcutAction,
@@ -31,10 +33,8 @@ interface ViewerSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   tags?: TagItem[];
-  onUpdateTag?: (
-    id: number,
-    payload: { is_exclusive?: boolean; is_category?: boolean }
-  ) => Promise<void>;
+  onUpdateTag?: (id: number, payload: TagUpdatePayload) => Promise<void>;
+  onRefreshTags?: () => Promise<void> | void;
   onNotify?: (message: string) => void;
   initialTab?: 'gestures' | 'shortcuts' | 'ai';
 }
@@ -55,12 +55,15 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
   onClose,
   tags = [],
   onUpdateTag,
+  onRefreshTags,
   onNotify,
   initialTab = 'gestures',
 }) => {
+  const { locale, setLocale, t } = useI18n();
   const { prefs, updatePrefs, updateShortcut, resetPrefs } = useViewerPreferences();
   const [activeTab, setActiveTab] = useState<'gestures' | 'shortcuts' | 'ai'>(initialTab);
   const [capturingAction, setCapturingAction] = useState<ViewerShortcutAction | null>(null);
+  const shortcutMeta = useMemo(() => getShortcutActionMeta(locale), [locale]);
 
   useEffect(() => {
     if (isOpen) {
@@ -127,13 +130,13 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
           <div className="flex items-center gap-2">
             <Sliders className="w-4 h-4 text-accent-text" />
             <h2 id="viewer-settings-title" className="text-sm font-bold text-text-primary">
-              設定（操作・ショートカット・AI分析）
+              {t('settings.title')}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="閉じる"
+            aria-label={t('common.close')}
             className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-raised transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -141,53 +144,63 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
         </div>
 
         {/* Tabs */}
-        <div className="px-4 pt-3 flex items-center gap-2 border-b border-border-subtle bg-bg-surface shrink-0">
+        <div
+          role="tablist"
+          aria-label={t('settings.title')}
+          className="px-4 pt-3 flex items-center gap-2 border-b border-border-subtle bg-bg-surface shrink-0 overflow-x-auto scrollbar-none"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'gestures'}
             onClick={() => {
               setCapturingAction(null);
               setActiveTab('gestures');
             }}
-            className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'gestures'
                 ? 'border-accent-solid text-text-primary'
                 : 'border-transparent text-text-muted hover:text-text-secondary'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5" />
-            <span>ジェスチャー・iPad操作</span>
+            <span>{t('settings.tab.gestures')}</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'shortcuts'}
             onClick={() => setActiveTab('shortcuts')}
-            className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'shortcuts'
                 ? 'border-accent-solid text-text-primary'
                 : 'border-transparent text-text-muted hover:text-text-secondary'
             }`}
           >
             <Keyboard className="w-3.5 h-3.5" />
-            <span>キーボードショートカット</span>
+            <span>{t('settings.tab.shortcuts')}</span>
             {conflicts.size > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 text-[10px]">
-                重複あり
+                {t('settings.conflictBadge')}
               </span>
             )}
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'ai'}
             onClick={() => {
               setCapturingAction(null);
               setActiveTab('ai');
             }}
-            className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'ai'
                 ? 'border-accent-solid text-text-primary'
                 : 'border-transparent text-text-muted hover:text-text-secondary'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-            <span>AI分析・モデル</span>
+            <span>{t('settings.tab.ai')}</span>
           </button>
         </div>
 
@@ -197,22 +210,58 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
             <AiAnalysisSettingsPanel
               tags={tags}
               onUpdateTag={onUpdateTag}
+              onRefreshTags={onRefreshTags}
               onNotify={onNotify}
             />
           ) : activeTab === 'gestures' ? (
             <>
-              {/* スワイプ切替方向 */}
-              <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-text-primary">ライトボックス スワイプ切替方向</div>
+              {/* Display Language */}
+              <div className="space-y-1.5 pb-3 border-b border-border-subtle">
+                <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-accent-text" />
+                  <span>{t('common.language')}</span>
+                </div>
                 <p className="text-[11px] text-text-muted">
-                  画像ビューアで前後のメディアに切り替えるスワイプ方向を選択します。
+                  {t('common.languageDescription')}
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setLocale('en')}
+                    className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      locale === 'en'
+                        ? 'bg-accent-subtle border-accent-border text-accent-text font-semibold'
+                        : 'bg-bg-sunken border-border-default text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {t('common.languageNativeEn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLocale('ja')}
+                    className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      locale === 'ja'
+                        ? 'bg-accent-subtle border-accent-border text-accent-text font-semibold'
+                        : 'bg-bg-sunken border-border-default text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {t('common.languageNativeJa')}
+                  </button>
+                </div>
+              </div>
+
+              {/* Swipe Axis */}
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-text-primary">{t('settings.swipeAxisTitle')}</div>
+                <p className="text-[11px] text-text-muted">
+                  {t('settings.swipeAxisDesc')}
                 </p>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      ['vertical', '縦スワイプ (上下)'],
-                      ['horizontal', '横スワイプ (左右)'],
-                      ['both', '縦・横 どちらも'],
+                      ['vertical', t('settings.swipeAxis.vertical')],
+                      ['horizontal', t('settings.swipeAxis.horizontal')],
+                      ['both', t('settings.swipeAxis.both')],
                     ] as ReadonlyArray<[SwipeAxis, string]>
                   ).map(([val, label]) => (
                     <button
@@ -231,15 +280,15 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                 </div>
               </div>
 
-              {/* スワイプ感度 */}
+              {/* Swipe Sensitivity */}
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-text-primary">スワイプ切替感度</div>
+                <div className="text-xs font-semibold text-text-primary">{t('settings.swipeSensitivityTitle')}</div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      ['sensitive', '敏感 (軽い操作)'],
-                      ['normal', '標準'],
-                      ['firm', 'しっかり (誤操作防止)'],
+                      ['sensitive', t('settings.swipeSensitivity.sensitive')],
+                      ['normal', t('settings.swipeSensitivity.normal')],
+                      ['firm', t('settings.swipeSensitivity.firm')],
                     ] as ReadonlyArray<[SwipeSensitivity, string]>
                   ).map(([val, label]) => (
                     <button
@@ -258,9 +307,9 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                 </div>
               </div>
 
-              {/* ダブルタップ拡大倍率 */}
+              {/* Double-tap zoom */}
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-text-primary">ダブルタップ / ダブルクリック拡大倍率</div>
+                <div className="text-xs font-semibold text-text-primary">{t('settings.doubleTapZoomTitle')}</div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {([2, 2.5, 3] as ReadonlyArray<DoubleTapZoomScale>).map((val) => (
                     <button
@@ -279,15 +328,15 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                 </div>
               </div>
 
-              {/* 長押し反応時間 */}
+              {/* Long-press delay */}
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-text-primary">iPad 長押しメニュー反応時間</div>
+                <div className="text-xs font-semibold text-text-primary">{t('settings.longPressTitle')}</div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      [350, '速め (350ms)'],
-                      [450, '標準 (450ms)'],
-                      [600, '長め (600ms)'],
+                      [350, t('settings.longPress.fast')],
+                      [450, t('settings.longPress.normal')],
+                      [600, t('settings.longPress.slow')],
                     ] as ReadonlyArray<[LongPressMs, string]>
                   ).map(([val, label]) => (
                     <button
@@ -306,9 +355,9 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                 </div>
               </div>
 
-              {/* 動画スキップ秒数 */}
+              {/* Video skip seconds */}
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-text-primary">動画 早送り / 巻き戻し秒数</div>
+                <div className="text-xs font-semibold text-text-primary">{t('settings.videoSkipTitle')}</div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {([5, 10, 15] as ReadonlyArray<VideoSkipSeconds>).map((val) => (
                     <button
@@ -321,21 +370,21 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                           : 'bg-bg-sunken border-border-default text-text-secondary hover:text-text-primary'
                       }`}
                     >
-                      ±{val}秒
+                      {t('settings.videoSkipUnit', { sec: val })}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* PDF 初期表示モード & ホイール方向 */}
+              {/* PDF default mode & wheel direction */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-text-primary">PDF 初期ページ表示</div>
+                  <div className="text-xs font-semibold text-text-primary">{t('settings.pdfDefaultModeTitle')}</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
-                        ['scroll', '連続スクロール'],
-                        ['single', '単ページ送り'],
+                        ['scroll', t('settings.pdfDefaultMode.scroll')],
+                        ['single', t('settings.pdfDefaultMode.single')],
                       ] as ReadonlyArray<[PdfDefaultViewMode, string]>
                     ).map(([val, label]) => (
                       <button
@@ -355,12 +404,12 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="text-xs font-semibold text-text-primary">ホイール送りの向き</div>
+                  <div className="text-xs font-semibold text-text-primary">{t('settings.wheelDirTitle')}</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
-                        ['normal', '標準 (下=次)'],
-                        ['inverted', '反転 (上=次)'],
+                        ['normal', t('settings.wheelDir.normal')],
+                        ['inverted', t('settings.wheelDir.inverted')],
                       ] as ReadonlyArray<[WheelDirection, string]>
                     ).map(([val, label]) => (
                       <button
@@ -380,18 +429,18 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                 </div>
               </div>
 
-              {/* リスト上のホバー拡大プレビュー設定 */}
+              {/* Hover preview */}
               <div className="pt-2 border-t border-border-subtle space-y-3">
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-text-primary">
-                    リスト上のホバー拡大プレビュー
+                    {t('settings.hoverPreviewTitle')}
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        ['selection-only', '複数選択時のみ'],
-                        ['always', '常時 ON'],
-                        ['off', 'OFF'],
+                        ['selection-only', t('settings.hoverPreview.selectionOnly')],
+                        ['always', t('settings.hoverPreview.always')],
+                        ['off', t('settings.hoverPreview.off')],
                       ] as ReadonlyArray<[GridHoverPreviewMode, string]>
                     ).map(([val, label]) => (
                       <button
@@ -409,20 +458,20 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                     ))}
                   </div>
                   <p className="text-[11px] text-text-muted">
-                    複数選択モード中でもアイテムに一定時間カーソルを合わせると、選択を切り替えずに拡大プレビューとタグを確認できます。
+                    {t('settings.hoverPreviewDesc')}
                   </p>
                 </div>
 
                 <div className="space-y-1.5">
                   <div className="text-xs font-semibold text-text-primary">
-                    プレビュー表示までの待ち時間
+                    {t('settings.hoverDelayTitle')}
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(
                       [
-                        [300, '速め (300ms)'],
-                        [500, '標準 (500ms)'],
-                        [800, '長め (800ms)'],
+                        [300, t('settings.hoverDelay.fast')],
+                        [500, t('settings.hoverDelay.normal')],
+                        [800, t('settings.hoverDelay.slow')],
                       ] as ReadonlyArray<[GridHoverPreviewDelayMs, string]>
                     ).map(([val, label]) => (
                       <button
@@ -448,18 +497,18 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
           ) : (
             <div className="space-y-2">
               <p className="text-[11px] text-text-muted leading-relaxed">
-                「変更」を押して新しいキーを1つ入力すると即座に反映されます（入力中の <kbd className="px-1 py-0.2 rounded bg-bg-sunken border border-border-default">Esc</kbd> でキャンセル）。固定キー：<kbd className="px-1 py-0.2 rounded bg-bg-sunken border border-border-default">1</kbd>〜<kbd className="px-1 py-0.2 rounded bg-bg-sunken border border-border-default">9</kbd>（ピンタグ付与）、<kbd className="px-1 py-0.2 rounded bg-bg-sunken border border-border-default">Esc</kbd>（閉じる/解除）。
+                {t('settings.shortcutsHelpPrefix')}<kbd className="px-1 py-0.2 rounded bg-bg-sunken border border-border-default">Esc</kbd>{t('settings.shortcutsHelpMid')}<kbd className="px-1 py-0.2 rounded bg-bg-sunken border border-border-default">1</kbd>–<kbd className="px-1 py-0.2 rounded bg-bg-sunken border border-border-default">9</kbd>{t('settings.shortcutsHelpDigits')}<kbd className="px-1 py-0.2 rounded bg-bg-sunken border border-border-default">Esc</kbd>{t('settings.shortcutsHelpEsc')}
               </p>
 
               {conflicts.size > 0 && (
                 <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-300 text-xs flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>同じキーが複数の操作に割り当てられています。意図しない動作を防ぐため別キーへの変更をおすすめします。</span>
+                  <span>{t('settings.shortcutsConflictWarning')}</span>
                 </div>
               )}
 
               <div className="divide-y divide-border-subtle rounded-xl border border-border-default bg-bg-sunken overflow-hidden">
-                {SHORTCUT_ACTION_META.map((item) => {
+                {shortcutMeta.map((item) => {
                   const isCapturing = capturingAction === item.action;
                   const isConflict = conflicts.has(item.action);
                   return (
@@ -472,7 +521,7 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                           <span>{item.label}</span>
                           {isConflict && (
                             <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-medium">
-                              重複
+                              {t('settings.conflictBadgeShort')}
                             </span>
                           )}
                         </div>
@@ -488,7 +537,7 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                               : 'bg-bg-raised text-text-primary border-border-default'
                           }`}
                         >
-                          {isCapturing ? '入力待ち…' : formatShortcutLabel(prefs.shortcuts[item.action])}
+                          {isCapturing ? t('settings.shortcutsPressKey') : formatShortcutLabel(prefs.shortcuts[item.action], locale)}
                         </kbd>
                         <button
                           type="button"
@@ -501,7 +550,7 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                               : 'bg-bg-surface hover:bg-bg-raised border-border-default text-text-secondary hover:text-text-primary'
                           }`}
                         >
-                          {isCapturing ? '中止' : '変更'}
+                          {isCapturing ? t('settings.shortcutsCancel') : t('settings.shortcutsChange')}
                         </button>
                       </div>
                     </div>
@@ -524,11 +573,11 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
               className="px-3 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-bg-raised border border-border-default flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>初期設定に戻す</span>
+              <span>{t('settings.resetDefaults')}</span>
             </button>
           ) : (
             <span className="text-[11px] text-text-muted">
-              変更は自動で保存されます
+              {t('settings.autoSaved')}
             </span>
           )}
           <button
@@ -536,7 +585,7 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
             onClick={onClose}
             className="px-4 py-1.5 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-white text-xs font-semibold transition-colors cursor-pointer"
           >
-            完了
+            {t('common.done')}
           </button>
         </div>
       </div>

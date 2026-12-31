@@ -11,6 +11,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import type { TagItem } from '../types.ts';
+import { useI18n } from '../i18n/index.ts';
 
 interface TagMergeModalProps {
   isOpen: boolean;
@@ -35,6 +36,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
   onMerged,
   onRefreshAll,
 }) => {
+  const { t } = useI18n();
   const [selectedSourceIds, setSelectedSourceIds] = useState<Set<number>>(new Set());
   const [targetTagId, setTargetTagId] = useState<number | null>(null);
   const [sourceSearch, setSourceSearch] = useState('');
@@ -134,7 +136,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
 
   const handleExecuteMerge = async () => {
     if (!targetTagId || selectedSourceIds.size === 0) {
-      setErrorMsg('統合元タグと統合先タグの両方を指定してください');
+      setErrorMsg(t('tagMerge.missingSelection'));
       return;
     }
 
@@ -153,7 +155,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'タグの統合に失敗しました');
+        throw new Error(data.error || t('tagMerge.failed'));
       }
 
       await onRefreshAll();
@@ -187,10 +189,10 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-                タグの統合 (Tag Merge)
+                {t('tagMerge.title')}
               </h2>
               <p className="text-[11px] text-zinc-400">
-                重複・類似したタグを1つにまとめ、メディアの紐付けを安全に引き継ぎます
+                {t('tagMerge.subtitle')}
               </p>
             </div>
           </div>
@@ -222,9 +224,9 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                   <span className="w-5 h-5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center text-[10px] font-bold">
                     1
                   </span>
-                  <span>統合元タグ (合流して削除されるタグ - 複数選択可)</span>
+                  <span>{t('tagMerge.sourceLabel')}</span>
                   <span className="text-[11px] font-normal text-rose-400 font-mono">
-                    ({selectedSourceIds.size}件選択中)
+                    {t('tagMerge.sourceCount', { count: selectedSourceIds.size })}
                   </span>
                 </label>
                 {selectedSourceIds.size > 0 && (
@@ -233,7 +235,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                     onClick={() => setSelectedSourceIds(new Set())}
                     className="text-[10px] text-zinc-400 hover:text-white underline"
                   >
-                    選択解除
+                    {t('tagMerge.clear')}
                   </button>
                 )}
               </div>
@@ -241,20 +243,20 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
               {/* Selected Source Tag Badges */}
               {sourceTags.length > 0 ? (
                 <div className="p-2.5 rounded-xl bg-[#121214] border border-[#2e2e34] flex flex-wrap gap-1.5 max-h-24 overflow-y-auto overscroll-y-contain">
-                  {sourceTags.map((t) => (
+                  {sourceTags.map((tagItem) => (
                     <span
-                      key={t.id}
+                      key={tagItem.id}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-white shadow-xs"
-                      style={{ backgroundColor: `${t.color}dd` }}
+                      style={{ backgroundColor: `${tagItem.color}dd` }}
                     >
                       <Tag className="w-3 h-3" />
-                      <span>#{t.name}</span>
+                      <span>#{tagItem.name}</span>
                       <span className="text-[10px] opacity-80 font-mono">
-                        ({t.recursive_count ?? 0}件)
+                        ({t('tagRow.itemCount', { count: tagItem.recursive_count ?? 0 })})
                       </span>
                       <button
                         type="button"
-                        onClick={() => toggleSourceTag(t.id)}
+                        onClick={() => toggleSourceTag(tagItem.id)}
                         className="hover:bg-black/30 rounded-full p-0.5 ml-0.5 transition-colors"
                       >
                         <X className="w-3 h-3" />
@@ -264,7 +266,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 </div>
               ) : (
                 <div className="p-2.5 rounded-xl bg-[#121214] border border-dashed border-[#2e2e34] text-xs text-zinc-500 text-center">
-                  下のリストから統合元にするタグをクリックして選択してください
+                  {t('tagMerge.sourceEmpty')}
                 </div>
               )}
 
@@ -276,7 +278,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                     type="text"
                     value={sourceSearch}
                     onChange={(e) => setSourceSearch(e.target.value)}
-                    placeholder="統合元タグを検索…"
+                    placeholder={t('tagMerge.sourceSearch')}
                     className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                   />
                   {sourceSearch && (
@@ -320,7 +322,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                   })}
                   {filteredAvailableSources.length === 0 && (
                     <div className="col-span-full py-4 text-center text-xs text-zinc-500">
-                      該当するタグがありません
+                      {t('tagMerge.noMatch')}
                     </div>
                   )}
                 </div>
@@ -333,10 +335,10 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 <span className="w-5 h-5 rounded-full bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center justify-center text-[10px] font-bold">
                   2
                 </span>
-                <span>統合先タグ (残るタグ - 1つ選択)</span>
+                <span>{t('tagMerge.targetLabel')}</span>
                 {targetTag && (
                   <span className="text-[11px] font-semibold text-purple-300">
-                    →「#{targetTag.name}」
+                    → #{targetTag.name}
                   </span>
                 )}
               </label>
@@ -349,7 +351,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                     type="text"
                     value={targetSearch}
                     onChange={(e) => setTargetSearch(e.target.value)}
-                    placeholder="統合先タグを検索・選択…"
+                    placeholder={t('tagMerge.targetSearch')}
                     className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                   />
                   {targetSearch && (
@@ -393,7 +395,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                   })}
                   {filteredAvailableTargets.length === 0 && (
                     <div className="col-span-full py-4 text-center text-xs text-zinc-500">
-                      該当するタグがありません
+                      {t('tagMerge.noMatch')}
                     </div>
                   )}
                 </div>
@@ -404,12 +406,12 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             <div className="p-3.5 rounded-xl bg-purple-950/20 border border-purple-800/30 space-y-1.5 text-xs text-zinc-300">
               <div className="flex items-center gap-1.5 font-bold text-purple-300">
                 <Info className="w-4 h-4 text-purple-400 shrink-0" />
-                <span>統合時の処理内容</span>
+                <span>{t('tagMerge.infoTitle')}</span>
               </div>
               <ul className="list-disc list-inside space-y-0.5 text-[11px] text-zinc-400 pl-1 leading-relaxed">
-                <li>統合元タグがついた全メディアへ、統合先タグが安全に引き継がれます（重複は自動防止）。</li>
-                <li>統合元のタグはDBから削除され、元に戻せません。</li>
-                <li>統合元に子タグが存在する場合、親タグは統合先タグへと自動的に引き継がれます。</li>
+                <li>{t('tagMerge.info1')}</li>
+                <li>{t('tagMerge.info2')}</li>
+                <li>{t('tagMerge.info3')}</li>
               </ul>
             </div>
           </div>
@@ -421,29 +423,31 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             </div>
 
             <div className="space-y-1.5 max-w-lg">
-              <h3 className="text-base font-bold text-white">タグの統合を実行しますか？</h3>
+              <h3 className="text-base font-bold text-white">{t('tagMerge.confirmHeading')}</h3>
               <p className="text-xs text-zinc-300 leading-relaxed">
-                選択した <strong className="text-rose-400">{selectedSourceIds.size}個</strong> のタグを
-                『<strong className="text-purple-300">#{targetTag?.name}</strong>』へ統合します。
+                {t('tagMerge.confirmBody', {
+                  count: selectedSourceIds.size,
+                  target: targetTag?.name || '',
+                })}
               </p>
             </div>
 
             {/* Summary preview badge flow */}
             <div className="w-full max-w-md p-3.5 rounded-xl bg-[#121214] border border-[#2e2e34] flex items-center justify-center gap-3">
               <div className="flex flex-col items-end gap-1 max-w-[40%]">
-                <span className="text-[10px] text-zinc-500">統合元 ({selectedSourceIds.size}件)</span>
+                <span className="text-[10px] text-zinc-500">{t('tagMerge.sourcesSummary', { count: selectedSourceIds.size })}</span>
                 <div className="flex flex-wrap justify-end gap-1 max-h-16 overflow-y-auto overscroll-y-contain">
-                  {sourceTags.slice(0, 4).map((t) => (
+                  {sourceTags.slice(0, 4).map((tagItem) => (
                     <span
-                      key={t.id}
+                      key={tagItem.id}
                       className="px-1.5 py-0.5 rounded text-[10px] font-medium text-white truncate max-w-[100px]"
-                      style={{ backgroundColor: `${t.color}cc` }}
+                      style={{ backgroundColor: `${tagItem.color}cc` }}
                     >
-                      #{t.name}
+                      #{tagItem.name}
                     </span>
                   ))}
                   {sourceTags.length > 4 && (
-                    <span className="text-[10px] text-zinc-400">+{sourceTags.length - 4}件</span>
+                    <span className="text-[10px] text-zinc-400">{t('tagMerge.moreCount', { count: sourceTags.length - 4 })}</span>
                   )}
                 </div>
               </div>
@@ -451,7 +455,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
               <ArrowRight className="w-5 h-5 text-zinc-500 shrink-0" />
 
               <div className="flex flex-col items-start gap-1 max-w-[40%]">
-                <span className="text-[10px] text-zinc-500">統合先 (残るタグ)</span>
+                <span className="text-[10px] text-zinc-500">{t('tagMerge.targetSummary')}</span>
                 {targetTag && (
                   <span
                     className="px-2 py-1 rounded-lg text-xs font-bold text-white truncate shadow-sm"
@@ -464,7 +468,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             </div>
 
             <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300 max-w-md">
-              ⚠️ 統合元のタグは完全に削除され、<strong>この操作は取り消せません</strong>。
+              {t('tagMerge.irreversible')}
             </div>
           </div>
         )}
@@ -478,7 +482,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 onClick={onClose}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
               >
-                キャンセル
+                {t('tagMgr.cancel')}
               </button>
               <button
                 type="button"
@@ -487,7 +491,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-purple-900/30 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] hover:scale-[1.02] active:scale-[0.98]"
               >
                 <Merge className="w-3.5 h-3.5" />
-                <span>統合を確認する</span>
+                <span>{t('tagMerge.reviewBtn')}</span>
               </button>
             </>
           ) : (
@@ -498,7 +502,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 onClick={() => setIsConfirmStep(false)}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
               >
-                戻る
+                {t('tagMerge.back')}
               </button>
               <button
                 type="button"
@@ -509,12 +513,12 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 {isSubmitting ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>統合を実行中…</span>
+                    <span>{t('tagMerge.merging')}</span>
                   </>
                 ) : (
                   <>
                     <Merge className="w-3.5 h-3.5" />
-                    <span>同意して統合を実行する</span>
+                    <span>{t('tagMerge.confirmBtn')}</span>
                   </>
                 )}
               </button>

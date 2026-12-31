@@ -23,6 +23,7 @@ import {
 import type { TagItem, MediaFileItem, TagPresetItem } from '../types.ts';
 import { isLightColor } from '../constants/tagColors.ts';
 import { formatDownloadBytes } from '../utils/downloadHelper.ts';
+import { useI18n } from '../i18n/index.ts';
 
 interface BatchActionDockProps {
   selectedIds: Set<number>;
@@ -64,6 +65,7 @@ const HorizontalScrollStrip: React.FC<HorizontalScrollStripProps> = ({
   scrollKey,
   ariaLabel,
 }) => {
+  const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -115,8 +117,8 @@ const HorizontalScrollStrip: React.FC<HorizontalScrollStripProps> = ({
         <button
           type="button"
           onClick={() => scrollByDirection(-1)}
-          aria-label={ariaLabel ? `${ariaLabel}を左へスクロール` : '左へスクロール'}
-          title="左へスクロール"
+          aria-label={ariaLabel ? t('dock.scrollLeftAria', { label: ariaLabel }) : t('dock.scrollLeft')}
+          title={t('dock.scrollLeft')}
           className="absolute left-0 z-10 h-full px-1 flex items-center justify-center rounded-l-md bg-gradient-to-r from-bg-raised via-bg-raised/95 to-transparent text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4 shrink-0" />
@@ -134,8 +136,8 @@ const HorizontalScrollStrip: React.FC<HorizontalScrollStripProps> = ({
         <button
           type="button"
           onClick={() => scrollByDirection(1)}
-          aria-label={ariaLabel ? `${ariaLabel}を右へスクロール` : '右へスクロール'}
-          title="右へスクロール"
+          aria-label={ariaLabel ? t('dock.scrollRightAria', { label: ariaLabel }) : t('dock.scrollRight')}
+          title={t('dock.scrollRight')}
           className="absolute right-0 z-10 h-full px-1 flex items-center justify-center rounded-r-md bg-gradient-to-l from-bg-raised via-bg-raised/95 to-transparent text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
         >
           <ChevronRight className="w-4 h-4 shrink-0" />
@@ -167,6 +169,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
   onBatchTrash,
   onEmptyTrashSelected,
 }) => {
+  const { t, intlLocale } = useI18n();
   const [showAllTagsPicker, setShowAllTagsPicker] = useState(false);
   const [showTrayThumbnails, setShowTrayThumbnails] = useState(false);
   const [tagSearch, setTagSearch] = useState('');
@@ -255,8 +258,8 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
       }
     }
 
-    return list.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
-  }, [selectedIds.size, pinnedTags, tags, tagAttachmentCounts]);
+    return list.sort((a, b) => a.name.localeCompare(b.name, intlLocale));
+  }, [selectedIds.size, pinnedTags, tags, tagAttachmentCounts, intlLocale]);
 
   const filteredAllTags = useMemo(() => {
     const assignableTags = tags.filter((t) => !t.is_category);
@@ -282,10 +285,10 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-bold text-accent-text flex items-center gap-1.5 tabular-nums-ui">
               <Layers className="w-3.5 h-3.5 text-accent-text" />
-              選択中メディア ({selectedFiles.length} 件)
+              {t('dock.selectedHeader', { count: selectedFiles.length })}
             </span>
             <span className="text-[10px] text-text-muted hidden sm:inline">
-              ※タグやフォルダを移動しても選択は継続されます
+              {t('dock.persistHint')}
             </span>
           </div>
 
@@ -294,9 +297,9 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
             aria-expanded={showTrayThumbnails}
             onClick={() => setShowTrayThumbnails((v) => !v)}
             className="flex items-center gap-1 text-[11px] text-text-secondary hover:text-text-primary px-1.5 py-0.5 rounded hover:bg-bg-surface-hover transition-colors cursor-pointer"
-            title={showTrayThumbnails ? 'サムネイル小窓を折りたたむ' : 'サムネイル小窓を展開する'}
+            title={showTrayThumbnails ? t('dock.collapseTrayTitle') : t('dock.expandTrayTitle')}
           >
-            <span>{showTrayThumbnails ? '折りたたむ' : 'サムネイル表示'}</span>
+            <span>{showTrayThumbnails ? t('dock.collapseTray') : t('dock.expandTray')}</span>
             {showTrayThumbnails ? (
               <ChevronDown className="w-3.5 h-3.5" />
             ) : (
@@ -309,7 +312,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
         {showTrayThumbnails && (
           <HorizontalScrollStrip
             scrollKey={selectedFiles.length}
-            ariaLabel="選択中サムネイル"
+            ariaLabel={t('dock.selectedThumbAria')}
             className="gap-2 py-1 px-0.5 max-h-24"
           >
             {selectedFiles.map((file) => {
@@ -325,7 +328,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   key={file.id}
                   className="relative group shrink-0 w-16 h-16 rounded-md bg-black/60 outline outline-1 -outline-offset-1 outline-white/10 overflow-hidden hover:outline-accent-solid transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer shadow-sm"
                   onClick={() => onOpenPreview?.(file)}
-                  title={`${file.filename}\nクリックでプレビュー / 右上の✕で選択解除`}
+                  title={t('dock.thumbTooltip', { name: file.filename })}
                 >
                   <img
                     src={thumbUrl}
@@ -347,12 +350,12 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   {/* 1-Click Deselect Button */}
                   <button
                     type="button"
-                    aria-label={`${file.filename} の選択を解除`}
+                    aria-label={t('dock.deselectFileAria', { name: file.filename })}
                     onClick={(e) => {
                       e.stopPropagation();
                       onRemoveSelection?.(file.id);
                     }}
-                    title="この画像の選択を解除"
+                    title={t('dock.deselectFileTitle')}
                     className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-text-secondary hover:text-white flex items-center justify-center opacity-85 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shadow-md cursor-pointer"
                   >
                     <X className="w-3 h-3" />
@@ -371,12 +374,12 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
           {tagPresets.length > 0 && (
             <HorizontalScrollStrip
               scrollKey={`presets-${tagPresets.length}`}
-              ariaLabel="タグプリセット"
+              ariaLabel={t('dock.presetsAria')}
               className="gap-1.5 pb-0.5"
             >
               <span className="text-[10px] font-semibold text-zinc-400 flex items-center gap-1 shrink-0">
                 <Sparkles className="w-3 h-3 text-amber-400" />
-                <span>プリセット:</span>
+                <span>{t('dock.presetsLabel')}</span>
               </span>
               {tagPresets.map((p) => {
                 const isActive = p.id === activePresetId;
@@ -385,7 +388,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                     key={p.id}
                     type="button"
                     onClick={() => void onApplyTagPreset?.(p.id)}
-                    title={`プリセット「${p.name}」に切替`}
+                    title={t('dock.switchPresetTitle', { name: p.name })}
                     className={`px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                       isActive
                         ? 'bg-amber-500 text-zinc-950 shadow-xs'
@@ -402,12 +405,12 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
           {/* Pinned & Common Tag Buttons Row */}
           <HorizontalScrollStrip
             scrollKey={`tags-${pinnedTags.length}-${commonUnpinnedTags.length}-${selectedIds.size}`}
-            ariaLabel="一括付与・共通タグ"
+            ariaLabel={t('dock.quickTagAria')}
             className="gap-1.5 py-0.5"
           >
             <span className="text-[11px] font-semibold text-amber-400 flex items-center gap-1 shrink-0">
               <Pin className="w-3.5 h-3.5" />
-              <span>一括付与/解除:</span>
+              <span>{t('dock.quickTagLabel')}</span>
             </span>
 
             {/* 1. ピン留めタグ一覧 */}
@@ -424,8 +427,8 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   onClick={() => void handleQuickTagTap(tag.id)}
                   title={
                     allHaveIt
-                      ? `選択中の全${selectedIds.size}件から「#${tag.name}」を一括解除`
-                      : `選択中の全${selectedIds.size}件に「#${tag.name}」を一括付与`
+                      ? t('dock.removeFromAllTitle', { count: selectedIds.size, name: tag.name })
+                      : t('dock.addToAllTitle', { count: selectedIds.size, name: tag.name })
                   }
                   className={`px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer ${
                     allHaveIt
@@ -471,7 +474,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                 <div className="h-4 w-px bg-zinc-700/80 mx-1 shrink-0" />
                 <span className="text-[10px] font-semibold text-blue-300 flex items-center gap-1 shrink-0">
                   <TagIcon className="w-3 h-3 text-blue-400" />
-                  <span>共通タグ:</span>
+                  <span>{t('dock.commonTags')}</span>
                 </span>
                 {commonUnpinnedTags.map((tag) => {
                   const lightBg = isLightColor(tag.color);
@@ -480,7 +483,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                       key={`common-${tag.id}`}
                       type="button"
                       onClick={() => void handleQuickTagTap(tag.id)}
-                      title={`選択中の全${selectedIds.size}件に共通付与されています（クリックで一括解除）`}
+                      title={t('dock.commonTagTitle', { count: selectedIds.size })}
                       className="px-2.5 py-1 rounded-lg text-xs font-bold ring-2 ring-white shadow-md flex items-center gap-1.5 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer"
                       style={{
                         backgroundColor: tag.color,
@@ -500,7 +503,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
 
             {pinnedTags.length === 0 && commonUnpinnedTags.length === 0 && (
               <span className="text-xs text-text-muted">
-                左サイドバーまたは上のプリセットからピン留めタグを選択できます
+                {t('dock.noPinnedHint')}
               </span>
             )}
           </HorizontalScrollStrip>
@@ -513,10 +516,10 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
           <div className="flex items-center justify-between gap-2">
             <input
               type="text"
-              aria-label="一括付与するタグ名を検索"
+              aria-label={t('dock.searchTagAria')}
               value={tagSearch}
               onChange={(e) => setTagSearch(e.target.value)}
-              placeholder="タグを検索して一括付与/解除…"
+              placeholder={t('dock.searchTagPlaceholder')}
               className="flex-1 px-2.5 py-1 text-xs rounded-lg bg-bg-surface border border-border-input text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid"
             />
             <button
@@ -524,7 +527,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
               onClick={() => setShowAllTagsPicker(false)}
               className="text-xs text-text-secondary hover:text-text-primary px-2 py-1 cursor-pointer"
             >
-              閉じる
+              {t('common.close')}
             </button>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -564,7 +567,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="px-2.5 py-1 rounded-lg bg-accent-subtle text-accent-text border border-accent-border text-xs font-bold tabular-nums-ui">
-            {selectedIds.size} 件選択中
+            {t('dock.selectedCountPill', { count: selectedIds.size })}
           </span>
           <button
             type="button"
@@ -572,7 +575,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
             className="px-2.5 py-1.5 rounded-lg bg-bg-surface hover:bg-bg-surface-hover border border-border-default text-text-primary text-xs flex items-center gap-1 transition-colors cursor-pointer"
           >
             <CheckSquare className="w-3.5 h-3.5" />
-            全選択
+            {t('dock.selectAll')}
           </button>
           <button
             type="button"
@@ -580,7 +583,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
             className="px-2.5 py-1.5 rounded-lg bg-bg-surface hover:bg-bg-surface-hover border border-border-default text-text-secondary hover:text-text-primary text-xs flex items-center gap-1 transition-colors cursor-pointer"
           >
             <Square className="w-3.5 h-3.5" />
-            解除
+            {t('dock.clear')}
           </button>
         </div>
 
@@ -596,8 +599,16 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   className="px-3 py-1.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/45 disabled:opacity-60 disabled:cursor-wait text-sky-100 border border-sky-400/50 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   title={
                     selectedIds.size === 1
-                      ? `選択した元ファイルを直接ダウンロード${selectedTotalBytes > 0 ? ` (${formatDownloadBytes(selectedTotalBytes)})` : ''}`
-                      : `選択した ${selectedIds.size} 件を ZIP にまとめてダウンロード${selectedTotalBytes > 0 ? ` (合計約 ${formatDownloadBytes(selectedTotalBytes)})` : ''}`
+                      ? t('dock.downloadSingleTitle', {
+                          size: selectedTotalBytes > 0 ? ` (${formatDownloadBytes(selectedTotalBytes)})` : '',
+                        })
+                      : t('dock.downloadZipTitle', {
+                          count: selectedIds.size,
+                          size:
+                            selectedTotalBytes > 0
+                              ? t('dock.downloadSizeTotal', { size: formatDownloadBytes(selectedTotalBytes) })
+                              : '',
+                        })
                   }
                 >
                   {isDownloading ? (
@@ -607,10 +618,10 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   )}
                   <span>
                     {isDownloading
-                      ? '準備中…'
+                      ? t('dock.preparing')
                       : selectedIds.size >= 2
-                      ? 'ZIPダウンロード'
-                      : 'ダウンロード'}
+                      ? t('dock.downloadZip')
+                      : t('common.download')}
                   </span>
                 </button>
               )}
@@ -621,10 +632,10 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   type="button"
                   onClick={onOpenBookMetaModal}
                   className="px-3 py-1.5 rounded-lg bg-teal-600/30 hover:bg-teal-600/45 text-teal-200 border border-teal-500/50 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                  title="選択したファイルの作者・原作・シリーズ・何巻目かを一括設定します"
+                  title={t('dock.bookMetaTitle')}
                 >
                   <BookOpen className="w-3.5 h-3.5 text-teal-300" />
-                  <span>書誌・巻数設定</span>
+                  <span>{t('dock.bookMeta')}</span>
                 </button>
               )}
 
@@ -634,10 +645,10 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   type="button"
                   onClick={() => void onCreateStack(Array.from(selectedIds))}
                   className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                  title="選択したメディアを1つの差分・シリーズスタックとして束ねます"
+                  title={t('dock.createStackTitle')}
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  <span>差分スタック化</span>
+                  <span>{t('dock.createStack')}</span>
                 </button>
               )}
               {hasStackedItems && onDissolveSelectedStacks && (
@@ -645,10 +656,10 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   type="button"
                   onClick={() => void onDissolveSelectedStacks(Array.from(selectedIds))}
                   className="px-3 py-1.5 rounded-lg bg-bg-surface hover:bg-rose-500/20 text-text-secondary hover:text-rose-300 border border-border-default hover:border-rose-500/40 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title="選択中のメディアに含まれるスタックを解散します"
+                  title={t('dock.dissolveStackTitle')}
                 >
                   <Layers className="w-3.5 h-3.5" />
-                  <span>スタック解除</span>
+                  <span>{t('dock.dissolveStack')}</span>
                 </button>
               )}
               <button
@@ -662,7 +673,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                 }`}
               >
                 <TagIcon className="w-3.5 h-3.5" />
-                全タグから選択
+                {t('dock.selectFromAllTags')}
               </button>
               <button
                 type="button"
@@ -670,7 +681,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                 className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-500/35 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                ゴミ箱へ移動
+                {t('dock.moveToTrash')}
               </button>
             </>
           ) : (
@@ -681,7 +692,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                 className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                選択項目を復元
+                {t('dock.restoreSelected')}
               </button>
               <button
                 type="button"
@@ -689,16 +700,16 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                 className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                完全に削除
+                {t('dock.deleteForever')}
               </button>
             </>
           )}
           <button
             type="button"
             onClick={onClearSelection}
-            aria-label="選択モードを閉じる"
+            aria-label={t('dock.closeSelectionMode')}
             className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover transition-colors cursor-pointer"
-            title="選択モードを閉じる"
+            title={t('dock.closeSelectionMode')}
           >
             <X className="w-4 h-4" />
           </button>

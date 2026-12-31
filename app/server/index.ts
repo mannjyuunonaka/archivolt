@@ -46,6 +46,7 @@ import mediaRouter, { handleStreamMedia } from './routes/media.ts';
 import aiRouter from './routes/ai.ts';
 import { devtoolsPrivacyMiddleware } from './devtoolsPrivacy.ts';
 import { notifyAllTaskerStartup, notifyAllTaskerShutdown } from './alltaskerNotifier.ts';
+import { pickLocale, resolveRequestLocale } from './i18n.ts';
 
 // Disable sharp/libvips file cache to prevent Windows file locking issues during overwrite
 sharp.cache(false);
@@ -68,7 +69,43 @@ process.on('unhandledRejection', (reason: unknown) => {
 });
 
 const MAX_LOG_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_ROTATION_BUFFER_BYTES = 256 * 1024;
 let logFileStream: fs.WriteStream | null = null;
+
+function rotateLogFileOnDisk(logPath: string): void {
+  const oldPath = `${logPath}.old`;
+  try {
+    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+  } catch {
+    // ignore rotation cleanup failure
+  }
+  if (fs.existsSync(logPath)) {
+    fs.renameSync(logPath, oldPath);
+  }
+}
+
+function flushLogStreamAndExit(code: number): void {
+  const stream = logFileStream;
+  if (!stream || stream.destroyed || stream.writableEnded) {
+    process.exit(code);
+    return;
+  }
+  let exited = false;
+  const finish = () => {
+    if (exited) return;
+    exited = true;
+    process.exit(code);
+  };
+  const fallback = setTimeout(finish, 300);
+  if (typeof fallback.unref === 'function') {
+    fallback.unref();
+  }
+  try {
+    stream.end(finish);
+  } catch {
+    finish();
+  }
+}
 
 function setupLogFileRedirect(): void {
   const rawLogFile = process.env.ARCHIVOLT_LOG_FILE?.trim();
@@ -78,33 +115,103 @@ function setupLogFileRedirect(): void {
     const logPath = path.resolve(rawLogFile);
     fs.mkdirSync(path.dirname(logPath), { recursive: true });
     if (fs.existsSync(logPath) && fs.statSync(logPath).size > MAX_LOG_FILE_BYTES) {
-      const oldPath = `${logPath}.old`;
-      try {
-        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-      } catch {
-        // ignore rotation cleanup failure
-      }
-      fs.renameSync(logPath, oldPath);
+      rotateLogFileOnDisk(logPath);
     }
 
-    const stream = fs.createWriteStream(logPath, { flags: 'a' });
-    logFileStream = stream;
+    let currentLogBytes = fs.existsSync(logPath) ? fs.statSync(logPath).size : 0;
+    let rotating = false;
+    let bufferedBytes = 0;
+    const pendingChunks: Buffer[] = [];
 
     const origStdoutWrite = process.stdout.write.bind(process.stdout);
     const origStderrWrite = process.stderr.write.bind(process.stderr);
 
+    const openLogStream = (): fs.WriteStream => {
+      const s = fs.createWriteStream(logPath, { flags: 'a' });
+      s.on('error', () => {
+        if (logFileStream === s) {
+          process.stdout.write = origStdoutWrite;
+          process.stderr.write = origStderrWrite;
+        }
+      });
+      return s;
+    };
+
+    let activeStream = openLogStream();
+    logFileStream = activeStream;
+
+    const triggerRuntimeRotation = () => {
+      if (rotating) return;
+      rotating = true;
+      const oldStream = activeStream;
+      oldStream.once('close', () => {
+        try {
+          rotateLogFileOnDisk(logPath);
+        } catch {
+          // ignore runtime rotation error; reopen append stream
+        }
+        try {
+          activeStream = openLogStream();
+          logFileStream = activeStream;
+          currentLogBytes = 0;
+          for (const buf of pendingChunks) {
+            if (activeStream.writable && !activeStream.destroyed) {
+              activeStream.write(buf);
+              currentLogBytes += buf.byteLength;
+            }
+          }
+        } catch {
+          process.stdout.write = origStdoutWrite;
+          process.stderr.write = origStderrWrite;
+        } finally {
+          pendingChunks.length = 0;
+          bufferedBytes = 0;
+          rotating = false;
+        }
+      });
+      try {
+        oldStream.end();
+      } catch {
+        rotating = false;
+      }
+    };
+
     const writeChunk = (
-      targetStream: fs.WriteStream,
       chunk: Uint8Array | string,
       encoding?: BufferEncoding | ((err?: Error | null) => void),
       cb?: (err?: Error | null) => void
     ): boolean => {
       const done = typeof encoding === 'function' ? encoding : cb;
-      if (targetStream.writable && !targetStream.destroyed) {
+      const enc = typeof encoding === 'string' ? encoding : 'utf8';
+      const byteLen = typeof chunk === 'string' ? Buffer.byteLength(chunk, enc) : chunk.byteLength;
+
+      if (rotating) {
+        if (bufferedBytes + byteLen <= MAX_ROTATION_BUFFER_BYTES) {
+          const buf = typeof chunk === 'string' ? Buffer.from(chunk, enc) : Buffer.from(chunk);
+          pendingChunks.push(buf);
+          bufferedBytes += buf.byteLength;
+        }
+        done?.();
+        return true;
+      }
+
+      if (currentLogBytes + byteLen > MAX_LOG_FILE_BYTES) {
+        if (bufferedBytes + byteLen <= MAX_ROTATION_BUFFER_BYTES) {
+          const buf = typeof chunk === 'string' ? Buffer.from(chunk, enc) : Buffer.from(chunk);
+          pendingChunks.push(buf);
+          bufferedBytes += buf.byteLength;
+        }
+        triggerRuntimeRotation();
+        done?.();
+        return true;
+      }
+
+      if (activeStream.writable && !activeStream.destroyed) {
+        currentLogBytes += byteLen;
         if (typeof encoding === 'string') {
-          targetStream.write(chunk, encoding, done);
+          activeStream.write(chunk, encoding, done);
         } else {
-          targetStream.write(chunk, done);
+          activeStream.write(chunk, done);
         }
         return true;
       }
@@ -118,7 +225,7 @@ function setupLogFileRedirect(): void {
       cb?: (err?: Error | null) => void
     ) => {
       try {
-        return writeChunk(stream, chunk, encoding, cb);
+        return writeChunk(chunk, encoding, cb);
       } catch {
         return origStdoutWrite(chunk, encoding as BufferEncoding, cb);
       }
@@ -130,16 +237,11 @@ function setupLogFileRedirect(): void {
       cb?: (err?: Error | null) => void
     ) => {
       try {
-        return writeChunk(stream, chunk, encoding, cb);
+        return writeChunk(chunk, encoding, cb);
       } catch {
         return origStderrWrite(chunk, encoding as BufferEncoding, cb);
       }
     }) as typeof process.stderr.write;
-
-    stream.on('error', () => {
-      process.stdout.write = origStdoutWrite;
-      process.stderr.write = origStderrWrite;
-    });
   } catch (err) {
     console.warn('[Server] Failed to initialize log file redirect:', err);
   }
@@ -183,10 +285,51 @@ function isAllowedCorsOrigin(origin: string | undefined): boolean {
   }
 }
 
-const app = express();
+export const app = express();
 app.disable('x-powered-by');
 // Trust loopback reverse proxies (e.g., `tailscale serve https / http://127.0.0.1:3000`) for Secure Cookie / req.ip
 app.set('trust proxy', 'loopback');
+
+let isServerShuttingDown = false;
+
+/**
+ * Strict localhost check that inspects the direct socket peer address
+ * and rejects proxied requests carrying X-Forwarded-For / X-Forwarded-Host / Forwarded headers.
+ */
+export function isStrictLocalhostRequest(req: express.Request): boolean {
+  if (
+    req.headers['x-forwarded-for'] !== undefined ||
+    req.headers['x-forwarded-host'] !== undefined ||
+    req.headers['forwarded'] !== undefined
+  ) {
+    return false;
+  }
+  const rawAddr = req.socket?.remoteAddress || '';
+  return rawAddr === '127.0.0.1' || rawAddr === '::1' || rawAddr === '::ffff:127.0.0.1';
+}
+
+export function isBlockedDatabaseAssetPath(reqPath: string): boolean {
+  let decoded = reqPath;
+  try {
+    decoded = decodeURIComponent(reqPath);
+  } catch {
+    // malformed encoding: check raw path as well
+  }
+  return /\.(?:sqlite|sqlite3|db)(?:-(?:wal|shm|journal))?$/i.test(decoded.trim());
+}
+
+// Reject new requests immediately once shutdown begins
+app.use((req, res, next) => {
+  if (isServerShuttingDown) {
+    res.setHeader('Connection', 'close');
+    const locale = resolveRequestLocale(req);
+    res.status(503).json({
+      error: pickLocale(locale, 'サーバーを終了しています', 'Server is shutting down'),
+    });
+    return;
+  }
+  next();
+});
 
 // Security Response Headers (XSS / MIME-sniffing / Clickjacking hardening; iPad Safari & pdfjs compatible)
 const CONTENT_SECURITY_POLICY = [
@@ -305,10 +448,8 @@ app.use((req, res, next) => {
     return;
   }
 
-  // Allow local automation scripts (127.0.0.1 / ::1) via X-Archivolt-Local-Key (or legacy localhost fallback)
-  const remoteIp = req.ip || req.socket.remoteAddress || '';
-  const isLocalhost =
-    remoteIp === '127.0.0.1' || remoteIp === '::1' || remoteIp === '::ffff:127.0.0.1';
+  // Allow direct local automation scripts (127.0.0.1 / ::1 without proxy headers) via X-Archivolt-Local-Key
+  const isLocalhost = isStrictLocalhostRequest(req);
   const localApiKeyHeader = String(req.headers['x-archivolt-local-key'] || '').trim();
   const hasValidLocalKey = isLocalhost && verifyLocalApiKey(localApiKeyHeader);
   const requireStrictLocalKey = process.env.ARCHIVOLT_REQUIRE_LOCAL_KEY === '1';
@@ -327,7 +468,11 @@ app.use((req, res, next) => {
     return;
   }
 
-  res.status(401).json({ error: 'Unauthorized', requiresAuth: true });
+  const locale = resolveRequestLocale(req);
+  res.status(401).json({
+    error: pickLocale(locale, '認証が必要です', 'Unauthorized'),
+    requiresAuth: true,
+  });
 });
 
 // Internal DevTools Privacy Mode (localhost + opt-in session cookie/header only; invisible to users)
@@ -364,6 +509,15 @@ app.use('/api', mediaRouter);
 
 // Root-level HTTP Range Media Streaming alias (/stream/:id)
 app.get('/stream/:id', handleStreamMedia);
+
+// Never expose SQLite database / WAL / SHM files through the unauthenticated static webroot
+app.use((req, res, next) => {
+  if (isBlockedDatabaseAssetPath(req.path)) {
+    res.status(404).end();
+    return;
+  }
+  next();
+});
 
 // Serve built frontend in production / unified mode
 const distDir = path.join(APP_DIR, 'dist');
@@ -404,7 +558,7 @@ async function bootstrap() {
   let bootstrapTimer: NodeJS.Timeout | null = null;
   let periodicBackupTimer: NodeJS.Timeout | null = null;
 
-  // HTTPサーバーを最優先で即時起動し、ブラウザ・スマホ／タブレットからの接続待ちタイムアウトを防ぐ
+  // HTTPサーバーを最優先で即時起動し、ブラウザ・iPadからの接続待ちタイムアウトを防ぐ
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     const ips = getLocalIpAddresses();
     console.log(`\n============================================================`);
@@ -412,7 +566,7 @@ async function bootstrap() {
     console.log(`📁 Root Directory : ${ROOT_DIR}`);
     console.log(`🖥️ Local PC URL   : http://localhost:${PORT}`);
     for (const ip of ips) {
-      console.log(`📱 Mobile / LAN   : http://${ip}:${PORT}`);
+      console.log(`📱 iPad / LAN URL : http://${ip}:${PORT}`);
     }
     console.log(`============================================================\n`);
     void notifyAllTaskerStartup({ port: PORT });
@@ -502,31 +656,58 @@ async function bootstrap() {
       } catch {
         // ignore close errors
       }
-      if (logFileStream) {
-        logFileStream.end(() => process.exit(0));
-      } else {
-        process.exit(0);
-      }
+      flushLogStreamAndExit(0);
       return;
     }
     console.error('[Server] HTTP server error:', err);
-    process.exit(1);
+    flushLogStreamAndExit(1);
   });
 
-  let isShuttingDown = false;
   const handleShutdownSignal = (signal: string) => {
-    if (isShuttingDown) return;
-    isShuttingDown = true;
+    if (isServerShuttingDown) return;
+    isServerShuttingDown = true;
 
     const forceExitTimer = setTimeout(() => {
+      try {
+        if (typeof httpServer.closeAllConnections === 'function') {
+          httpServer.closeAllConnections();
+        }
+      } catch {
+        // ignore
+      }
       try {
         if (db.open) db.close();
       } catch {
         // ignore
       }
-      process.exit(0);
+      flushLogStreamAndExit(0);
     }, 4000);
     forceExitTimer.unref();
+
+    // Stop accepting new HTTP requests and close idle keep-alive sockets immediately
+    const httpClosedPromise = new Promise<void>((resolve) => {
+      try {
+        httpServer.close(() => resolve());
+        if (typeof httpServer.closeIdleConnections === 'function') {
+          httpServer.closeIdleConnections();
+        }
+      } catch {
+        resolve();
+      }
+    });
+
+    if (fallbackServer) {
+      const fb = fallbackServer;
+      fallbackServer = null;
+      try {
+        fb.close();
+        if (typeof fb.closeIdleConnections === 'function') {
+          fb.closeIdleConnections();
+        }
+      } catch {
+        // ignore
+      }
+    }
 
     stopFolderWatchers();
     stopAiAutoScheduler();
@@ -538,38 +719,28 @@ async function bootstrap() {
       clearInterval(periodicBackupTimer);
       periodicBackupTimer = null;
     }
-    if (fallbackServer) {
-      try {
-        fallbackServer.close();
-      } catch {
-        // ignore
-      }
-      fallbackServer = null;
-    }
 
     void Promise.allSettled([
+      httpClosedPromise,
       terminateAiWorker('shutdown'),
       terminateSiglip2Worker('shutdown'),
       terminateWdTaggerWorker('shutdown'),
       terminateMediaWorker('shutdown'),
       notifyAllTaskerShutdown(signal),
     ]).finally(() => {
-      httpServer.close(() => {
-        try {
-          if (db.open) db.close();
-        } catch {
-          // ignore
-        }
-        if (logFileStream) {
-          logFileStream.end(() => process.exit(0));
-        } else {
-          process.exit(0);
-        }
-      });
+      clearTimeout(forceExitTimer);
+      try {
+        if (db.open) db.close();
+      } catch {
+        // ignore
+      }
+      flushLogStreamAndExit(0);
     });
   };
   process.once('SIGINT', () => handleShutdownSignal('SIGINT'));
   process.once('SIGTERM', () => handleShutdownSignal('SIGTERM'));
 }
 
-void bootstrap();
+if (process.env.VITEST !== 'true') {
+  void bootstrap();
+}

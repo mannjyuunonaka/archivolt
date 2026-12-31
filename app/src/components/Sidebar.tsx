@@ -15,8 +15,7 @@ import {
 import type {
   TagItem,
   TagTreeNode,
-  TagSortRule,
-  TagPinPosition,
+  TagUpdatePayload,
   SmartListItem,
   TagPresetItem,
   WatchedFolderItem,
@@ -31,6 +30,7 @@ import {
   getColorVisibilityClass,
 } from '../constants/tagColors.ts';
 import { TagColorPicker } from './TagColorPicker.tsx';
+import { useI18n } from '../i18n/index.ts';
 import { SidebarLibraryNav } from './sidebar/SidebarLibraryNav.tsx';
 import { SidebarPinnedSection } from './sidebar/SidebarPinnedSection.tsx';
 import {
@@ -70,22 +70,7 @@ interface SidebarProps {
   onAiSearchWithTag?: (tag: TagItem) => void;
   isAiSearchActive?: boolean;
   onCreateTag: (name: string, parentId: number | null, color: string, isPinned: boolean, isCategory?: boolean) => Promise<void>;
-  onUpdateTag: (
-    id: number,
-    payload: {
-      name?: string;
-      parent_id?: number | null;
-      color?: string;
-      is_pinned?: boolean;
-      is_category?: boolean;
-      is_exclusive?: boolean;
-      sort_order?: number;
-      sort_rule?: TagSortRule;
-      pin_position?: TagPinPosition;
-      hide_unclassified_badge?: boolean;
-      thumbnail_file_id?: number | null;
-    }
-  ) => Promise<void>;
+  onUpdateTag: (id: number, payload: TagUpdatePayload) => Promise<void>;
   onOpenTagCropModal?: (tag: TagItem, imageUrl: string, fileId?: number) => void;
   onDeleteTag: (id: number, keepChildren?: boolean) => Promise<void>;
   onDeleteTagOptimistic?: (tag: TagItem, keepChildren?: boolean) => Promise<void>;
@@ -195,6 +180,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   externalEditingTag,
   onCloseExternalEditingTag,
 }) => {
+  const { locale, setLocale, t } = useI18n();
   // 展開状態の共通永続化（localStorage: allusion_vault_expanded_tags）
   const internalExpanded = useTagTreeExpandedState();
   const expandedIds = propsExpandedIds ?? internalExpanded.expandedIds;
@@ -266,7 +252,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     }
   }, []);
 
-  const tagTree = useMemo(() => buildTagTree(tags), [tags]);
+  const tagTree = useMemo(() => buildTagTree(tags, { locale }), [tags, locale]);
   const tagByIdMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const pinnedTags = useMemo(() => tags.filter((t) => t.is_pinned === 1 && !t.is_category), [tags]);
   const isDraggingMedia = draggingFileIds.length > 0;
@@ -325,7 +311,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     if (onReorderTagsOptimistic) {
       await onReorderTagsOptimistic(
         updates,
-        `タグ「#${draggedTag.name}」を移動しました`
+        t('sidebar.tagMoved', { name: draggedTag.name })
       );
       if (newParentId !== null) {
         internalExpanded.expandTag(newParentId);
@@ -606,7 +592,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     toggleExpand(node.id);
                   }
                 }}
-                title={`目次・分類見出し: #${node.name}（クリックで開閉 / Shift+クリックで全キャラ絞り込み / 右クリックでメニュー）`}
+                title={t('sidebar.categoryTitle', { name: node.name })}
                 className="flex items-center gap-1.5 min-w-0 flex-1 text-left py-0.5 cursor-pointer select-none"
               >
                 <span className="p-0.5 rounded transition-colors shrink-0">
@@ -626,22 +612,23 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   {node.name}
                 </span>
                 {node.pin_position === 'top' && (
-                  <span title="最上部に固定中" className="text-[10px] text-amber-400 shrink-0">📌</span>
+                  <span title={t('sidebar.pinTop')} className="text-[10px] text-amber-400 shrink-0">📌</span>
                 )}
                 {node.pin_position === 'bottom' && (
-                  <span title="最下部に固定中" className="text-[10px] text-purple-400 shrink-0">⚓</span>
+                  <span title={t('sidebar.pinBottom')} className="text-[10px] text-purple-400 shrink-0">⚓</span>
                 )}
                 {hasChildren && node.sort_rule && node.sort_rule !== 'manual' && (
                   <span
-                    title={`配下の自動整列: ${
-                      node.sort_rule === 'name-asc'
-                        ? '五十音順 (あ→ん)'
-                        : node.sort_rule === 'name-desc'
-                        ? '五十音順 (ん→あ)'
-                        : node.sort_rule === 'count-desc'
-                        ? '登録件数順 (多い順)'
-                        : '登録件数順 (少ない順)'
-                    }`}
+                    title={t('sidebar.autoSortTooltip', {
+                      rule:
+                        node.sort_rule === 'name-asc'
+                          ? t('sidebar.sortRule.nameAsc')
+                          : node.sort_rule === 'name-desc'
+                          ? t('sidebar.sortRule.nameDesc')
+                          : node.sort_rule === 'count-desc'
+                          ? t('sidebar.sortRule.countDesc')
+                          : t('sidebar.sortRule.countAsc'),
+                    })}
                     className="text-[9px] px-1 py-0.2 rounded bg-blue-500/20 text-blue-300 font-mono shrink-0"
                   >
                     {node.sort_rule === 'name-asc' || node.sort_rule === 'name-desc' ? '🔤' : '📊'}
@@ -685,7 +672,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   onClick={(e) =>
                     onToggleIncludeTag(node.id, e.shiftKey || e.metaKey || e.ctrlKey)
                   }
-                  title={`#${node.name}（クリックで選択切替 / 右クリック・長押しで操作メニュー）`}
+                  title={t('sidebar.tagItemTitle', { name: node.name })}
                   className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5 cursor-pointer"
                 >
                   {node.thumbnail_url ? (
@@ -721,22 +708,23 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     {node.name}
                   </span>
                   {node.pin_position === 'top' && (
-                    <span title="最上部に固定中" className="text-[10px] text-amber-400 shrink-0">📌</span>
+                    <span title={t('sidebar.pinTop')} className="text-[10px] text-amber-400 shrink-0">📌</span>
                   )}
                   {node.pin_position === 'bottom' && (
-                    <span title="最下部に固定中" className="text-[10px] text-purple-400 shrink-0">⚓</span>
+                    <span title={t('sidebar.pinBottom')} className="text-[10px] text-purple-400 shrink-0">⚓</span>
                   )}
                   {hasChildren && node.sort_rule && node.sort_rule !== 'manual' && (
                     <span
-                      title={`配下の自動整列: ${
-                        node.sort_rule === 'name-asc'
-                          ? '五十音順 (あ→ん)'
-                          : node.sort_rule === 'name-desc'
-                          ? '五十音順 (ん→あ)'
-                          : node.sort_rule === 'count-desc'
-                          ? '登録件数順 (多い順)'
-                          : '登録件数順 (少ない順)'
-                      }`}
+                      title={t('sidebar.autoSortTooltip', {
+                        rule:
+                          node.sort_rule === 'name-asc'
+                            ? t('sidebar.sortRule.nameAsc')
+                            : node.sort_rule === 'name-desc'
+                            ? t('sidebar.sortRule.nameDesc')
+                            : node.sort_rule === 'count-desc'
+                            ? t('sidebar.sortRule.countDesc')
+                            : t('sidebar.sortRule.countAsc'),
+                      })}
                       className="text-[9px] px-1 py-0.2 rounded bg-blue-500/20 text-blue-300 font-mono shrink-0"
                     >
                       {node.sort_rule === 'name-asc' || node.sort_rule === 'name-desc' ? '🔤' : '📊'}
@@ -750,11 +738,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <div className="flex items-center gap-1 shrink-0 ml-1">
             {isTagDropHere === 'inside' ? (
               <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[10px] font-bold">
-                子タグにする
+                {t('sidebar.dropMakeChild')}
               </span>
             ) : isDragOver ? (
               <span className="px-1.5 py-0.5 rounded bg-blue-500 text-white text-[10px] font-bold animate-pulse">
-                +追加
+                {t('sidebar.dropAdd')}
               </span>
             ) : (
               <>
@@ -762,7 +750,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 {selectedCount > 0 && !isIncluded && !isCategoryFolder && (
                   <button
                     type="button"
-                    title={`選択中の ${selectedCount} 件を「#${node.name}」へ付与`}
+                    title={t('sidebar.assignSelectedTitle', { count: selectedCount, name: node.name })}
                     onClick={(e) => {
                       e.stopPropagation();
                       void onDropFilesToTag(
@@ -774,19 +762,19 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     className="px-1.5 py-0.5 rounded bg-blue-600/80 hover:bg-blue-500 text-white text-[10px] font-semibold flex items-center gap-0.5 shadow-xs transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]"
                   >
                     <FolderInput className="w-3 h-3" />
-                    <span>付与</span>
+                    <span>{t('sidebar.assignSelectedLabel')}</span>
                   </button>
                 )}
 
                 {/* Status indicators: only show if already active */}
                 <div className="flex items-center gap-1 shrink-0">
                   {isExcluded && (
-                    <span title="除外中 (NOT)" className="flex items-center">
+                    <span title={t('sidebar.excludedTitle')} className="flex items-center">
                       <Ban className="w-3 h-3 text-rose-400 shrink-0" />
                     </span>
                   )}
                   {Boolean(node.is_pinned) && (
-                    <span title="ピン留め中" className="flex items-center">
+                    <span title={t('sidebar.pinnedTitle')} className="flex items-center">
                       <Pin className="w-2.5 h-2.5 text-amber-400 shrink-0" />
                     </span>
                   )}
@@ -817,14 +805,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         e.stopPropagation();
                         onSelectParentUnclassified(node.id);
                       }}
-                      title={`「#${node.name}」の子タグ未設定のみ表示（配下の子タグをすべて除外・直下 ${node.direct_count ?? 0} 件）`}
+                      title={t('sidebar.unclassifiedTitle', { name: node.name, count: node.direct_count ?? 0 })}
                       className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold font-mono shrink-0 border transition-colors cursor-pointer tabular-nums-ui ${
                         isActiveParentUnclassified
                           ? 'bg-amber-500 text-zinc-950 border-amber-300 shadow-xs'
                           : 'bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border-amber-500/35'
                       }`}
                     >
-                      未分類 {node.direct_count ?? 0}
+                      {t('sidebar.unclassifiedLabel', { count: node.direct_count ?? 0 })}
                     </button>
                   );
                 })()}
@@ -834,14 +822,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   facetCount > 0 ? (
                     <span
                       className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-600/30 text-blue-200 border border-blue-500/40 font-mono font-bold shrink-0 shadow-xs"
-                      title={`現在の絞り込み結果内: ${facetCount}件 (全体: ${node.recursive_count ?? 0}件)`}
+                      title={t('sidebar.facetCountTitle', { facet: facetCount, total: node.recursive_count ?? 0 })}
                     >
                       {facetCount}
                     </span>
                   ) : (
                     <span
                       className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#18181b] text-zinc-400 border border-zinc-800/80 font-mono shrink-0"
-                      title={`現在の絞り込み結果内: 0件 (全体: ${node.recursive_count ?? 0}件)`}
+                      title={t('sidebar.facetCountTitle', { facet: 0, total: node.recursive_count ?? 0 })}
                     >
                       {node.recursive_count ?? 0}
                     </span>
@@ -849,7 +837,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 ) : (
                   <span
                     className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#18181b] text-zinc-400 border border-zinc-800/80 font-mono shrink-0"
-                    title="階層内のメディア数"
+                    title={t('sidebar.treeCountTitle')}
                   >
                     {node.recursive_count ?? 0}
                   </span>
@@ -870,13 +858,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             className="my-1 p-2 rounded-lg bg-[#18181b] border border-[#2e2e34] flex flex-col gap-2"
           >
             <div className="text-[11px] text-zinc-400">
-              「<span className="text-zinc-200 font-semibold">{node.name}</span>」の子タグを作成
+              {t('sidebar.createChildHeading')}<span className="text-zinc-200 font-semibold">{node.name}</span>{t('sidebar.createChildHeadingEnd')}
             </div>
             <input
               type="text"
               value={newTagName}
               onChange={(e) => setNewTagName(e.target.value)}
-              placeholder="子タグ名…"
+              placeholder={t('sidebar.childTagPlaceholder')}
               autoFocus
               className="w-full px-2 py-1 text-xs rounded bg-[#202024] border border-[#2e2e34] text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
             />
@@ -894,7 +882,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               />
               <span className="flex items-center gap-1 font-medium">
                 <ChevronRight className="w-3.5 h-3.5 text-blue-400" />
-                目次・分類見出しにする
+                {t('sidebar.makeCategory')}
               </span>
             </label>
             <div className="flex items-center justify-end gap-1.5">
@@ -903,13 +891,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 onClick={() => setCreatingParentId(false)}
                 className="px-2 py-1 text-[11px] rounded bg-zinc-800 text-zinc-300"
               >
-                キャンセル
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 className="px-2.5 py-1 text-[11px] rounded bg-blue-600 text-white font-medium"
               >
-                追加
+                {t('common.add')}
               </button>
             </div>
           </form>
@@ -972,16 +960,44 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <h1 className="text-sm font-bold tracking-tight text-text-primary leading-none truncate">
                 Archivolt
               </h1>
-              <p className="text-[10px] text-text-secondary mt-0.5 truncate">ローカル完結アーカイブ</p>
+              <p className="text-[10px] text-text-secondary mt-0.5 truncate">{t('sidebar.tagline')}</p>
             </div>
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            <div
+              className="flex items-center p-0.5 rounded-md bg-bg-sunken border border-border-default"
+              role="group"
+              aria-label={t('common.switchLanguage')}
+            >
+              <button
+                type="button"
+                onClick={() => setLocale('en')}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer ${
+                  locale === 'en'
+                    ? 'bg-accent-solid text-white'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                {t('common.languageShortEn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale('ja')}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer ${
+                  locale === 'ja'
+                    ? 'bg-accent-solid text-white'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                JA
+              </button>
+            </div>
             {!isCompactViewport && onToggleCollapseDesktop && (
               <button
                 type="button"
                 onClick={onToggleCollapseDesktop}
-                aria-label="サイドバーを折りたたむ"
-                title="サイドバーを折りたたむ (右端境界線のドラッグで横幅変更・ダブルクリックで幅リセット)"
+                aria-label={t('sidebar.collapseAria')}
+                title={t('sidebar.collapseTitle')}
                 className="flex p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-raised-hover transition-colors cursor-pointer"
               >
                 <PanelLeftClose className="w-4 h-4" />
@@ -991,8 +1007,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <button
                 type="button"
                 onClick={onCloseMobile}
-                aria-label="サイドバーを閉じる"
-                title="サイドバーを閉じる"
+                aria-label={t('sidebar.closeAria')}
+                title={t('sidebar.closeAria')}
                 className="flex p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-raised-hover transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1114,13 +1130,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1">
                 <TagIcon className="w-3 h-3 text-blue-400" />
                 {tagDropIndicator?.targetId === 'root'
-                  ? 'ここにドロップしてルート(親なし)タグにする'
-                  : '階層タグツリー (ドロップ移動先)'}
+                  ? t('sidebar.rootDropPrompt')
+                  : t('sidebar.treeHeader')}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  title={expandedIds.size > 0 ? 'すべての階層を折りたたむ (ルートのみ)' : 'すべての階層を展開する'}
+                  title={expandedIds.size > 0 ? t('sidebar.collapseAllTitle') : t('sidebar.expandAllTitle')}
                   onClick={() => {
                     if (expandedIds.size > 0) {
                       collapseAllTags();
@@ -1130,14 +1146,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   }}
                   className="px-1.5 py-0.5 rounded text-[10px] text-zinc-400 hover:text-zinc-200 hover:bg-[#28282e] transition-colors border border-zinc-700/60"
                 >
-                  {expandedIds.size > 0 ? '全閉' : '全開'}
+                  {expandedIds.size > 0 ? t('sidebar.collapseAll') : t('sidebar.expandAll')}
                 </button>
                 <button
                   type="button"
                   onClick={onOpenTagManager}
                   className="text-[11px] text-purple-400 hover:text-purple-300 font-medium underline"
                 >
-                  管理ページ
+                  {t('sidebar.managePage')}
                 </button>
                 <button
                   type="button"
@@ -1145,7 +1161,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   className="flex items-center gap-0.5 text-[11px] text-blue-400 hover:text-blue-300 font-medium"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  親タグ追加
+                  {t('sidebar.addRootTag')}
                 </button>
               </div>
             </div>
@@ -1155,12 +1171,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 onSubmit={handleSubmitCreateTag}
                 className="p-2.5 rounded-lg bg-[#18181b] border border-[#2e2e34] space-y-2"
               >
-                <div className="text-[11px] font-medium text-zinc-300">新規ルートタグを作成</div>
+                <div className="text-[11px] font-medium text-zinc-300">{t('sidebar.newRootTitle')}</div>
                 <input
                   type="text"
                   value={newTagName}
                   onChange={(e) => setNewTagName(e.target.value)}
-                  placeholder="タグ名 (例: 背景, 旅行...)"
+                  placeholder={t('sidebar.newRootPlaceholder')}
                   autoFocus
                   className="w-full px-2.5 py-1.5 text-xs rounded bg-[#202024] border border-[#2e2e34] text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
                 />
@@ -1176,7 +1192,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     onChange={(e) => setNewTagPinned(e.target.checked)}
                     className="rounded border-zinc-600"
                   />
-                  クイックタグバーにピン留めする
+                  {t('sidebar.pinToQuickBar')}
                 </label>
                 <div className="flex justify-end gap-1.5">
                   <button
@@ -1184,13 +1200,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     onClick={() => setCreatingParentId(false)}
                     className="px-2.5 py-1 text-xs rounded bg-zinc-800 text-zinc-300"
                   >
-                    キャンセル
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="submit"
                     className="px-3 py-1 text-xs rounded bg-blue-600 text-white font-medium"
                   >
-                    作成
+                    {t('common.create')}
                   </button>
                 </div>
               </form>
@@ -1204,14 +1220,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             <div className="px-2 flex items-center justify-between">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1">
                 <FolderOpen className="w-3 h-3 text-emerald-400" />
-                監視フォルダ
+                {t('sidebar.watchedFolders')}
               </span>
               <button
                 type="button"
                 onClick={onOpenFolderModal}
                 className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium"
               >
-                管理・追加
+                {t('sidebar.manageFolders')}
               </button>
             </div>
             <div className="space-y-0.5">
@@ -1243,7 +1259,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         <div
           onPointerDown={handleStartResize}
           onDoubleClick={handleDoubleClickResize}
-          title="左右にドラッグしてサイドバーの横幅を調整（ダブルクリックで標準幅/ワイド幅を切替）"
+          title={t('sidebar.resizeTitle')}
           className={`group/resizer absolute top-0 -right-1 bottom-0 w-2.5 z-40 cursor-col-resize flex items-center justify-center select-none touch-none`}
         >
           <div
@@ -1255,7 +1271,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           />
           {isResizingSidebar && (
             <div className="fixed left-4 bottom-4 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-mono font-bold shadow-lg pointer-events-none">
-              幅: {sidebarWidth}px
+              {t('sidebar.resizeWidth', { width: sidebarWidth })}
             </div>
           )}
         </div>

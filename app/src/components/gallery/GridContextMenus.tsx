@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { MediaFileItem, TagItem } from '../../types.ts';
 import { getColorVisibilityClass } from '../../constants/tagColors.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface MediaContextMenuState {
   mouseX: number;
@@ -61,7 +62,7 @@ interface GridContextMenusProps {
   onToggleSelect: (id: number, shiftKey?: boolean) => void;
   onToggleIncludeTag?: (tagId: number, append?: boolean) => void;
   onToggleExcludeTag?: (tagId: number) => void;
-  onToggleFileTag?: (fileId: number, tagId: number, hasTag: boolean) => Promise<void>;
+  onToggleFileTag?: (fileId: number, tagId: number, hasTag: boolean) => Promise<unknown>;
   onOpenTagEditModal?: (tag: TagItem) => void;
 }
 
@@ -100,6 +101,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
     onToggleFileTag,
     onOpenTagEditModal,
   }) {
+    const { t } = useI18n();
     const [tagSearchText, setTagSearchText] = useState<string>('');
     const [tagIconSubmenuOpen, setTagIconSubmenuOpen] = useState<boolean>(false);
 
@@ -200,7 +202,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               </span>
               {selectedIds.has(mediaContextMenu.media.id) && selectedIds.size > 1 && (
                 <span className="text-[10px] text-blue-400 font-semibold">
-                  {selectedIds.size}件選択中
+                  {t('gridMenu.selectedCount', { count: selectedIds.size })}
                 </span>
               )}
             </div>
@@ -216,7 +218,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 }}
               >
                 <Eye className="w-3.5 h-3.5 text-blue-400" />
-                <span>プレビューを開く</span>
+                <span>{t('gridMenu.openPreview')}</span>
               </button>
 
               {/* お気に入り切り替え */}
@@ -238,8 +240,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 />
                 <span>
                   {mediaContextMenu.media.is_favorite
-                    ? 'お気に入りから解除'
-                    : 'お気に入りに追加'}
+                    ? t('gridMenu.unfavorite')
+                    : t('gridMenu.favorite')}
                 </span>
               </button>
 
@@ -254,7 +256,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 }}
               >
                 <RefreshCw className="w-3.5 h-3.5 text-blue-400" />
-                <span>サムネイルを再生成</span>
+                <span>{t('gridMenu.regenThumb')}</span>
               </button>
 
               {/* タグを付与 / 変更… */}
@@ -277,9 +279,9 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               >
                 <TagIcon className="w-3.5 h-3.5 text-amber-400" />
                 <span>
-                  タグを付与 / 変更…
+                  {t('gridMenu.assignTag')}
                   {selectedIds.has(mediaContextMenu.media.id) && selectedIds.size > 1
-                    ? ` (${selectedIds.size}件)`
+                    ? ` (${selectedIds.size})`
                     : ''}
                 </span>
               </button>
@@ -316,16 +318,16 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                                   void onUpdateTag(targetTag.id, { thumbnail_file_id: media.id });
                                 }
                               }}
-                              title={`顔や範囲を四角くトリミングして「#${targetTag.name}」のアイコンに設定`}
+                              title={t('gridMenu.cropTagTitle', { name: targetTag.name })}
                             >
                               <div className="flex items-center gap-2 truncate">
                                 <Crop className="w-3.5 h-3.5 text-purple-400" />
                                 <span className="truncate">
-                                  「#{targetTag.name}」のアイコン範囲設定…
+                                  {t('gridMenu.cropTagLabel', { name: targetTag.name })}
                                 </span>
                               </div>
                               <span className="text-[10px] bg-purple-500/20 text-purple-300 px-1 py-0.5 rounded">
-                                トリミング
+                                {t('gridMenu.cropBadge')}
                               </span>
                             </button>
                           </div>
@@ -342,51 +344,51 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                           >
                             <div className="flex items-center gap-2 truncate">
                               <Crop className="w-3.5 h-3.5 text-purple-400" />
-                              <span>タグアイコンの範囲切り抜き…</span>
+                              <span>{t('gridMenu.cropSubmenu')}</span>
                             </div>
                             <span className="text-[10px] text-zinc-400 font-mono">
-                              {media.tags.length}個
+                              {t('gridMenu.cropCount', { count: media.tags.length })}
                             </span>
                           </button>
 
                           {tagIconSubmenuOpen && (
                             <div className="my-1 mx-2 p-1.5 bg-[#141416] border border-zinc-700/80 rounded-lg space-y-1 max-h-48 overflow-y-auto overscroll-y-contain scrollbar-thin">
                               <div className="text-[10px] text-zinc-500 px-1.5 py-0.5">
-                                切り抜くタグを選択:
+                                {t('gridMenu.selectTagToCrop')}
                               </div>
-                              {media.tags.map((t) => (
+                              {media.tags.map((tagItem) => (
                                 <div
-                                  key={t.id}
+                                  key={tagItem.id}
                                   className="flex items-center gap-1 group/item hover:bg-purple-600/30 rounded p-1 transition-colors"
                                 >
                                   <button
                                     type="button"
                                     className="flex-1 text-left rounded text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer truncate"
                                     onClick={() => {
-                                      const tagItem = tags.find((tg) => tg.id === t.id) || {
-                                        id: t.id,
-                                        name: t.name,
-                                        color: t.color,
-                                        parent_id: t.parent_id,
+                                      const resolvedTag = tags.find((tg) => tg.id === tagItem.id) || {
+                                        id: tagItem.id,
+                                        name: tagItem.name,
+                                        color: tagItem.color,
+                                        parent_id: tagItem.parent_id,
                                         is_pinned: 0,
                                         sort_order: 0,
                                       };
                                       setMediaContextMenu(null);
                                       setTagIconSubmenuOpen(false);
                                       if (onOpenTagCropModal) {
-                                        onOpenTagCropModal(tagItem, mediaPreviewUrl, media.id);
+                                        onOpenTagCropModal(resolvedTag, mediaPreviewUrl, media.id);
                                       } else {
-                                        void onUpdateTag(t.id, { thumbnail_file_id: media.id });
+                                        void onUpdateTag(tagItem.id, { thumbnail_file_id: media.id });
                                       }
                                     }}
-                                    title="顔などの範囲を四角くトリミングしてアイコン設定"
+                                    title={t('gridMenu.cropIconTitle')}
                                   >
                                     <span
                                       className="w-2 h-2 rounded-full shrink-0"
-                                      style={{ backgroundColor: t.color }}
+                                      style={{ backgroundColor: tagItem.color }}
                                     />
                                     <span className="truncate group-hover/item:text-white">
-                                      #{t.name}
+                                      #{tagItem.name}
                                     </span>
                                   </button>
                                   <button
@@ -395,12 +397,12 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                                       e.stopPropagation();
                                       setMediaContextMenu(null);
                                       setTagIconSubmenuOpen(false);
-                                      await onUpdateTag(t.id, { thumbnail_file_id: media.id });
+                                      await onUpdateTag(tagItem.id, { thumbnail_file_id: media.id });
                                     }}
                                     className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-700 shrink-0 cursor-pointer"
-                                    title="全体をそのままアイコンに設定"
+                                    title={t('gridMenu.useFullImageTitle')}
                                   >
-                                    全体
+                                    {t('gridMenu.useFullImage')}
                                   </button>
                                 </div>
                               ))}
@@ -412,10 +414,10 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                   ) : (
                     <div
                       className="w-full px-3 py-1.5 text-left text-zinc-500 flex items-center gap-2 cursor-not-allowed text-[11px]"
-                      title="この画像にタグが付与されていません（先にタグを付与してください）"
+                      title={t('gridMenu.noTagsForCropTitle')}
                     >
                       <Crop className="w-3.5 h-3.5 text-zinc-600" />
-                      <span>タグアイコン切り抜き (タグなし)</span>
+                      <span>{t('gridMenu.noTagsForCrop')}</span>
                     </div>
                   )}
                 </div>
@@ -433,8 +435,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 <Check className="w-3.5 h-3.5 text-zinc-400" />
                 <span>
                   {selectedIds.has(mediaContextMenu.media.id)
-                    ? '選択を解除'
-                    : 'このメディアを選択'}
+                    ? t('gridMenu.deselect')
+                    : t('gridMenu.selectItem')}
                 </span>
               </button>
             </div>
@@ -469,12 +471,12 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
           >
             {/* ヘッダー＆閉じる */}
             <div className="flex items-center justify-between pb-1 border-b border-zinc-800 text-[11px] font-semibold text-zinc-400">
-              <span>タグを付与 ({tagPickerPopover.targetMediaIds.length}件のメディア)</span>
+              <span>{t('gridMenu.pickerHeader', { count: tagPickerPopover.targetMediaIds.length })}</span>
               <button
                 type="button"
                 onClick={() => setTagPickerPopover(null)}
                 className="p-0.5 rounded hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
-                title="閉じる (Esc)"
+                title={t('gridMenu.closeEsc')}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -487,7 +489,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 type="text"
                 value={tagSearchText}
                 onChange={(e) => setTagSearchText(e.target.value)}
-                placeholder="タグ名で絞り込み…"
+                placeholder={t('gridMenu.filterTagsPlaceholder')}
                 autoFocus
                 className="w-full pl-7 pr-2 py-1 rounded-lg bg-[#121214] border border-zinc-700 text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500 placeholder-zinc-500"
               />
@@ -542,13 +544,13 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                     <span className="truncate">#{tag.name}</span>
                   </div>
                   <span className="text-[10px] text-zinc-500 group-hover:text-blue-200 font-mono">
-                    {tag.recursive_count ?? 0}件
+                    {t('tagMenu.count', { count: tag.recursive_count ?? 0 })}
                   </span>
                 </button>
               ))}
               {filteredPickerTags.length === 0 && (
                 <div className="text-center py-4 text-xs text-zinc-500">
-                  一致するタグがありません
+                  {t('gridMenu.noTagsMatch')}
                 </div>
               )}
             </div>
@@ -601,7 +603,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 }}
               >
                 <Search className="w-3.5 h-3.5 text-blue-400" />
-                <span>このタグで絞り込み (一覧へ)</span>
+                <span>{t('gridMenu.filterByTag')}</span>
               </button>
 
               {/* 2. Add to current filter (AND) */}
@@ -614,7 +616,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 }}
               >
                 <Plus className="w-3.5 h-3.5 text-emerald-400" />
-                <span>絞り込みに追加 [AND]</span>
+                <span>{t('gridMenu.addToAnd')}</span>
               </button>
 
               {/* 3. Exclude filter (NOT) */}
@@ -628,7 +630,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                   }}
                 >
                   <Ban className="w-3.5 h-3.5 text-rose-400" />
-                  <span>このタグを除外 [NOT]</span>
+                  <span>{t('gridMenu.excludeNot')}</span>
                 </button>
               )}
 
@@ -646,7 +648,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                   }}
                 >
                   <X className="w-3.5 h-3.5 text-rose-400" />
-                  <span>この画像からタグを外す</span>
+                  <span>{t('gridMenu.removeTagFromItem')}</span>
                 </button>
               )}
 
@@ -672,7 +674,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                   }}
                 >
                   <Crop className="w-3.5 h-3.5 text-purple-400" />
-                  <span>この画像をタグアイコンに設定…</span>
+                  <span>{t('gridMenu.setAsTagAvatar')}</span>
                 </button>
               )}
 
@@ -696,7 +698,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                   }}
                 >
                   <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
-                  <span>タグを編集…</span>
+                  <span>{t('gridMenu.editTag')}</span>
                 </button>
               )}
             </div>

@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState, useEffect, useCallback } from 'react';
 import { Loader2, ChevronsLeft } from 'lucide-react';
 import type { MediaFileItem } from '../../types.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface TimelineRowLike {
   type: 'header' | 'items';
@@ -90,6 +91,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(
     isLoadingMore = false,
     onLoadAllForScrub,
   }) {
+    const { t, intlLocale } = useI18n();
     const railRef = useRef<HTMLDivElement | null>(null);
     const [railHeight, setRailHeight] = useState<number>(400);
     const [hoverRatio, setHoverRatio] = useState<number | null>(null);
@@ -284,9 +286,9 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(
       effectiveTotal > 0 ? Math.max(1, Math.round(indicatorRatio * effectiveTotal)) : 0;
 
     const indicatorLabel = indicatorDate
-      ? `${indicatorDate.year}年${indicatorDate.month}月`
+      ? t('timeline.yearMonth', { year: indicatorDate.year, month: indicatorDate.month })
       : isDateSort && yearMarkers[0]
-      ? `${yearMarkers[0].year}年`
+      ? t('timeline.yearOnly', { year: yearMarkers[0].year })
       : `${Math.round(indicatorRatio * 100)}%`;
 
     const showPill = isDragging || isFullRangePulled || hoverRatio !== null || showScrollBadge;
@@ -356,7 +358,7 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(
       <div
         ref={railRef}
         role="slider"
-        aria-label="年月タイムラインスクラバー（左へ引くと全件バー展開）"
+        aria-label={t('timeline.aria')}
         aria-valuemin={0}
         aria-valuemax={rows.length - 1}
         aria-valuenow={indicatorRowIdx}
@@ -381,11 +383,11 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(
             {isLoadingMore || hasMore ? (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-accent-solid/90 text-white text-[9px] font-bold shadow-xs">
                 <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                全件読込
+                {t('timeline.loadingAll')}
               </span>
             ) : (
               <span className="px-1.5 py-0.5 rounded bg-emerald-600/85 text-white text-[9px] font-bold shadow-xs tabular-nums-ui">
-                全{effectiveTotal.toLocaleString()}件
+                {t('timeline.totalCount', { count: effectiveTotal.toLocaleString(intlLocale) })}
               </span>
             )}
           </div>
@@ -419,9 +421,9 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(
             ))
           ) : (
             [
-              { label: '先頭', ratio: 0 },
+              { label: t('timeline.top'), ratio: 0 },
               { label: '50%', ratio: 0.5 },
-              { label: '最下部', ratio: 1 },
+              { label: t('timeline.bottom'), ratio: 1 },
             ].map((mk) => (
               <div
                 key={mk.label}
@@ -456,13 +458,13 @@ export const TimelineScrubber: React.FC<TimelineScrubberProps> = React.memo(
                 {isFullRangePulled && effectiveTotal > 0 ? (
                   <span className="text-[10px] font-medium text-blue-100/90 leading-tight">
                     {isLoadingMore || hasMore
-                      ? `全${effectiveTotal.toLocaleString()}件を読み込み中…`
-                      : `#${approxItemNo.toLocaleString()} / ${effectiveTotal.toLocaleString()}`}
+                      ? t('timeline.loadingAllDetail', { count: effectiveTotal.toLocaleString(intlLocale) })
+                      : `#${approxItemNo.toLocaleString(intlLocale)} / ${effectiveTotal.toLocaleString(intlLocale)}`}
                   </span>
                 ) : hasMore && (hoverRatio !== null || isDragging) ? (
                   <span className="text-[9px] font-medium text-text-muted flex items-center gap-0.5 leading-tight">
                     <ChevronsLeft className="w-2.5 h-2.5" />
-                    左へ引くと一番下まで展開
+                    {t('timeline.dragLeftHint')}
                   </span>
                 ) : null}
               </div>

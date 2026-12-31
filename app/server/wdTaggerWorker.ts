@@ -39,6 +39,8 @@ const tagsCsvPath = path.join(modelDirPath, WD_TAGS_CSV_FILENAME);
 
 let session: ort.InferenceSession | null = null;
 let sessionPromise: Promise<ort.InferenceSession> | null = null;
+let forceCpu = false;
+let isWorkerShuttingDown = false;
 let activeProviderKey: ProviderKey = 'cpu';
 let activeProviderLabel = 'Uninitialized';
 let inputName = 'input';
@@ -155,39 +157,80 @@ async function createSessionForProvider(providerKey: ProviderKey): Promise<ort.I
 async function ensureSession(): Promise<ort.InferenceSession> {
   if (session) return session;
   if (sessionPromise) return sessionPromise;
+  if (isWorkerShuttingDown) {
+    throw new Error('WD-Tagger worker is shutting down');
+  }
 
-  sessionPromise = (async () => {
-    loadSelectedTagsCsv();
-    const candidates: Array<{ key: ProviderKey; label: string }> = [
-      { key: 'dml', label: 'GPU (DirectML)' },
-      { key: 'cpu', label: 'CPU (ONNX)' },
-    ];
+  let created: Promise<ort.InferenceSession> | null = null;
+  created = (async () => {
+    try {
+      loadSelectedTagsCsv();
+      const candidates: Array<{ key: ProviderKey; label: string }> = forceCpu
+        ? [{ key: 'cpu', label: 'CPU (ONNX)' }]
+        : [
+            { key: 'dml', label: 'GPU (DirectML)' },
+            { key: 'cpu', label: 'CPU (ONNX)' },
+          ];
 
-    let lastErr: unknown = null;
-    for (const cand of candidates) {
-      try {
-        const s = await createSessionForProvider(cand.key);
-        session = s;
-        activeProviderKey = cand.key;
-        activeProviderLabel = cand.label;
-        console.log(
-          `[WD-Tagger Worker] Initialized ${WD_MODEL_DIR_NAME} using ${cand.label} (input=${inputName}, output=${outputName})`
-        );
-        emitProviderState();
-        return s;
-      } catch (err) {
-        lastErr = err;
-        console.warn(`[WD-Tagger Worker] Provider ${cand.key} failed, trying fallback:`, err);
+      let lastErr: unknown = null;
+      for (const cand of candidates) {
+        let s: ort.InferenceSession | null = null;
+        try {
+          s = await createSessionForProvider(cand.key);
+
+          // Warmup inference to confirm GPU/CPU execution before caching session
+          const warmTensor = new ort.Tensor(
+            'float32',
+            new Float32Array(WD_INPUT_SIZE * WD_INPUT_SIZE * 3),
+            [1, WD_INPUT_SIZE, WD_INPUT_SIZE, 3]
+          );
+          let warmOut: ort.InferenceSession.OnnxValueMapType | null = null;
+          let validOut = false;
+          try {
+            warmOut = await s.run({ [inputName]: warmTensor });
+            const outTensor = warmOut[outputName] || Object.values(warmOut)[0];
+            validOut = Boolean(outTensor && outTensor.data && (outTensor.data as Float32Array).length > 0);
+          } finally {
+            disposeTensorSafe(warmTensor);
+            disposeTensorMap(warmOut);
+          }
+          if (!validOut) {
+            await releaseSessionSafe(s);
+            s = null;
+            throw new Error('WD-EVA02 warmup inference produced empty output');
+          }
+          if (isWorkerShuttingDown) {
+            await releaseSessionSafe(s);
+            s = null;
+            throw new Error('WD-Tagger worker is shutting down');
+          }
+
+          session = s;
+          activeProviderKey = cand.key;
+          activeProviderLabel = cand.label;
+          console.log(
+            `[WD-Tagger Worker] Initialized ${WD_MODEL_DIR_NAME} using ${cand.label} (input=${inputName}, output=${outputName})`
+          );
+          emitProviderState();
+          return s;
+        } catch (err) {
+          if (s) {
+            await releaseSessionSafe(s);
+          }
+          lastErr = err;
+          console.warn(`[WD-Tagger Worker] Provider ${cand.key} failed, trying fallback:`, err);
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+    } finally {
+      if (sessionPromise === created) {
+        sessionPromise = null;
       }
     }
-    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   })();
 
-  try {
-    return await sessionPromise;
-  } finally {
-    sessionPromise = null;
-  }
+  sessionPromise = created;
+  return created;
 }
 
 /**
@@ -226,7 +269,7 @@ async function runPredictBatch(
   characterThreshold: number,
   maxTags: number
 ): Promise<Array<{ fileId: number; tags: WdPredictedTag[] }>> {
-  const s = await ensureSession();
+  let s = await ensureSession();
   const entries = loadSelectedTagsCsv();
   const results: Array<{ fileId: number; tags: WdPredictedTag[] }> = [];
   const stride = WD_INPUT_SIZE * WD_INPUT_SIZE * 3;
@@ -252,49 +295,72 @@ async function runPredictBatch(
       batchBuffer.set(prepared[b].tensorData, b * stride);
     }
 
-    const inputTensor = new ort.Tensor('float32', batchBuffer, [
-      batchSize,
-      WD_INPUT_SIZE,
-      WD_INPUT_SIZE,
-      3,
-    ]);
-
-    await runSerialized(async () => {
+    const runChunkOnSession = async (activeSession: ort.InferenceSession): Promise<Float32Array> => {
+      const inputTensor = new ort.Tensor('float32', batchBuffer, [
+        batchSize,
+        WD_INPUT_SIZE,
+        WD_INPUT_SIZE,
+        3,
+      ]);
       let outputMap: ort.InferenceSession.OnnxValueMapType | null = null;
       try {
-        outputMap = await s.run({ [inputName]: inputTensor });
+        outputMap = await activeSession.run({ [inputName]: inputTensor });
         const outTensor = outputMap[outputName] || Object.values(outputMap)[0];
         const probs = outTensor.data as Float32Array;
-        const numTags = Math.min(entries.length, Math.floor(probs.length / batchSize));
-
-        for (let b = 0; b < batchSize; b++) {
-          const offset = b * numTags;
-          const picked: WdPredictedTag[] = [];
-          for (let t = 0; t < numTags; t++) {
-            const entry = entries[t];
-            if (entry.category === 'rating') continue;
-            const score = probs[offset + t];
-            const minTh = entry.category === 'character' ? characterThreshold : generalThreshold;
-            if (score >= minTh) {
-              picked.push({
-                name: entry.name,
-                rawName: entry.rawName,
-                category: entry.category,
-                score: +score.toFixed(4),
-              });
-            }
-          }
-          picked.sort((a, bTag) => bTag.score - a.score);
-          results.push({
-            fileId: prepared[b].fileId,
-            tags: picked.slice(0, maxTags),
-          });
-        }
+        const copied = new Float32Array(probs.length);
+        copied.set(probs);
+        return copied;
       } finally {
         disposeTensorSafe(inputTensor);
         disposeTensorMap(outputMap);
       }
-    });
+    };
+
+    let probs: Float32Array;
+    try {
+      probs = await runSerialized(() => runChunkOnSession(s));
+    } catch (err) {
+      if (activeProviderKey !== 'cpu' && !forceCpu) {
+        console.warn('[WD-Tagger Worker] GPU inference error; falling back to CPU:', err);
+        const failedSession = s;
+        await runSerialized(async () => {
+          forceCpu = true;
+          if (session === failedSession) {
+            session = null;
+            await releaseSessionSafe(failedSession);
+          }
+        });
+        s = await ensureSession();
+        probs = await runSerialized(() => runChunkOnSession(s));
+      } else {
+        throw err;
+      }
+    }
+
+    const numTags = Math.min(entries.length, Math.floor(probs.length / batchSize));
+    for (let b = 0; b < batchSize; b++) {
+      const offset = b * numTags;
+      const picked: WdPredictedTag[] = [];
+      for (let t = 0; t < numTags; t++) {
+        const entry = entries[t];
+        if (entry.category === 'rating') continue;
+        const score = probs[offset + t];
+        const minTh = entry.category === 'character' ? characterThreshold : generalThreshold;
+        if (score >= minTh) {
+          picked.push({
+            name: entry.name,
+            rawName: entry.rawName,
+            category: entry.category,
+            score: +score.toFixed(4),
+          });
+        }
+      }
+      picked.sort((a, bTag) => bTag.score - a.score);
+      results.push({
+        fileId: prepared[b].fileId,
+        tags: picked.slice(0, maxTags),
+      });
+    }
   }
 
   return results;
@@ -341,6 +407,10 @@ if (parentPort) {
       }
 
       if (msg.type === 'shutdown') {
+        isWorkerShuttingDown = true;
+        if (sessionPromise) {
+          await sessionPromise.catch(() => {});
+        }
         await runSerialized(async () => {
           const prevSession = session;
           session = null;

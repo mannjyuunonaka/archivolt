@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useI18n } from '../i18n/index.ts';
 import type {
   MediaFileItem,
   TagItem,
@@ -12,12 +13,17 @@ import {
   buildBookshelfSections,
   getAxisTopCounts,
 } from '../utils/bookshelf.ts';
-import { collectTagBranchIds } from '../utils/appQueryState.ts';
+import {
+  buildGalleryFilterMatcher,
+  filterGalleryItemsWithSelectionPin,
+  type GalleryAiFilterContext,
+} from '../utils/galleryFilterMatch.ts';
 
 interface UseDerivedGalleryViewOptions {
   files: MediaFileItem[];
   tags: TagItem[];
   query: SearchQueryState;
+  selectedIds: Set<number>;
   shuffleSeed: number;
   isBookshelfMode: boolean;
   bookshelfAxis: BookshelfAxis;
@@ -33,12 +39,13 @@ interface UseDerivedGalleryViewOptions {
 }
 
 /**
- * ギャラリー表示向けの純粋派生データ（タグマップ、本棚セクション、AI検索フィルタ済みリスト、関連タグ集計、gridQueryKey）算出フック
+ * ギャラリー表示向けの純粋派生データ（タグマップ、統一フィルタマッチャー、本棚セクション、AI検索フィルタ済みリスト、関連タグ集計、gridQueryKey）算出フック
  */
 export function useDerivedGalleryView({
   files,
   tags,
   query,
+  selectedIds,
   shuffleSeed,
   isBookshelfMode,
   bookshelfAxis,
@@ -52,6 +59,7 @@ export function useDerivedGalleryView({
   isGlobalTagPickerOpen,
   globalTagPickerSearch,
 }: UseDerivedGalleryViewOptions) {
+  const { locale, intlLocale } = useI18n();
   const tagMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
 
   const favoritePartitionedFiles = useMemo(() => {
@@ -76,7 +84,8 @@ export function useDerivedGalleryView({
       favoritePartitionedFiles,
       bookshelfAxis,
       bookshelfGroupSort,
-      Boolean(query.favoriteFirst)
+      Boolean(query.favoriteFirst),
+      locale
     );
   }, [
     isBookshelfMode,
@@ -85,12 +94,50 @@ export function useDerivedGalleryView({
     bookshelfAxis,
     bookshelfGroupSort,
     query.favoriteFirst,
+    locale,
   ]);
 
   const bookshelfAxisTopItems = useMemo(() => {
     if (!isBookshelfMode || query.isDeleted) return [];
-    return getAxisTopCounts(favoritePartitionedFiles, bookshelfAxis, 12);
-  }, [isBookshelfMode, query.isDeleted, favoritePartitionedFiles, bookshelfAxis]);
+    return getAxisTopCounts(favoritePartitionedFiles, bookshelfAxis, 12, locale);
+  }, [isBookshelfMode, query.isDeleted, favoritePartitionedFiles, bookshelfAxis, locale]);
+
+  const baseQueryMatcher = useMemo(
+    () => buildGalleryFilterMatcher(query, tags),
+    [query, tags]
+  );
+
+  const activeGalleryFilterMatcher = useMemo(() => {
+    if (aiSearchRawMatches === null) {
+      return baseQueryMatcher;
+    }
+    const matchedTagIds = aiSearchMeta?.matchedTags.map((mt) => mt.id) ?? [];
+    const explicitNegativeTagIds =
+      aiSearchMeta?.negativeTags
+        .filter((nt) => nt.reason === 'explicit_query')
+        .map((nt) => nt.id) ?? [];
+    const exclusiveSiblingTagIds =
+      aiSearchMeta?.negativeTags
+        .filter((nt) => nt.reason === 'exclusive_sibling')
+        .map((nt) => nt.id) ?? [];
+    const aiContext: GalleryAiFilterContext = {
+      active: true,
+      untaggedOnly: aiSearchUntaggedOnly,
+      includeAlreadyTagged: aiSearchIncludeAlreadyTagged,
+      matchedTagIds,
+      explicitNegativeTagIds,
+      exclusiveSiblingTagIds,
+    };
+    return buildGalleryFilterMatcher(query, tags, aiContext);
+  }, [
+    aiSearchRawMatches,
+    baseQueryMatcher,
+    aiSearchMeta,
+    aiSearchUntaggedOnly,
+    aiSearchIncludeAlreadyTagged,
+    query,
+    tags,
+  ]);
 
   const displayFiles = useMemo(() => {
     if (aiSearchRawMatches !== null) {
@@ -98,83 +145,22 @@ export function useDerivedGalleryView({
       for (const f of files) {
         liveMap.set(f.id, f);
       }
-      const matchedBranches =
-        !aiSearchIncludeAlreadyTagged && aiSearchMeta && aiSearchMeta.matchedTags.length > 0
-          ? aiSearchMeta.matchedTags.map((mt) => collectTagBranchIds(tags, mt.id))
-          : null;
-      const includeBranches =
-        query.includeTagIds.length > 0
-          ? query.includeTagIds.map((tid) =>
-              query.recursive ? collectTagBranchIds(tags, tid) : new Set([tid])
-            )
-          : null;
-      const excludeBranches =
-        query.excludeTagIds.length > 0
-          ? query.excludeTagIds.map((tid) =>
-              query.recursive ? collectTagBranchIds(tags, tid) : new Set([tid])
-            )
-          : null;
-
-      return aiSearchRawMatches
-        .map((hit) => {
-          const live = liveMap.get(hit.id);
-          return live ? { ...hit, ...live } : hit;
-        })
-        .filter((f) => {
-          if (f.is_deleted) return false;
-          if (query.favoriteOnly && f.is_favorite !== 1 && f.rating !== 1) return false;
-          if (query.folderId !== null && f.folder_id !== query.folderId) return false;
-          const fileTagIds = new Set((f.tags || []).map((t) => Number(t.id)));
-          if (aiSearchUntaggedOnly && fileTagIds.size > 0) return false;
-
-          if (includeBranches) {
-            const branchMatches = (branch: Iterable<number>) => {
-              for (const tid of branch) {
-                if (fileTagIds.has(tid)) return true;
-              }
-              return false;
-            };
-            const passedInclude =
-              query.includeMode === 'OR'
-                ? includeBranches.some(branchMatches)
-                : includeBranches.every(branchMatches);
-            if (!passedInclude) return false;
-          }
-
-          if (excludeBranches) {
-            for (const branch of excludeBranches) {
-              for (const tid of branch) {
-                if (fileTagIds.has(tid)) return false;
-              }
-            }
-          }
-
-          if (matchedBranches) {
-            const hasAllMatched = matchedBranches.every((branch) => {
-              for (const tid of branch) {
-                if (fileTagIds.has(tid)) return true;
-              }
-              return false;
-            });
-            if (hasAllMatched) return false;
-          }
-          return true;
-        });
+      const mergedHits = aiSearchRawMatches.map((hit) => {
+        const live = liveMap.get(hit.id);
+        return live ? { ...hit, ...live } : hit;
+      });
+      return filterGalleryItemsWithSelectionPin(
+        mergedHits,
+        activeGalleryFilterMatcher,
+        selectedIds
+      );
     }
     return bookshelfData ? bookshelfData.orderedFiles : favoritePartitionedFiles;
   }, [
     aiSearchRawMatches,
     files,
-    aiSearchUntaggedOnly,
-    aiSearchIncludeAlreadyTagged,
-    aiSearchMeta,
-    tags,
-    query.includeTagIds,
-    query.excludeTagIds,
-    query.includeMode,
-    query.recursive,
-    query.favoriteOnly,
-    query.folderId,
+    activeGalleryFilterMatcher,
+    selectedIds,
     bookshelfData,
     favoritePartitionedFiles,
   ]);
@@ -217,9 +203,9 @@ export function useDerivedGalleryView({
       }
     }
 
-    list.sort((a, b) => b.count - a.count || a.tag.name.localeCompare(b.tag.name, 'ja'));
+    list.sort((a, b) => b.count - a.count || a.tag.name.localeCompare(b.tag.name, intlLocale));
     return list.slice(0, 20);
-  }, [showRelatedTagsBar, relatedTagCounts, query.includeTagIds, query.excludeTagIds, tagMap]);
+  }, [showRelatedTagsBar, relatedTagCounts, query.includeTagIds, query.excludeTagIds, tagMap, intlLocale]);
 
   const filteredTagsForPicker = useMemo(() => {
     if (!isGlobalTagPickerOpen) return [];
@@ -232,7 +218,7 @@ export function useDerivedGalleryView({
         const countA = relatedTagCounts.get(a.id) ?? 0;
         const countB = relatedTagCounts.get(b.id) ?? 0;
         if (countA !== countB) return countB - countA;
-        return a.name.localeCompare(b.name, 'ja');
+        return a.name.localeCompare(b.name, intlLocale);
       })
       .slice(0, 40);
   }, [
@@ -242,6 +228,7 @@ export function useDerivedGalleryView({
     query.includeTagIds,
     query.excludeTagIds,
     relatedTagCounts,
+    intlLocale,
   ]);
 
   const gridQueryKey = useMemo(() => {
@@ -299,6 +286,8 @@ export function useDerivedGalleryView({
 
   return {
     tagMap,
+    baseQueryMatcher,
+    activeGalleryFilterMatcher,
     bookshelfData,
     bookshelfAxisTopItems,
     displayFiles,

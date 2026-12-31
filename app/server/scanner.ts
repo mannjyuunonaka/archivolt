@@ -18,6 +18,7 @@ export {
   startFolderWatchers,
   stopFolderWatchers,
   getActiveWatcherCount,
+  type IngestSingleFileOptions,
   type ScanProgress,
 } from './scanner/ingester.ts';
 

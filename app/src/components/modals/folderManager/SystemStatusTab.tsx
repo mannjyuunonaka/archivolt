@@ -8,8 +8,10 @@ import {
   Cpu,
 } from 'lucide-react';
 import type { SystemStatusResponse } from '../../../types.ts';
+import { formatNumber, useI18n } from '../../../i18n/index.ts';
 
 export const SystemStatusTab: React.FC = () => {
+  const { t, locale } = useI18n();
   const [systemStatus, setSystemStatus] = useState<SystemStatusResponse | null>(null);
   const [isLoadingSystem, setIsLoadingSystem] = useState<boolean>(false);
   const [autoRefreshSystem, setAutoRefreshSystem] = useState<boolean>(true);
@@ -44,9 +46,9 @@ export const SystemStatusTab: React.FC = () => {
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-1.5 text-zinc-300">
             <Clock className="w-4 h-4 text-purple-400" />
-            <span className="text-zinc-500">稼働時間:</span>
+            <span className="text-zinc-500">{t('sys.uptime')}</span>
             <span className="font-bold text-white font-mono">
-              {systemStatus?.system?.uptimeText || '取得中…'}
+              {systemStatus?.system?.uptimeText || t('sys.loadingValue')}
             </span>
           </div>
           <div className="flex items-center gap-1.5 text-zinc-400 font-mono text-[11px] bg-black/40 px-2.5 py-1 rounded-lg">
@@ -67,7 +69,7 @@ export const SystemStatusTab: React.FC = () => {
               onChange={(e) => setAutoRefreshSystem(e.target.checked)}
               className="rounded accent-purple-500"
             />
-            <span>3秒自動更新</span>
+            <span>{t('sys.autoRefresh3s')}</span>
           </label>
           <button
             type="button"
@@ -78,7 +80,7 @@ export const SystemStatusTab: React.FC = () => {
             <RefreshCw
               className={`w-3.5 h-3.5 ${isLoadingSystem ? 'animate-spin text-purple-400' : ''}`}
             />
-            <span>更新</span>
+            <span>{t('sys.refresh')}</span>
           </button>
         </div>
       </div>
@@ -90,7 +92,7 @@ export const SystemStatusTab: React.FC = () => {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-bold text-white text-xs">
                 <Cpu className="w-4 h-4 text-blue-400" />
-                <span>CPU 使用率</span>
+                <span>{t('sys.cpuUsage')}</span>
               </div>
               <span className="text-base font-extrabold text-blue-400 font-mono">
                 {systemStatus.hardware.cpu.usagePercent}%
@@ -117,7 +119,7 @@ export const SystemStatusTab: React.FC = () => {
                 {systemStatus.hardware.cpu.model}
               </span>
               <span className="font-mono font-medium text-zinc-300 shrink-0">
-                {systemStatus.hardware.cpu.cores} 論理コア
+                {t('sys.logicalCores', { count: systemStatus.hardware.cpu.cores })}
               </span>
             </div>
           </div>
@@ -127,7 +129,7 @@ export const SystemStatusTab: React.FC = () => {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-bold text-white text-xs">
                 <Activity className="w-4 h-4 text-emerald-400" />
-                <span>RAM メモリ</span>
+                <span>{t('sys.ramMemory')}</span>
               </div>
               <span className="text-base font-extrabold text-emerald-400 font-mono">
                 {systemStatus.hardware.memory.usagePercent}%
@@ -151,11 +153,11 @@ export const SystemStatusTab: React.FC = () => {
 
             <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono">
               <span>
-                使用中:{' '}
+                {t('sys.used')}{' '}
                 <strong className="text-zinc-200">{systemStatus.hardware.memory.usedGB} GB</strong>{' '}
                 / {systemStatus.hardware.memory.totalGB} GB
               </span>
-              <span className="text-emerald-400">空き: {systemStatus.hardware.memory.freeGB} GB</span>
+              <span className="text-emerald-400">{t('sys.free', { gb: systemStatus.hardware.memory.freeGB })}</span>
             </div>
           </div>
 
@@ -164,9 +166,9 @@ export const SystemStatusTab: React.FC = () => {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-bold text-white text-xs">
                 <HardDrive className="w-4 h-4 text-purple-400" />
-                <span>ストレージ空き容量 (Node.js fs.statfs)</span>
+                <span>{t('sys.storageHeading')}</span>
               </div>
-              <span className="text-[11px] text-zinc-500 font-mono">データ・監視先・システム領域</span>
+              <span className="text-[11px] text-zinc-500 font-mono">{t('sys.storageSub')}</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -202,9 +204,9 @@ export const SystemStatusTab: React.FC = () => {
                   </div>
 
                   <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
-                    <span>使用: {d.usedGB} GB</span>
-                    <span className="text-emerald-400 font-semibold">空き: {d.freeGB} GB</span>
-                    <span>総計: {d.totalGB} GB</span>
+                    <span>{t('sys.driveUsed', { gb: d.usedGB })}</span>
+                    <span className="text-emerald-400 font-semibold">{t('sys.driveFree', { gb: d.freeGB })}</span>
+                    <span>{t('sys.driveTotal', { gb: d.totalGB })}</span>
                   </div>
                 </div>
               ))}
@@ -216,21 +218,21 @@ export const SystemStatusTab: React.FC = () => {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-bold text-white text-xs">
                 <Database className="w-4 h-4 text-amber-400" />
-                <span>処理キュー・タスク進行状態</span>
+                <span>{t('sys.queueHeading')}</span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-3 rounded-lg bg-[#18181b] border border-[#28282e] space-y-1">
-                <div className="text-[11px] text-zinc-400">登録総メディア数</div>
+                <div className="text-[11px] text-zinc-400">{t('sys.totalMedia')}</div>
                 <div className="text-lg font-bold text-white font-mono">
-                  {systemStatus.tasks.totalMedia.toLocaleString()}{' '}
-                  <span className="text-xs font-normal text-zinc-500">件</span>
+                  {formatNumber(systemStatus.tasks.totalMedia, locale)}{' '}
+                  <span className="text-xs font-normal text-zinc-500">{t('sys.itemsUnit')}</span>
                 </div>
               </div>
 
               <div className="p-3 rounded-lg bg-[#18181b] border border-[#28282e] space-y-1">
-                <div className="text-[11px] text-zinc-400">サムネイル未生成キュー</div>
+                <div className="text-[11px] text-zinc-400">{t('sys.pendingThumbs')}</div>
                 <div className="flex items-center gap-2">
                   <span
                     className={`text-lg font-bold font-mono ${
@@ -241,17 +243,17 @@ export const SystemStatusTab: React.FC = () => {
                   >
                     {systemStatus.tasks.pendingThumbnails}
                   </span>
-                  <span className="text-xs text-zinc-500">件</span>
+                  <span className="text-xs text-zinc-500">{t('sys.itemsUnit')}</span>
                   {systemStatus.tasks.pendingThumbnails === 0 && (
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 font-medium border border-emerald-500/20">
-                      すべて生成完了
+                      {t('sys.allGenerated')}
                     </span>
                   )}
                 </div>
               </div>
 
               <div className="p-3 rounded-lg bg-[#18181b] border border-[#28282e] space-y-1">
-                <div className="text-[11px] text-zinc-400">スキャナー (chokidar) 状態</div>
+                <div className="text-[11px] text-zinc-400">{t('sys.scannerStatus')}</div>
                 <div className="flex items-center gap-2">
                   <span
                     className={`w-2.5 h-2.5 rounded-full ${
@@ -261,7 +263,7 @@ export const SystemStatusTab: React.FC = () => {
                     }`}
                   />
                   <span className="text-sm font-bold text-white">
-                    {systemStatus.tasks.isScannerActive ? 'スキャン処理中…' : '待機中 (アイドル)'}
+                    {systemStatus.tasks.isScannerActive ? t('sys.scannerActive') : t('sys.scannerIdle')}
                   </span>
                 </div>
                 {systemStatus.tasks.scanProgress?.currentFile && (
@@ -276,7 +278,7 @@ export const SystemStatusTab: React.FC = () => {
       ) : (
         <div className="py-12 flex flex-col items-center justify-center text-zinc-500 gap-2">
           <RefreshCw className="w-6 h-6 animate-spin text-purple-400" />
-          <span className="text-xs">システムステータスを取得中…</span>
+          <span className="text-xs">{t('sys.loadingStatus')}</span>
         </div>
       )}
     </div>

@@ -1,23 +1,19 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Sparkles, Search, RefreshCw, X, Plus } from 'lucide-react';
 import type { TagItem } from '../types.ts';
+import { formatNumber, useI18n, type TranslationKey } from '../i18n/index.ts';
 
-interface VisualSuggestionPreset {
-  text: string;
-  desc: string;
-}
-
-const VISUAL_CONCEPT_PRESETS: VisualSuggestionPreset[] = [
-  { text: '夕焼けの海', desc: '風景・夕方・海' },
-  { text: '青空 背景', desc: '晴れ・風景' },
-  { text: '夜景 街', desc: '夜・ネオン・街並み' },
-  { text: '青髪 笑顔', desc: '人物・表情' },
-  { text: '黒髪 ロングヘア', desc: '人物・髪型' },
-  { text: 'モノクロ 線画', desc: '画風・ラフ' },
-  { text: '教室 窓辺', desc: '室内・学校' },
-  { text: '桜 春', desc: '季節・花' },
-  { text: '猫', desc: '動物' },
-  { text: '料理 スイーツ', desc: '食べ物' },
+const VISUAL_CONCEPT_PRESET_KEYS: ReadonlyArray<{ textKey: TranslationKey; descKey: TranslationKey }> = [
+  { textKey: 'aiSearch.preset.0.text', descKey: 'aiSearch.preset.0.desc' },
+  { textKey: 'aiSearch.preset.1.text', descKey: 'aiSearch.preset.1.desc' },
+  { textKey: 'aiSearch.preset.2.text', descKey: 'aiSearch.preset.2.desc' },
+  { textKey: 'aiSearch.preset.3.text', descKey: 'aiSearch.preset.3.desc' },
+  { textKey: 'aiSearch.preset.4.text', descKey: 'aiSearch.preset.4.desc' },
+  { textKey: 'aiSearch.preset.5.text', descKey: 'aiSearch.preset.5.desc' },
+  { textKey: 'aiSearch.preset.6.text', descKey: 'aiSearch.preset.6.desc' },
+  { textKey: 'aiSearch.preset.7.text', descKey: 'aiSearch.preset.7.desc' },
+  { textKey: 'aiSearch.preset.8.text', descKey: 'aiSearch.preset.8.desc' },
+  { textKey: 'aiSearch.preset.9.text', descKey: 'aiSearch.preset.9.desc' },
 ];
 
 interface SuggestionOption {
@@ -61,11 +57,21 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
     tags,
     compositionEndAtRef,
   }) => {
+    const { t, locale } = useI18n();
     const [isFocused, setIsFocused] = useState(false);
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [activeIndex, setActiveIndex] = useState<number>(-1);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const inputRef = useRef<HTMLInputElement | null>(null);
+
+    const visualConceptPresets = useMemo(
+      () =>
+        VISUAL_CONCEPT_PRESET_KEYS.map((item) => ({
+          text: t(item.textKey),
+          desc: t(item.descKey),
+        })),
+      [t]
+    );
 
     const tagMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
 
@@ -155,7 +161,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
       });
 
       if (!hasHash && cleanToken.length >= 1 && options.length < 10) {
-        const conceptMatches = VISUAL_CONCEPT_PRESETS.filter((p) => {
+        const conceptMatches = visualConceptPresets.filter((p) => {
           const normText = p.text.normalize('NFKC').toLowerCase();
           return normText.includes(cleanToken) && !usedNormNames.has(normText);
         })
@@ -171,7 +177,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
       }
 
       return options;
-    }, [isDropdownOpen, value, tags, tagMap]);
+    }, [isDropdownOpen, value, tags, tagMap, visualConceptPresets]);
 
     useEffect(() => {
       if (activeIndex >= suggestions.length) {
@@ -222,7 +228,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
         className="relative flex-1 min-w-0 flex items-center gap-1"
       >
         <label htmlFor={inputId} className="sr-only">
-          AI概念・タグ検索キーワード
+          {t('aiSearch.srLabel')}
         </label>
         <div ref={containerRef} className="relative flex-1 min-w-0">
           <Sparkles className="w-3.5 h-3.5 text-violet-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -303,13 +309,13 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="タグ名・構図・特徴でAI検索 (例: #タグ名 / 笑顔 -モノクロ / #大 -小)…"
+            placeholder={t('aiSearch.placeholder')}
             className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-violet-950/35 border border-violet-500/45 text-xs text-text-primary placeholder:text-violet-300/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-violet-400 transition-colors"
           />
           {value && (
             <button
               type="button"
-              aria-label="AI検索キーワードをクリア"
+              aria-label={t('aiSearch.clearAria')}
               onClick={() => {
                 onChange('');
                 onClear();
@@ -326,13 +332,13 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
             <div
               id={`${inputId}-listbox`}
               role="listbox"
-              aria-label="AI検索 入力候補"
+              aria-label={t('aiSearch.listboxAria')}
               className="absolute left-0 right-0 top-full mt-1 z-50 rounded-xl bg-[#191626] border border-violet-500/45 shadow-2xl overflow-hidden backdrop-blur-md max-h-72 overflow-y-auto custom-scrollbar"
             >
               <div className="px-2.5 py-1 text-[10px] font-semibold text-violet-300/80 border-b border-violet-500/20 flex items-center justify-between">
-                <span>入力候補（クリックで検索 / ＋で複数語連結）</span>
+                <span>{t('aiSearch.dropdownHeader')}</span>
                 <span className="hidden sm:inline font-mono text-[9px] text-zinc-400">
-                  ↑↓ 選択 ・ Tab 連結 ・ Enter 検索
+                  {t('aiSearch.dropdownKeys')}
                 </span>
               </div>
               {suggestions.map((opt, idx) => {
@@ -379,18 +385,18 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
                     <div className="flex items-center gap-1.5 shrink-0">
                       {opt.kind === 'tag' && opt.count !== undefined && (
                         <span className="text-[10px] text-zinc-400 font-mono">
-                          {opt.count.toLocaleString()}件
+                          {t('aiSearch.tagCount', { count: formatNumber(opt.count, locale) })}
                         </span>
                       )}
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applySuggestion(opt, 'append')}
-                        title="検索欄に追加して他のキーワード・タグと組み合わせる (Tab)"
+                        title={t('aiSearch.appendTitle')}
                         className="px-1.5 py-0.5 rounded bg-zinc-800/90 hover:bg-violet-600 text-[10px] text-zinc-300 hover:text-white border border-zinc-700/80 flex items-center gap-0.5 cursor-pointer transition-colors"
                       >
                         <Plus className="w-2.5 h-2.5" />
-                        <span>連結</span>
+                        <span>{t('aiSearch.appendBtn')}</span>
                       </button>
                     </div>
                   </div>
@@ -403,7 +409,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
         <button
           type="submit"
           disabled={isSearching}
-          aria-label="AI検索を実行"
+          aria-label={t('aiSearch.submitAria')}
           className="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
         >
           {isSearching ? (
@@ -411,7 +417,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
           ) : (
             <Search className="w-3.5 h-3.5" />
           )}
-          <span className="hidden md:inline">検索</span>
+          <span className="hidden md:inline">{t('aiSearch.submitBtn')}</span>
         </button>
       </form>
     );

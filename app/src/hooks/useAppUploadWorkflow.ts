@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import type { MediaFileItem, TagItem, SearchQueryState } from '../types.ts';
 import { useUploadQueue } from './useUploadQueue.ts';
+import { getIntlLocale, t } from '../i18n/index.ts';
 
 interface UseAppUploadWorkflowOptions {
   tags: TagItem[];
@@ -55,21 +56,19 @@ export function useAppUploadWorkflow({
       if (targetTagIds.length === 0) {
         reasons.push(
           query.untaggedOnly
-            ? '現在「未タグ付け (Untagged)」一覧を表示中です。タグなしで追加するか、初期タグを選択するか確認してください。'
-            : '現在タグが選択されていない一覧（「すべてのメディア」等）を表示中です。未タグのまま追加するか、付与するタグを選択してください。'
+            ? t('hook.uploadAmbiguousUntagged')
+            : t('hook.uploadAmbiguousAll')
         );
         return reasons;
       }
 
       if (fromCurrentQuery && query.includeMode === 'OR' && targetTagIds.length > 1) {
         const names = targetTagIds.map((id) => getTagPathString(id)).join(' / ');
-        reasons.push(
-          `現在「OR（いずれかを含む）」モードで複数のタグ（${names}）を表示中です。すべてのタグを付与するか、特定のタグのみを付与するか確認してください。`
-        );
+        reasons.push(t('hook.uploadAmbiguousOr', { names }));
       }
 
       for (const tid of targetTagIds) {
-        const children = tags.filter((t) => t.parent_id === tid);
+        const children = tags.filter((tItem) => tItem.parent_id === tid);
         if (children.length > 0 && (!fromCurrentQuery || query.recursive)) {
           const parentName = getTagPathString(tid);
           const childNames = children
@@ -77,9 +76,11 @@ export function useAppUploadWorkflow({
             .map((c) => `#${c.name}`)
             .join(', ');
           reasons.push(
-            `タグ「${parentName}」には子タグ（${childNames}${
-              children.length > 4 ? ' ほか' : ''
-            }）が存在します。親タグ自体に紐付けるか、特定の子タグに紐付けるか選択できます。`
+            t('hook.uploadAmbiguousChildren', {
+              parent: parentName,
+              children: childNames,
+              more: children.length > 4 ? t('hook.uploadAmbiguousMore') : '',
+            })
           );
         }
       }
@@ -121,7 +122,7 @@ export function useAppUploadWorkflow({
               return (a.id - b.id) * dir;
             });
           } else if (query.sortBy === 'filename') {
-            merged.sort((a, b) => a.filename.localeCompare(b.filename, 'ja') * dir);
+            merged.sort((a, b) => a.filename.localeCompare(b.filename, getIntlLocale()) * dir);
           } else if (query.sortBy === 'file_size') {
             merged.sort((a, b) => ((a.file_size || 0) - (b.file_size || 0)) * dir);
           }
@@ -136,23 +137,32 @@ export function useAppUploadWorkflow({
         const label =
           info.lastTagIds.length > 0
             ? info.lastTagIds.map((id) => getTagPathString(id)).join(' + ')
-            : '未タグ (Untagged)';
+            : t('hook.uploadUntaggedLabel');
         const pdfCount = info.uploadedItems.filter((f) => f.media_type === 'pdf').length;
         const issueSuffix =
           info.failedCount > 0
-            ? `（${info.failedCount}件失敗）`
+            ? t('hook.uploadIssueFailed', { count: info.failedCount })
             : info.canceledCount > 0
-            ? `（${info.canceledCount}件中止）`
+            ? t('hook.uploadIssueCanceled', { count: info.canceledCount })
             : '';
         setActionToast({
           message:
             pdfCount > 0 && query.mediaType !== 'pdf'
-              ? `✅ ${info.doneCount}件を「${label}」へ追加しました（PDF ${pdfCount}件はPDF本棚で確認できます）${issueSuffix}`
-              : `✅ ${info.doneCount}件のアップロードが完了しました（${label}）${issueSuffix}`,
+              ? t('hook.uploadDoneWithPdf', {
+                  count: info.doneCount,
+                  label,
+                  pdfCount,
+                  suffix: issueSuffix,
+                })
+              : t('hook.uploadDone', {
+                  count: info.doneCount,
+                  label,
+                  suffix: issueSuffix,
+                }),
         });
       } else if (info.failedCount > 0) {
         setActionToast({
-          message: `❌ ${info.failedCount}件のアップロードに失敗しました（進捗パネルから再試行できます）`,
+          message: t('hook.uploadFailedWithRetry', { count: info.failedCount }),
         });
       }
     },

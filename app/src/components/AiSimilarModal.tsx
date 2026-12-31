@@ -21,6 +21,7 @@ import type {
 } from '../types.ts';
 import { getClientErrorMessage } from '../types.ts';
 import { isLightColor } from '../constants/tagColors.ts';
+import { formatNumber, useI18n } from '../i18n/index.ts';
 
 export interface AiSimilarModalProps {
   isOpen: boolean;
@@ -56,6 +57,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
   onSelectFile,
   onAiStatusChange,
 }) => {
+  const { t, locale } = useI18n();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
 
@@ -187,13 +189,13 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
             : null
         );
       } catch (err) {
-        setSearchError(getClientErrorMessage(err, 'AI類似画像の検索に失敗しました'));
+        setSearchError(getClientErrorMessage(err, t('aiSimilar.searchError')));
         setMatches([]);
       } finally {
         setIsSearching(false);
       }
     },
-    []
+    [t]
   );
 
   useEffect(() => {
@@ -239,7 +241,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
       setAiStatus(data);
       onAiStatusChange?.(data);
     } catch (err) {
-      setSearchError(getClientErrorMessage(err, 'AIベクトル一括計算の制御に失敗しました'));
+      setSearchError(getClientErrorMessage(err, t('aiSimilar.batchControlError')));
     } finally {
       setIsAiActionPending(false);
     }
@@ -261,7 +263,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
         onAiStatusChange?.(data);
       }
     } catch (err) {
-      setSearchError(getClientErrorMessage(err, '自動AI解析設定の更新に失敗しました'));
+      setSearchError(getClientErrorMessage(err, t('aiSimilar.autoConfigError')));
     } finally {
       setIsAiActionPending(false);
     }
@@ -317,7 +319,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
           </div>
           <div className="min-w-0">
             <h1 id={titleId} className="text-sm sm:text-base font-bold text-zinc-100 truncate">
-              AI類似画像検索（構図・絵柄・雰囲気）
+              {t('aiSimilar.heading')}
             </h1>
             <div className="flex items-center gap-2 text-[11px] text-zinc-400">
               <span className="inline-flex items-center gap-1 text-violet-300 font-medium">
@@ -331,11 +333,13 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
               {searchElapsedMs !== null && (
                 <>
                   <span>•</span>
-                  <span className="font-mono text-emerald-400">検索 {searchElapsedMs} ms</span>
+                  <span className="font-mono text-emerald-400">
+                    {t('aiSimilar.searchElapsed', { ms: searchElapsedMs })}
+                  </span>
                 </>
               )}
               <span>•</span>
-              <span>検出: {matches.length} 件</span>
+              <span>{t('aiSimilar.detectedCount', { count: matches.length })}</span>
             </div>
           </div>
         </div>
@@ -348,52 +352,52 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
               className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>前の基準画像に戻る ({pivotHistory.length})</span>
+              <span>{t('aiSimilar.pivotBack', { count: pivotHistory.length })}</span>
             </button>
           )}
 
           {/* Sensitivity Threshold Selector */}
           <label className="flex items-center gap-1.5 bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-800 text-xs">
-            <span className="text-zinc-400">類似度閾値:</span>
+            <span className="text-zinc-400">{t('aiSimilar.thresholdLabel')}</span>
             <select
               value={threshold}
               onChange={(e) => setThreshold(Number(e.target.value))}
               className="bg-transparent text-zinc-100 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
             >
               <option value={0.78} className="bg-zinc-900">
-                高精度 (78%以上)
+                {t('aiSimilar.thHigh')}
               </option>
               <option value={0.68} className="bg-zinc-900">
-                やや高め (68%以上)
+                {t('aiSimilar.thMedHigh')}
               </option>
               <option value={0.62} className="bg-zinc-900">
-                標準 (62%以上)
+                {t('aiSimilar.thStandard')}
               </option>
               <option value={0.55} className="bg-zinc-900">
-                広め (55%以上)
+                {t('aiSimilar.thWide')}
               </option>
               <option value={0.45} className="bg-zinc-900">
-                広域探索 (45%以上)
+                {t('aiSimilar.thBroad')}
               </option>
             </select>
           </label>
 
           {/* Max Count Selector */}
           <label className="flex items-center gap-1.5 bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-800 text-xs">
-            <span className="text-zinc-400">表示上限:</span>
+            <span className="text-zinc-400">{t('aiSimilar.limitLabel')}</span>
             <select
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value))}
               className="bg-transparent text-zinc-100 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
             >
               <option value={40} className="bg-zinc-900">
-                Top 40
+                {t('aiSimilar.topN', { n: 40 })}
               </option>
               <option value={80} className="bg-zinc-900">
-                Top 80
+                {t('aiSimilar.topN', { n: 80 })}
               </option>
               <option value={120} className="bg-zinc-900">
-                Top 120
+                {t('aiSimilar.topN', { n: 120 })}
               </option>
             </select>
           </label>
@@ -405,13 +409,13 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
             className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSearching ? 'animate-spin' : ''}`} />
-            <span>再検索</span>
+            <span>{t('aiSimilar.reSearch')}</span>
           </button>
 
           <button
             type="button"
             autoFocus
-            aria-label="モーダルを閉じる"
+            aria-label={t('aiSimilar.closeAria')}
             onClick={() => dialogRef.current?.close()}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
           >
@@ -435,7 +439,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="px-1.5 py-0.5 rounded bg-violet-500/25 border border-violet-500/40 text-violet-200 text-[10px] font-bold shrink-0">
-                  検索基準
+                  {t('aiSimilar.pivotBadge')}
                 </span>
                 <span className="text-xs font-bold text-zinc-100 truncate">
                   #{currentTarget.id}: {currentTarget.filename}
@@ -483,28 +487,31 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
               className="flex items-center justify-between gap-2 text-[11px]"
             >
               <span className="text-zinc-300 font-medium">
-                AIインデックス:{' '}
+                {t('aiSimilar.indexLabel')}{' '}
                 <strong className="text-violet-300 font-mono">
-                  {embeddedCount.toLocaleString()}
+                  {formatNumber(embeddedCount, locale)}
                 </strong>{' '}
-                / {totalImages.toLocaleString()} 枚 ({progressPercent}%)
+                {t('aiSimilar.indexUnit', {
+                  total: formatNumber(totalImages, locale),
+                  percent: progressPercent,
+                })}
               </span>
               {isBatchComputing && batchSpeedImgPerSec !== null && (
                 <span className="text-amber-300 font-mono text-[10px]">
-                  {batchSpeedImgPerSec} 枚/秒
+                  {t('aiSimilar.speedImgPerSec', { speed: batchSpeedImgPerSec })}
                 </span>
               )}
             </div>
             <progress
               className="ai-progress w-full h-2 block"
-              aria-label="AIベクトルインデックス構築進捗"
+              aria-label={t('aiSimilar.indexProgressAria')}
               max={Math.max(1, totalImages)}
               {...(aiStatus ? { value: embeddedCount } : {})}
             />
           </div>
 
           <label
-            title="スキャン・アップロード・回転後や定期（10分おき）に省負荷GPU設定（待機180ms・上限400件/回）で自動解析します"
+            title={t('aiSimilar.autoMaintainTitle')}
             className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950/80 border border-zinc-700/80 text-[11px] text-zinc-200 cursor-pointer shrink-0 hover:border-violet-500/50 transition-colors"
           >
             <input
@@ -514,7 +521,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
               onChange={() => void handleToggleAutoAi()}
               className="accent-violet-500"
             />
-            <span>自動維持</span>
+            <span>{t('aiSimilar.autoMaintain')}</span>
           </label>
 
           {(unembeddedCount > 0 || isBatchComputing) && (
@@ -529,24 +536,28 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
               }`}
               title={
                 isBatchComputing
-                  ? 'サーバー側でGPU解析がバックグラウンド実行中です。クリックで安全に一時停止できます（ウィンドウを閉じても継続します）'
-                  : 'SSD上のWebPサムネイルのみを使用して未解析画像のCLIPベクトルを一括計算します（HDD非アクセス・ウィンドウを閉じても継続）'
+                  ? t('aiSimilar.pauseTitle')
+                  : t('aiSimilar.startTitle')
               }
             >
               {isBatchStopping ? (
                 <>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>停止中…</span>
+                  <span>{t('aiSimilar.stopping')}</span>
                 </>
               ) : isBatchComputing ? (
                 <>
                   <Pause className="w-3.5 h-3.5" />
-                  <span>解析中・一時停止 (残り {unembeddedCount.toLocaleString()})</span>
+                  <span>
+                    {t('aiSimilar.pauseRemain', { count: formatNumber(unembeddedCount, locale) })}
+                  </span>
                 </>
               ) : (
                 <>
                   <Play className="w-3.5 h-3.5" />
-                  <span>未解析を一括計算 ({unembeddedCount.toLocaleString()}件)</span>
+                  <span>
+                    {t('aiSimilar.computeRemain', { count: formatNumber(unembeddedCount, locale) })}
+                  </span>
                 </>
               )}
             </button>
@@ -563,18 +574,20 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
         ) : isSearching ? (
           <div className="h-64 flex flex-col items-center justify-center gap-2.5 text-zinc-400 text-xs">
             <RefreshCw className="w-7 h-7 animate-spin text-violet-400" />
-            <span>CLIP ベクトル空間から構図・絵柄の類似画像を探索中…</span>
+            <span>{t('aiSimilar.searching')}</span>
           </div>
         ) : matches.length === 0 ? (
           <div className="h-64 flex flex-col items-center justify-center gap-2.5 text-zinc-400 text-sm text-center px-4">
             <Sparkles className="w-8 h-8 text-violet-400/70" />
             <p className="font-semibold text-zinc-300">
-              類似度 {Math.round(threshold * 100)}% 以上の画像は見つかりませんでした
+              {t('aiSimilar.emptyHeading', { percent: Math.round(threshold * 100) })}
             </p>
             <p className="text-xs text-zinc-500 max-w-md">
               {unembeddedCount > 0
-                ? `現在未解析の画像が ${unembeddedCount.toLocaleString()} 枚あります。右上の「未解析を一括計算」を実行すると検索対象が広がります。`
-                : '上部の「類似度閾値」を「広め (55%以上)」または「広域探索 (45%以上)」に下げてお試しください。'}
+                ? t('aiSimilar.emptyHintUnembedded', {
+                    count: formatNumber(unembeddedCount, locale),
+                  })
+                : t('aiSimilar.emptyHintThreshold')}
             </p>
           </div>
         ) : (
@@ -601,7 +614,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                       dialogRef.current?.close();
                     }}
                     className="relative aspect-square w-full bg-black/75 overflow-hidden flex items-center justify-center cursor-pointer text-left"
-                    title="クリックしてライトボックスで開く"
+                    title={t('aiSimilar.openLightboxTitle')}
                   >
                     <img
                       src={getThumbUrl(item)}
@@ -632,7 +645,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
 
                     <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-violet-600/90 text-white text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1">
                       <ExternalLink className="w-2.5 h-2.5" />
-                      開く
+                      {t('aiSimilar.openBadge')}
                     </span>
                   </button>
 
@@ -644,16 +657,16 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                       </div>
                       {item.tags && item.tags.length > 0 ? (
                         <div className="flex flex-wrap gap-1 max-h-11 overflow-hidden">
-                          {item.tags.slice(0, 4).map((t: FileTagBadge) => (
+                          {item.tags.slice(0, 4).map((tagItem: FileTagBadge) => (
                             <span
-                              key={t.id}
+                              key={tagItem.id}
                               className="px-1.5 py-0.2 rounded text-[9px] font-medium truncate max-w-[110px]"
                               style={{
-                                backgroundColor: t.color,
-                                color: isLightColor(t.color) ? '#09090b' : '#ffffff',
+                                backgroundColor: tagItem.color,
+                                color: isLightColor(tagItem.color) ? '#09090b' : '#ffffff',
                               }}
                             >
-                              #{t.name}
+                              #{tagItem.name}
                             </span>
                           ))}
                           {item.tags.length > 4 && (
@@ -661,7 +674,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                           )}
                         </div>
                       ) : (
-                        <div className="text-[10px] text-zinc-600 italic">タグ未設定</div>
+                        <div className="text-[10px] text-zinc-600 italic">{t('aiSimilar.noTags')}</div>
                       )}
                     </div>
 
@@ -669,10 +682,10 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                       type="button"
                       onClick={() => handlePivotToMatch(item)}
                       className="w-full py-1 px-2 rounded-lg bg-zinc-800/80 hover:bg-violet-600/30 border border-zinc-700/70 hover:border-violet-500/50 text-zinc-300 hover:text-violet-200 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                      title="この画像を新しい基準にしてさらにAI類似検索を実行"
+                      title={t('aiSimilar.pivotBtnTitle')}
                     >
                       <Search className="w-3 h-3 text-violet-400" />
-                      <span>この画像で再検索</span>
+                      <span>{t('aiSimilar.pivotBtn')}</span>
                     </button>
                   </div>
                 </div>

@@ -4,10 +4,22 @@ import type {
   MediaFileItem,
   AiSimilarMatchItem,
   TagItem,
-  FileTagBadge,
   SearchQueryState,
 } from '../types.ts';
 import { flushStackReorder, invalidateStackCache } from '../utils/stackCache.ts';
+import {
+  matchesGalleryFilter,
+  cleanupDeselectedItems,
+  computeOptimisticNextTags,
+  type CompiledGalleryFilterMatcher,
+} from '../utils/galleryFilterMatch.ts';
+import { t } from '../i18n/index.ts';
+
+export interface SingleFileTagToggleResult {
+  ok: boolean;
+  skipped: boolean;
+  removedAncestorIds: number[];
+}
 
 interface UseFileTagBatchActionsOptions {
   files: MediaFileItem[];
@@ -17,6 +29,8 @@ interface UseFileTagBatchActionsOptions {
   setTags: React.Dispatch<React.SetStateAction<TagItem[]>>;
   tagMap: Map<number, TagItem>;
   query: SearchQueryState;
+  baseQueryMatcher: CompiledGalleryFilterMatcher;
+  activeGalleryFilterMatcher: CompiledGalleryFilterMatcher;
   selectedIds: Set<number>;
   setSelectedIds: React.Dispatch<React.SetStateAction<Set<number>>>;
   lastSelectedId: number | null;
@@ -44,6 +58,8 @@ export function useFileTagBatchActions({
   setTags,
   tagMap,
   query,
+  baseQueryMatcher,
+  activeGalleryFilterMatcher,
   selectedIds,
   setSelectedIds,
   lastSelectedId,
@@ -63,100 +79,42 @@ export function useFileTagBatchActions({
   const pendingRemovalIdsRef = useRef<Set<number>>(new Set());
   const [hasLightboxTagChanges, setHasLightboxTagChanges] = useState(false);
 
-  const hasTagOrDescendantCheck = useCallback(
-    (fileTagIds: Set<number>, targetTagId: number): boolean => {
-      const targetIdNum = Number(targetTagId);
-      if (fileTagIds.has(targetIdNum)) return true;
-      if (!query.recursive) return false;
-      for (const tid of fileTagIds) {
-        let p = tagMap.get(Number(tid))?.parent_id ?? null;
-        const visited = new Set<number>();
-        while (p !== null && !visited.has(p)) {
-          visited.add(p);
-          if (Number(p) === targetIdNum) return true;
-          p = tagMap.get(Number(p))?.parent_id ?? null;
-        }
-      }
-      return false;
-    },
-    [query.recursive, tagMap]
-  );
-
-  const checkFileMatchesCurrentQuery = useCallback(
-    (file: MediaFileItem, updatedTags?: (TagItem | FileTagBadge)[]): boolean => {
-      if (query.favoriteOnly && !file.is_favorite && file.rating !== 1) {
-        return false;
-      }
-
-      const currentTags = updatedTags ?? file.tags ?? [];
-      if (query.untaggedOnly) {
-        return currentTags.length === 0;
-      }
-
-      const currentTagIds = new Set(currentTags.map((t) => Number(t.id)));
-
-      if (query.excludeTagIds && query.excludeTagIds.length > 0) {
-        for (const excId of query.excludeTagIds) {
-          if (hasTagOrDescendantCheck(currentTagIds, Number(excId))) {
-            return false;
-          }
-        }
-      }
-
-      if (!query.includeTagIds || query.includeTagIds.length === 0) {
-        return true;
-      }
-
-      if (query.includeMode === 'AND') {
-        return query.includeTagIds.every((id) =>
-          hasTagOrDescendantCheck(currentTagIds, Number(id))
-        );
-      }
-
-      if (query.includeMode === 'OR') {
-        return query.includeTagIds.some((id) =>
-          hasTagOrDescendantCheck(currentTagIds, Number(id))
-        );
-      }
-
-      return true;
-    },
-    [
-      query.favoriteOnly,
-      query.untaggedOnly,
-      query.excludeTagIds,
-      query.includeTagIds,
-      query.includeMode,
-      hasTagOrDescendantCheck,
-    ]
-  );
-
   const cleanupUnselectedDanglingFiles = useCallback(
     (deselectedFileIds: number[]) => {
       if (deselectedFileIds.length === 0) return;
       const deselectedSet = new Set(deselectedFileIds);
 
       setFiles((prevFiles) => {
-        let hasRemoval = false;
-        const remaining: MediaFileItem[] = [];
-        for (const f of prevFiles) {
-          if (deselectedSet.has(f.id)) {
-            const matches = checkFileMatchesCurrentQuery(f);
-            if (!matches) {
-              hasRemoval = true;
-              continue;
-            }
-          }
-          remaining.push(f);
-        }
-        if (!hasRemoval) return prevFiles;
-        setTotalFilesCount((prevTotal) =>
-          Math.max(0, prevTotal - (prevFiles.length - remaining.length))
+        const { items, removedCount } = cleanupDeselectedItems(
+          prevFiles,
+          deselectedSet,
+          baseQueryMatcher
         );
-        return remaining;
+        if (removedCount === 0) return prevFiles;
+        setTotalFilesCount((prevTotal) => Math.max(0, prevTotal - removedCount));
+        return items;
       });
+
+      if (aiSearchRawMatches !== null) {
+        setAiSearchRawMatches((prev) => {
+          if (!prev) return prev;
+          const { items, removedCount } = cleanupDeselectedItems(
+            prev,
+            deselectedSet,
+            activeGalleryFilterMatcher
+          );
+          return removedCount === 0 ? prev : items;
+        });
+      }
     },
-    [checkFileMatchesCurrentQuery, setFiles, setTotalFilesCount]
+    [
+      baseQueryMatcher,
+      activeGalleryFilterMatcher,
+      aiSearchRawMatches,
+      setFiles,
+      setTotalFilesCount,
+      setAiSearchRawMatches,
+    ]
   );
 
   const childrenByParentMap = useMemo(() => {
@@ -220,11 +178,13 @@ export function useFileTagBatchActions({
 
       const ancestorSet = action === 'add' ? getStrictAncestorTagIds(tagId) : new Set<number>();
       const descendantSet = action === 'add' ? getStrictDescendantTagIds(tagId) : new Set<number>();
+      const isAiView = aiSearchRawMatches !== null;
+      const processedIds = new Set<number>();
       let addedCount = 0;
       let skippedCount = 0;
       const removedAncestorIds = new Set<number>();
 
-      let removedFromListCount = 0;
+      let removedFromFilesCount = 0;
       const removedIdSet = new Set<number>();
       let updatedActiveLightboxFile: MediaFileItem | null = null;
       let activeLightboxExcluded = false;
@@ -236,49 +196,34 @@ export function useFileTagBatchActions({
           continue;
         }
 
-        const currentTags = f.tags || [];
-        let nextTags: (FileTagBadge | TagItem)[];
-
-        if (action === 'add') {
-          const hasDescendant = currentTags.some((t) => descendantSet.has(Number(t.id)));
-          if (hasDescendant) {
-            skippedCount++;
-            nextTags = currentTags;
-          } else {
-            const filtered = currentTags.filter((t) => {
-              const tid = Number(t.id);
-              if (ancestorSet.has(tid)) {
-                removedAncestorIds.add(tid);
-                return false;
-              }
-              return true;
-            });
-            if (filtered.some((t) => Number(t.id) === Number(tagId))) {
-              nextTags = filtered;
-            } else if (tagObj) {
-              nextTags = [...filtered, tagObj];
-              addedCount++;
-            } else {
-              nextTags = filtered;
-            }
-          }
-        } else {
-          nextTags = currentTags.filter((t) => Number(t.id) !== Number(tagId));
+        const opt = computeOptimisticNextTags({
+          currentTags: f.tags || [],
+          tagId,
+          tagObj,
+          action,
+          ancestorSet,
+          descendantSet,
+        });
+        processedIds.add(f.id);
+        if (opt.added) addedCount++;
+        if (opt.skipped) skippedCount++;
+        for (const aid of opt.removedAncestorIds) {
+          removedAncestorIds.add(aid);
         }
 
-        const updatedFile: MediaFileItem = { ...f, tags: nextTags as FileTagBadge[] };
-        const stillMatches = checkFileMatchesCurrentQuery(updatedFile, nextTags);
+        const updatedFile: MediaFileItem = { ...f, tags: opt.nextTags };
+        const stillMatchesBase = matchesGalleryFilter(updatedFile, baseQueryMatcher, opt.nextTags);
         const isSelected = selectedIds.has(f.id);
 
-        if (activeLightboxFileId !== null && f.id === activeLightboxFileId) {
+        if (!isAiView && activeLightboxFileId !== null && f.id === activeLightboxFileId) {
           updatedActiveLightboxFile = updatedFile;
-          if (!stillMatches && !isSelected) {
+          if (!stillMatchesBase && !isSelected) {
             activeLightboxExcluded = true;
           }
         }
 
-        if (!stillMatches && !isSelected) {
-          removedFromListCount++;
+        if (!stillMatchesBase && !isSelected) {
+          removedFromFilesCount++;
           removedIdSet.add(f.id);
           pendingRemovalIdsRef.current.delete(f.id);
           continue;
@@ -290,28 +235,62 @@ export function useFileTagBatchActions({
 
       setFiles(nextFilesList);
 
-      if (aiSearchRawMatches !== null) {
-        setAiSearchRawMatches((prev) => {
-          if (!prev) return prev;
-          return prev.map((hit) => {
-            if (!fileIdSet.has(hit.id)) return hit;
-            const curTags = hit.tags || [];
-            let nextHitTags: (FileTagBadge | TagItem)[];
-            if (action === 'add') {
-              if (curTags.some((t) => descendantSet.has(Number(t.id)))) {
-                return hit;
-              }
-              const cleaned = curTags.filter((t) => !ancestorSet.has(Number(t.id)));
-              nextHitTags =
-                tagObj && !cleaned.some((t) => Number(t.id) === Number(tagId))
-                  ? [...cleaned, tagObj]
-                  : cleaned;
-            } else {
-              nextHitTags = curTags.filter((t) => Number(t.id) !== Number(tagId));
-            }
-            return { ...hit, tags: nextHitTags as FileTagBadge[] };
+      if (isAiView) {
+        const liveFilesById = new Map<number, MediaFileItem>();
+        for (const f of files) {
+          liveFilesById.set(f.id, f);
+        }
+        const nextAiMatches: AiSimilarMatchItem[] = [];
+        for (const hit of aiSearchRawMatches) {
+          if (!fileIdSet.has(hit.id)) {
+            nextAiMatches.push(hit);
+            continue;
+          }
+
+          const live = liveFilesById.get(hit.id);
+          const mergedBase: AiSimilarMatchItem = live ? { ...hit, ...live } : hit;
+          const opt = computeOptimisticNextTags({
+            currentTags: mergedBase.tags || [],
+            tagId,
+            tagObj,
+            action,
+            ancestorSet,
+            descendantSet,
           });
-        });
+          if (!processedIds.has(hit.id)) {
+            processedIds.add(hit.id);
+            if (opt.added) addedCount++;
+            if (opt.skipped) skippedCount++;
+            for (const aid of opt.removedAncestorIds) {
+              removedAncestorIds.add(aid);
+            }
+          }
+
+          const updatedHit: AiSimilarMatchItem = { ...mergedBase, tags: opt.nextTags };
+          const stillMatchesActive = matchesGalleryFilter(
+            updatedHit,
+            activeGalleryFilterMatcher,
+            opt.nextTags
+          );
+          const isSelected = selectedIds.has(hit.id);
+
+          if (activeLightboxFileId !== null && hit.id === activeLightboxFileId) {
+            updatedActiveLightboxFile = updatedHit;
+            if (!stillMatchesActive && !isSelected) {
+              activeLightboxExcluded = true;
+            }
+          }
+
+          if (!stillMatchesActive && !isSelected) {
+            removedIdSet.add(hit.id);
+            pendingRemovalIdsRef.current.delete(hit.id);
+            continue;
+          }
+
+          pendingRemovalIdsRef.current.delete(hit.id);
+          nextAiMatches.push(updatedHit);
+        }
+        setAiSearchRawMatches(nextAiMatches);
       }
 
       if (activeLightboxFileId !== null && fileIdSet.has(activeLightboxFileId)) {
@@ -337,7 +316,7 @@ export function useFileTagBatchActions({
             }
             setPreviewFile(nextTarget);
             if (!nextTarget) {
-              showToast('✨ 仕分けが完了しました');
+              showToast(t('hook.triageComplete'));
             }
           }
         } else if (updatedActiveLightboxFile) {
@@ -345,22 +324,30 @@ export function useFileTagBatchActions({
         } else {
           setPreviewFile((prev) => {
             if (!prev || prev.id !== activeLightboxFileId) return prev;
-            const currentTags = prev.tags || [];
-            if (action === 'add') {
-              return tagObj && !currentTags.some((t) => Number(t.id) === Number(tagId))
-                ? { ...prev, tags: [...currentTags, tagObj] }
-                : prev;
-            }
-            return { ...prev, tags: currentTags.filter((t) => Number(t.id) !== Number(tagId)) };
+            const opt = computeOptimisticNextTags({
+              currentTags: prev.tags || [],
+              tagId,
+              tagObj,
+              action,
+              ancestorSet,
+              descendantSet,
+            });
+            return { ...prev, tags: opt.nextTags };
           });
         }
       }
 
-      if (removedFromListCount > 0) {
-        setTotalFilesCount((prev) => Math.max(0, prev - removedFromListCount));
+      if (removedFromFilesCount > 0) {
+        setTotalFilesCount((prev) => Math.max(0, prev - removedFromFilesCount));
+      }
+      if (removedIdSet.size > 0) {
         setSelectedIds((prev) => {
+          let changed = false;
           const next = new Set(prev);
-          removedIdSet.forEach((id) => next.delete(id));
+          removedIdSet.forEach((id) => {
+            if (next.delete(id)) changed = true;
+          });
+          if (!changed) return prev;
           if (next.size === 0) {
             setLastSelectedId(null);
           } else if (lastSelectedId !== null && removedIdSet.has(lastSelectedId)) {
@@ -382,7 +369,8 @@ export function useFileTagBatchActions({
       tagMap,
       previewFile?.id,
       setPreviewFile,
-      checkFileMatchesCurrentQuery,
+      baseQueryMatcher,
+      activeGalleryFilterMatcher,
       selectedIds,
       setSelectedIds,
       lastSelectedId,
@@ -402,16 +390,20 @@ export function useFileTagBatchActions({
 
       const optResult = applyOptimisticTagChanges(fileIds, tagId, action);
       const targetTag = tagMap.get(tagId);
-      const label = targetTag ? `#${targetTag.name}` : '指定タグ';
+      const label = targetTag ? `#${targetTag.name}` : t('hook.specifiedTag');
 
       if (action === 'add' && optResult.skippedCount > 0) {
         if (optResult.addedCount > 0) {
           setActionToast({
-            message: `✨ ${optResult.addedCount}件に「${label}」を追加しました（${optResult.skippedCount}件は既に配下の子タグが付与済みのためスキップ）`,
+            message: t('hook.batchTagAddedWithSkipped', {
+              added: optResult.addedCount,
+              label,
+              skipped: optResult.skippedCount,
+            }),
           });
         } else {
           setActionToast({
-            message: `ℹ️ ${optResult.skippedCount}件の「${label}」付与をスキップしました（既に配下の子タグが付与済み）`,
+            message: t('hook.batchTagSkippedAll', { skipped: optResult.skippedCount, label }),
           });
         }
       }
@@ -446,11 +438,15 @@ export function useFileTagBatchActions({
           ) {
             if (data.addedCount > 0) {
               setActionToast({
-                message: `✨ ${data.addedCount}件に「${label}」を追加しました（${data.skippedCount}件は既に配下の子タグが付与済みのためスキップ）`,
+                message: t('hook.batchTagAddedWithSkipped', {
+                  added: data.addedCount,
+                  label,
+                  skipped: data.skippedCount,
+                }),
               });
             } else {
               setActionToast({
-                message: `ℹ️ ${data.skippedCount}件の「${label}」付与をスキップしました（既に配下の子タグが付与済み）`,
+                message: t('hook.batchTagSkippedAll', { skipped: data.skippedCount, label }),
               });
             }
           }
@@ -459,7 +455,7 @@ export function useFileTagBatchActions({
         }
       } catch (err) {
         console.error('Batch tag toggle error:', err);
-        setActionToast({ message: '⚠️ タグの更新に失敗しました' });
+        setActionToast({ message: t('hook.batchTagUpdateFailed') });
       }
     },
     [
@@ -486,17 +482,17 @@ export function useFileTagBatchActions({
       const optResult = applyOptimisticTagChanges(fileIds, targetTagId, 'add');
       setDraggingFileIds([]);
 
-      const label = targetTag ? `#${targetTag.name}` : '指定タグ';
+      const label = targetTag ? `#${targetTag.name}` : t('hook.specifiedTag');
       const buildDropToast = (added: number, skipped: number, undoIds: number[]) => {
         if (added === 0 && skipped > 0) {
           return {
-            message: `ℹ️ ${skipped}件の「${label}」付与をスキップしました（既に配下の子タグが付与済み）`,
+            message: t('hook.batchTagSkippedAll', { skipped, label }),
           };
         }
         const msg =
           skipped > 0
-            ? `✨ ${added}件に「${label}」を追加しました（${skipped}件は既に配下の子タグが付与済みのためスキップ）`
-            : `✨ ${added > 0 ? added : fileIds.length}件のメディアに「${label}」を追加しました`;
+            ? t('hook.batchTagAddedWithSkipped', { added, label, skipped })
+            : t('hook.batchTagAdded', { count: added > 0 ? added : fileIds.length, label });
         return {
           message: msg,
           undo: async () => {
@@ -559,7 +555,7 @@ export function useFileTagBatchActions({
         }
       } catch (err) {
         console.error('Attach tag error:', err);
-        setActionToast({ message: '⚠️ タグの追加に失敗しました' });
+        setActionToast({ message: t('hook.batchTagAddFailed') });
       }
     },
     [
@@ -584,20 +580,50 @@ export function useFileTagBatchActions({
       if (fileIds.length === 0) return;
       const expandStacks = query.collapseStacks !== false;
 
-      if (query.includeTagIds.length > 0) {
-        setFiles((prev) => prev.filter((f) => !fileIds.includes(f.id)));
-        setTotalFilesCount((prev) => Math.max(0, prev - fileIds.length));
-      } else {
-        setFiles((prev) =>
-          prev.map((f) => (fileIds.includes(f.id) ? { ...f, tags: [] } : f))
-        );
+      const fileIdSet = new Set(fileIds);
+      setFiles((prev) => {
+        let removed = 0;
+        const next: MediaFileItem[] = [];
+        for (const f of prev) {
+          if (!fileIdSet.has(f.id)) {
+            next.push(f);
+            continue;
+          }
+          const updated: MediaFileItem = { ...f, tags: [] };
+          if (matchesGalleryFilter(updated, baseQueryMatcher, [])) {
+            next.push(updated);
+          } else {
+            removed++;
+          }
+        }
+        if (removed > 0) {
+          setTotalFilesCount((t) => Math.max(0, t - removed));
+        }
+        return next;
+      });
+      if (aiSearchRawMatches !== null) {
+        setAiSearchRawMatches((prev) => {
+          if (!prev) return prev;
+          const next: AiSimilarMatchItem[] = [];
+          for (const hit of prev) {
+            if (!fileIdSet.has(hit.id)) {
+              next.push(hit);
+              continue;
+            }
+            const updated: AiSimilarMatchItem = { ...hit, tags: [] };
+            if (matchesGalleryFilter(updated, activeGalleryFilterMatcher, [])) {
+              next.push(updated);
+            }
+          }
+          return next;
+        });
       }
 
       setDraggingFileIds([]);
       setSelectedIds(new Set());
       setLastSelectedId(null);
       setActionToast({
-        message: `${fileIds.length}件のメディアのタグをすべて解除し「未タグ付け」へ移動しました`,
+        message: t('hook.clearedAllTagsToUntagged', { count: fileIds.length }),
       });
 
       try {
@@ -624,7 +650,10 @@ export function useFileTagBatchActions({
     [
       selectedIds,
       query.collapseStacks,
-      query.includeTagIds.length,
+      baseQueryMatcher,
+      activeGalleryFilterMatcher,
+      aiSearchRawMatches,
+      setAiSearchRawMatches,
       setFiles,
       setTotalFilesCount,
       setDraggingFileIds,
@@ -644,16 +673,22 @@ export function useFileTagBatchActions({
           : Array.from(selectedIds);
       if (fileIds.length === 0) return;
 
+      const fileIdSet = new Set(fileIds);
       if (!query.isDeleted) {
-        setFiles((prev) => prev.filter((f) => !fileIds.includes(f.id)));
+        setFiles((prev) => prev.filter((f) => !fileIdSet.has(f.id)));
         setTotalFilesCount((prev) => Math.max(0, prev - fileIds.length));
+        if (aiSearchRawMatches !== null) {
+          setAiSearchRawMatches((prev) =>
+            prev ? prev.filter((hit) => !fileIdSet.has(hit.id)) : prev
+          );
+        }
       }
 
       setDraggingFileIds([]);
       setSelectedIds(new Set());
       setLastSelectedId(null);
       setActionToast({
-        message: `${fileIds.length}件のメディアを「ゴミ箱」へ移動しました`,
+        message: t('hook.movedCountToTrash', { count: fileIds.length }),
         undo: async () => {
           await fetch('/api/media/batch-trash', {
             method: 'POST',
@@ -681,6 +716,8 @@ export function useFileTagBatchActions({
     [
       selectedIds,
       query.isDeleted,
+      aiSearchRawMatches,
+      setAiSearchRawMatches,
       setFiles,
       setTotalFilesCount,
       setDraggingFileIds,
@@ -698,18 +735,18 @@ export function useFileTagBatchActions({
       tagId: number,
       hasTag: boolean,
       options?: { expandStacks?: boolean }
-    ) => {
+    ): Promise<SingleFileTagToggleResult> => {
       const action = hasTag ? 'remove' : 'add';
       const expandStacks = options?.expandStacks ?? query.collapseStacks !== false;
       const optResult = applyOptimisticTagChanges([fileId], tagId, action);
       const targetTag = tagMap.get(tagId);
-      const label = targetTag ? `#${targetTag.name}` : '指定タグ';
+      const label = targetTag ? `#${targetTag.name}` : t('hook.specifiedTag');
 
       if (action === 'add' && optResult.skippedCount > 0) {
         setActionToast({
-          message: `ℹ️ 「${label}」の付与をスキップしました（既に配下の子タグが付与済み）`,
+          message: t('hook.singleTagSkipped', { label }),
         });
-        return;
+        return { ok: true, skipped: true, removedAncestorIds: [] };
       }
 
       setHasLightboxTagChanges(true);
@@ -745,33 +782,44 @@ export function useFileTagBatchActions({
             expandStacks,
           }),
         });
-        if (res.ok) {
-          const data = await res.json().catch(() => null);
-          if (
-            expandStacks &&
-            data &&
-            Array.isArray(data.expandedFileIds) &&
-            data.expandedFileIds.length > 1
-          ) {
-            invalidateStackCache();
-          }
-          if (
-            action === 'add' &&
-            data &&
-            typeof data.skippedCount === 'number' &&
-            data.skippedCount > 0
-          ) {
-            setActionToast({
-              message: `ℹ️ 「${label}」の付与をスキップしました（既に配下の子タグが付与済み）`,
-            });
-          }
-          if (!previewFile) {
-            void fetchTags();
-            void fetchOtherMetadata();
-          }
+        if (!res.ok) {
+          setActionToast({ message: t('hook.batchTagUpdateFailed') });
+          void refreshAll();
+          return { ok: false, skipped: false, removedAncestorIds: [] };
         }
+        const data = await res.json().catch(() => null);
+        if (
+          expandStacks &&
+          data &&
+          Array.isArray(data.expandedFileIds) &&
+          data.expandedFileIds.length > 1
+        ) {
+          invalidateStackCache();
+        }
+        const serverSkipped =
+          action === 'add' &&
+          data &&
+          typeof data.skippedCount === 'number' &&
+          data.skippedCount > 0;
+        if (serverSkipped) {
+          setActionToast({
+            message: t('hook.singleTagSkipped', { label }),
+          });
+        }
+        if (!previewFile) {
+          void fetchTags();
+          void fetchOtherMetadata();
+        }
+        return {
+          ok: true,
+          skipped: Boolean(serverSkipped),
+          removedAncestorIds: Array.from(optResult.removedAncestorIds),
+        };
       } catch (err) {
         console.error('Single tag toggle error:', err);
+        setActionToast({ message: t('hook.batchTagUpdateFailed') });
+        void refreshAll();
+        return { ok: false, skipped: false, removedAncestorIds: [] };
       }
     },
     [
@@ -783,6 +831,7 @@ export function useFileTagBatchActions({
       previewFile,
       fetchTags,
       fetchOtherMetadata,
+      refreshAll,
     ]
   );
 

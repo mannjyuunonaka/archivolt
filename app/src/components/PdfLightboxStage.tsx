@@ -22,6 +22,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { MediaFileItem } from '../types.ts';
+import { useI18n } from '../i18n/index.ts';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -261,13 +262,14 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
   defaultViewMode = 'scroll',
   swipeSensitivity = 'normal',
 }) => {
+  const { t } = useI18n();
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [totalOrigPages, setTotalOrigPages] = useState<number>(0);
   const [pageOrder, setPageOrder] = useState<number[]>([]);
   const [activeSlotIndex, setActiveSlotIndex] = useState<number>(0);
   const [viewMode, setViewMode] = useState<'scroll' | 'single'>(defaultViewMode);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [zoomScale, setZoomScale] = useState<number>(1.0);
   const [containerWidth, setContainerWidth] = useState<number>(800);
@@ -310,7 +312,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
     let cancelled = false;
     let activeDoc: PDFDocumentProxy | null = null;
     setIsLoading(true);
-    setLoadError(null);
+    setLoadError(false);
     setPdfDoc(null);
     setActiveSlotIndex(0);
 
@@ -338,7 +340,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
       .catch((err) => {
         if (cancelled) return;
         console.error('[PDF Viewer] Failed to load PDF:', err);
-        setLoadError('PDFの読み込みに失敗しました');
+        setLoadError(true);
         setIsLoading(false);
       });
 
@@ -621,7 +623,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
 
   const handleDeletePage = (index: number) => {
     if (pageOrder.length <= 1) {
-      onShowToast?.('⚠️ 最後の1ページは削除できません（ファイルごと削除してください）');
+      onShowToast?.(t('pdf.cannotDeleteLastPage'));
       return;
     }
     setPageOrder((prev) => prev.filter((_, idx) => idx !== index));
@@ -645,13 +647,13 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'PDFの保存に失敗しました');
+        throw new Error(data.error || t('pdf.saveFailed'));
       }
       onPdfSaved?.(data as PdfSavedPayload);
-      onShowToast?.(`✅ PDFのページ変更を保存しました (${data.page_count}ページ)`);
+      onShowToast?.(t('pdf.saved', { count: data.page_count }));
       setReloadNonce((n) => n + 1);
     } catch (err) {
-      onShowToast?.(`❌ ${err instanceof Error ? err.message : 'PDFの保存に失敗しました'}`);
+      onShowToast?.(`❌ ${err instanceof Error ? err.message : t('pdf.saveFailed')}`);
     } finally {
       setIsSaving(false);
     }
@@ -681,11 +683,11 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
         <div className="p-2.5 border-b border-white/10 shrink-0 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-zinc-300 tracking-wide">
-              PDF ページ ({pageOrder.length})
+              {t('pdf.sidebarTitle', { count: pageOrder.length })}
             </span>
             {hasChanges && (
               <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold">
-                未保存
+                {t('pdf.unsaved')}
               </span>
             )}
           </div>
@@ -703,7 +705,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                 ) : (
                   <Save className="w-3.5 h-3.5" />
                 )}
-                <span>{isSaving ? '保存中…' : '変更を保存'}</span>
+                <span>{isSaving ? t('lightbox.saving') : t('pdf.saveChanges')}</span>
               </button>
               <button
                 type="button"
@@ -712,7 +714,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                 className="w-full py-1 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>元に戻す</span>
+                <span>{t('pdf.revert')}</span>
               </button>
             </div>
           )}
@@ -756,7 +758,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                   <div className="mt-1 flex items-center justify-between px-0.5 text-[10px] font-mono">
                     <span className={isActive ? 'text-indigo-300 font-bold' : 'text-zinc-400'}>
                       #{idx + 1}
-                      {origPageNum !== idx + 1 ? ` (元${origPageNum})` : ''}
+                      {origPageNum !== idx + 1 ? t('pdf.originalPage', { orig: origPageNum }) : ''}
                     </span>
                     <GripVertical className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400" />
                   </div>
@@ -772,7 +774,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                         disabled={idx === 0}
                         onClick={() => handleMovePage(idx, 'up')}
                         className="p-1 rounded bg-zinc-800 hover:bg-indigo-600 text-zinc-300 hover:text-white disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
-                        title="上へ移動"
+                        title={t('pdf.movePageUp')}
                       >
                         <ChevronUp className="w-3 h-3" />
                       </button>
@@ -781,7 +783,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                         disabled={idx === pageOrder.length - 1}
                         onClick={() => handleMovePage(idx, 'down')}
                         className="p-1 rounded bg-zinc-800 hover:bg-indigo-600 text-zinc-300 hover:text-white disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
-                        title="下へ移動"
+                        title={t('pdf.movePageDown')}
                       >
                         <ChevronDown className="w-3 h-3" />
                       </button>
@@ -791,7 +793,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                       disabled={pageOrder.length <= 1}
                       onClick={() => handleDeletePage(idx)}
                       className="p-1 rounded bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
-                      title="このページを削除"
+                      title={t('pdf.deletePage')}
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -808,10 +810,10 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
           type="button"
           onClick={onOpenSidebar}
           className="absolute left-2 top-3 z-30 p-2 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md text-white border border-white/20 shadow-xl transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold"
-          title="ページ一覧サイドバーを開く"
+          title={t('pdf.openPagesSidebar')}
         >
           <PanelLeft className="w-4 h-4 text-indigo-400" />
-          <span className="hidden sm:inline">ページ ({pageOrder.length})</span>
+          <span className="hidden sm:inline">{t('lightbox.pagesLabel', { count: pageOrder.length })}</span>
         </button>
       )}
 
@@ -826,14 +828,14 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
         {isLoading && (
           <div className="m-auto flex flex-col items-center gap-2 text-zinc-400 text-xs">
             <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
-            <span>PDF を読み込み中…</span>
+            <span>{t('pdf.loading')}</span>
           </div>
         )}
 
         {loadError && !isLoading && (
           <div className="m-auto flex flex-col items-center gap-2 text-rose-400 text-xs">
             <AlertCircle className="w-7 h-7" />
-            <span>{loadError}</span>
+            <span>{t('pdf.loadFailed')}</span>
           </div>
         )}
 
@@ -894,17 +896,17 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
           type="button"
           onClick={() => setViewMode((m) => (m === 'scroll' ? 'single' : 'scroll'))}
           className="flex items-center gap-1 px-2 py-1 rounded-full hover:bg-white/15 text-[11px] font-semibold cursor-pointer"
-          title={viewMode === 'scroll' ? '単ページ表示に切替' : '連続スクロール表示に切替'}
+          title={viewMode === 'scroll' ? t('pdf.switchToSingle') : t('pdf.switchToScroll')}
         >
           {viewMode === 'scroll' ? (
             <>
               <ScrollText className="w-3.5 h-3.5 text-indigo-400" />
-              <span className="hidden sm:inline">連続</span>
+              <span className="hidden sm:inline">{t('pdf.modeScroll')}</span>
             </>
           ) : (
             <>
               <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">単ページ</span>
+              <span className="hidden sm:inline">{t('pdf.modeSingle')}</span>
             </>
           )}
         </button>
@@ -916,7 +918,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
           onClick={() => scrollToSlot(activeSlotIndex - 1)}
           disabled={activeSlotIndex <= 0}
           className="p-1 rounded-full hover:bg-white/15 disabled:opacity-30 cursor-pointer disabled:cursor-default"
-          title="前のページ (PageUp)"
+          title={t('pdf.prevPageTitle')}
         >
           <ChevronLeft className="w-3.5 h-3.5" />
         </button>
@@ -928,7 +930,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
           onClick={() => scrollToSlot(activeSlotIndex + 1)}
           disabled={activeSlotIndex >= pageOrder.length - 1}
           className="p-1 rounded-full hover:bg-white/15 disabled:opacity-30 cursor-pointer disabled:cursor-default"
-          title="次のページ (PageDown)"
+          title={t('pdf.nextPageTitle')}
         >
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
@@ -939,7 +941,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
           type="button"
           onClick={() => setZoomScale((s) => Math.max(0.6, Number((s - 0.2).toFixed(2))))}
           className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
-          title="縮小"
+          title={t('pdf.zoomOutTitle')}
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
@@ -947,7 +949,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
           type="button"
           onClick={() => setZoomScale(1.0)}
           className="px-1.5 font-mono text-[11px] hover:text-white cursor-pointer"
-          title="100% にリセット"
+          title={t('pdf.resetZoomTitle')}
         >
           {Math.round(zoomScale * 100)}%
         </button>
@@ -955,7 +957,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
           type="button"
           onClick={() => setZoomScale((s) => Math.min(2.5, Number((s + 0.2).toFixed(2))))}
           className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
-          title="拡大"
+          title={t('pdf.zoomInTitle')}
         >
           <ZoomIn className="w-3.5 h-3.5" />
         </button>

@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { createCanvas } from '@napi-rs/canvas';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PDFDocument } from 'pdf-lib';
+import { pickLocale, type ServerLocale } from './i18n.ts';
 
 sharp.cache(false);
 
@@ -112,10 +113,13 @@ export async function editPdfPages(
   pdfPath: string,
   pageOrderOneBased: number[],
   backupDir: string,
-  fileId: number
+  fileId: number,
+  locale: ServerLocale = 'en'
 ): Promise<PdfEditResult> {
   if (!Array.isArray(pageOrderOneBased) || pageOrderOneBased.length === 0) {
-    throw new Error('少なくとも1ページ以上残す必要があります');
+    throw new Error(
+      pickLocale(locale, '少なくとも1ページ以上残す必要があります', 'At least 1 page must remain')
+    );
   }
 
   const originalBuf = await fs.promises.readFile(pdfPath);
@@ -124,7 +128,13 @@ export async function editPdfPages(
 
   const zeroBasedIndices = pageOrderOneBased.map((p) => {
     if (!Number.isInteger(p) || p < 1 || p > totalPages) {
-      throw new Error(`無効なページ番号です: ${p} (全 ${totalPages} ページ)`);
+      throw new Error(
+        pickLocale(
+          locale,
+          `無効なページ番号です: ${p} (全 ${totalPages} ページ)`,
+          `Invalid page number: ${p} (total ${totalPages} pages)`
+        )
+      );
     }
     return p - 1;
   });
@@ -142,14 +152,18 @@ export async function editPdfPages(
 
   const outBytes = await newDoc.save();
   if (!outBytes || outBytes.length === 0) {
-    throw new Error('生成されたPDFデータが空です');
+    throw new Error(
+      pickLocale(locale, '生成されたPDFデータが空です', 'Generated PDF output is empty')
+    );
   }
 
   // 出力結果が破損していないか再読込で検証
   const verifiedDoc = await PDFDocument.load(outBytes);
   const finalPageCount = verifiedDoc.getPageCount();
   if (finalPageCount !== zeroBasedIndices.length) {
-    throw new Error('生成後のページ数検証に失敗しました');
+    throw new Error(
+      pickLocale(locale, '生成後のページ数検証に失敗しました', 'Generated PDF page count verification failed')
+    );
   }
 
   const dir = path.dirname(pdfPath);

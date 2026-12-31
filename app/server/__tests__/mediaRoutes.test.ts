@@ -153,4 +153,79 @@ describe('mediaRouter split integration characterization', () => {
     });
     expect(legacyReorderRes.status).toBe(404);
   });
+
+  it('honors preferClientLastModified to override EXIF timestamps for stepped sequence uploads', async () => {
+    const exifDateStr = '2024:01:01 12:00:00';
+    const expectedExifIso = '2024-01-01T12:00:00.000Z';
+
+    const makeExifJpeg = (rgb: { r: number; g: number; b: number }) =>
+      sharp({
+        create: { width: 48, height: 48, channels: 3, background: rgb },
+      })
+        .jpeg()
+        .withExif({ IFD0: { DateTime: exifDateStr } })
+        .toBuffer();
+
+    const seqImg1 = await makeExifJpeg({ r: 220, g: 40, b: 40 });
+    const seqImg2 = await makeExifJpeg({ r: 40, g: 180, b: 220 });
+    const defaultExifImg = await makeExifJpeg({ r: 200, g: 200, b: 40 });
+
+    const ts1 = Date.UTC(2025, 4, 10, 9, 0, 0);
+    const ts2 = ts1 + 1;
+
+    const fd1 = new FormData();
+    fd1.append('files', new Blob([new Uint8Array(seqImg1)], { type: 'image/jpeg' }), 'seq_01.jpg');
+    fd1.append('lastModified', String(ts1));
+    fd1.append('preferClientLastModified', '1');
+    const up1 = await fetch(`${baseUrl}/api/upload`, { method: 'POST', body: fd1 });
+    expect(up1.status).toBe(200);
+    const up1Json = (await up1.json()) as { file: { id: number; taken_at: string } };
+    expect(up1Json.file.taken_at).toBe(new Date(ts1).toISOString());
+
+    const fd2 = new FormData();
+    fd2.append('files', new Blob([new Uint8Array(seqImg2)], { type: 'image/jpeg' }), 'seq_02.jpg');
+    fd2.append('lastModified', String(ts2));
+    fd2.append('preferClientLastModified', '1');
+    const up2 = await fetch(`${baseUrl}/api/upload`, { method: 'POST', body: fd2 });
+    expect(up2.status).toBe(200);
+    const up2Json = (await up2.json()) as { file: { id: number; taken_at: string } };
+    expect(up2Json.file.taken_at).toBe(new Date(ts2).toISOString());
+
+    const seqIds = new Set([up1Json.file.id, up2Json.file.id]);
+
+    const ascRes = await fetch(`${baseUrl}/api/media/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sortBy: 'taken_at', sortOrder: 'asc' }),
+    });
+    expect(ascRes.status).toBe(200);
+    const ascItems = ((await ascRes.json()) as { items: Array<{ id: number }> }).items.filter(
+      (i) => seqIds.has(i.id)
+    );
+    expect(ascItems.map((i) => i.id)).toEqual([up1Json.file.id, up2Json.file.id]);
+
+    const descRes = await fetch(`${baseUrl}/api/media/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sortBy: 'taken_at', sortOrder: 'desc' }),
+    });
+    expect(descRes.status).toBe(200);
+    const descItems = ((await descRes.json()) as { items: Array<{ id: number }> }).items.filter(
+      (i) => seqIds.has(i.id)
+    );
+    expect(descItems.map((i) => i.id)).toEqual([up2Json.file.id, up1Json.file.id]);
+
+    // Default behavior (without preferClientLastModified) still prefers embedded EXIF DateTime
+    const fdDefault = new FormData();
+    fdDefault.append(
+      'files',
+      new Blob([new Uint8Array(defaultExifImg)], { type: 'image/jpeg' }),
+      'exif_default.jpg'
+    );
+    fdDefault.append('lastModified', String(Date.UTC(2025, 4, 11, 0, 0, 0)));
+    const upDefault = await fetch(`${baseUrl}/api/upload`, { method: 'POST', body: fdDefault });
+    expect(upDefault.status).toBe(200);
+    const upDefaultJson = (await upDefault.json()) as { file: { id: number; taken_at: string } };
+    expect(upDefaultJson.file.taken_at).toBe(expectedExifIso);
+  });
 });

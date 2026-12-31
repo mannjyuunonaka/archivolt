@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { X, Check, ZoomIn, ZoomOut, Move, Loader2, Sparkles, Palette } from 'lucide-react';
 import { TagItem, getClientErrorMessage } from '../types';
 import { TagColorPicker } from './TagColorPicker';
+import { useI18n } from '../i18n/index.ts';
 
 interface TagAvatarCropModalProps {
   isOpen: boolean;
@@ -26,6 +27,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
   fileId,
   onSuccess,
 }) => {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -225,6 +227,19 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
     setCrop({ x: newX, y: newY, size: newSize });
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, onClose]);
+
   const handleSave = async () => {
     if (!imageRef.current || isSaving) return;
     setIsSaving(true);
@@ -245,7 +260,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
       offscreen.width = 256;
       offscreen.height = 256;
       const ctx = offscreen.getContext('2d');
-      if (!ctx) throw new Error('Could not create canvas context');
+      if (!ctx) throw new Error(t('cropModal.canvasError'));
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -269,7 +284,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.error || `サーバーエラー (HTTP ${res.status})`);
+        throw new Error(errJson?.error || t('cropModal.serverError', { status: res.status }));
       }
 
       const data = await res.json();
@@ -279,7 +294,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
       onClose();
     } catch (err: unknown) {
       console.error('[TagAvatarCropModal] save error:', err);
-      setErrorMessage(getClientErrorMessage(err, 'アイコンの保存中にエラーが発生しました'));
+      setErrorMessage(getClientErrorMessage(err, t('cropModal.saveError')));
     } finally {
       setIsSaving(false);
     }
@@ -288,8 +303,19 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-[#141416] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden">
+    <div
+      className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tag-avatar-crop-title"
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-[#141416] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/80 bg-zinc-900/60">
           <div className="flex items-center gap-3">
@@ -298,8 +324,8 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
               style={{ backgroundColor: currentColor }}
             />
             <div>
-              <h3 className="text-base font-semibold text-zinc-100 flex items-center gap-2">
-                <span>タグアイコンの範囲切り抜き</span>
+              <h3 id="tag-avatar-crop-title" className="text-base font-semibold text-zinc-100 flex items-center gap-2">
+                <span>{t('cropModal.title')}</span>
                 <span
                   className="text-xs px-2 py-0.5 rounded-full font-mono transition-colors border"
                   style={{
@@ -312,13 +338,15 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
                 </span>
               </h3>
               <p className="text-xs text-zinc-400 mt-0.5">
-                四角い枠をドラッグして顔などの位置を合わせ、右側で枠・タグのカラーを選んでください
+                {t('cropModal.subtitle')}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors"
+            aria-label={t('common.close')}
+            className="p-2 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -334,7 +362,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
             <img
               ref={imageRef}
               src={imageUrl}
-              alt="Crop target"
+              alt={t('cropModal.cropTargetAlt')}
               crossOrigin="anonymous"
               onLoad={handleImageLoad}
               className="max-w-full max-h-full object-contain pointer-events-none select-none"
@@ -404,7 +432,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
 
                   {/* Center hint pill */}
                   <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-xs text-[10px] text-white/80 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap flex items-center gap-1">
-                    <Move className="w-2.5 h-2.5" /> ドラッグで移動
+                    <Move className="w-2.5 h-2.5" /> {t('cropModal.dragHint')}
                   </div>
                 </div>
               </div>
@@ -417,10 +445,10 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
             <div>
               <div className="text-xs font-semibold text-zinc-300 mb-1.5 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" style={{ color: currentColor }} />
-                <span>完成プレビュー</span>
+                <span>{t('cropModal.previewTitle')}</span>
               </div>
               <p className="text-[11px] text-zinc-500 mb-2.5">
-                サイドバーやタグ画面でこのように円形に表示されます。
+                {t('cropModal.previewDesc')}
               </p>
 
               {/* Preview Cards */}
@@ -433,7 +461,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
                   >
                     <canvas ref={previewCanvasRef} className="w-full h-full rounded-full object-cover" />
                   </div>
-                  <span className="text-[10px] text-zinc-400">管理画面表示</span>
+                  <span className="text-[10px] text-zinc-400">{t('cropModal.managerDisplay')}</span>
                 </div>
 
                 {/* Sidebar Mock Preview */}
@@ -468,10 +496,10 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
             <div>
               <div className="text-xs font-semibold text-zinc-300 mb-1.5 flex items-center gap-1.5">
                 <Palette className="w-3.5 h-3.5" style={{ color: currentColor }} />
-                <span>枠線・タグのカラー</span>
+                <span>{t('cropModal.colorTitle')}</span>
               </div>
               <p className="text-[11px] text-zinc-500 mb-2">
-                選択枠の色とタグのカラーが同時に決まります。
+                {t('cropModal.colorDesc')}
               </p>
               <div className="flex justify-center">
                 <TagColorPicker
@@ -485,25 +513,25 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
 
             {/* Zoom Controls */}
             <div>
-              <div className="text-xs font-medium text-zinc-400 mb-1.5">選択枠のサイズ調整</div>
+              <div className="text-xs font-medium text-zinc-400 mb-1.5">{t('cropModal.sizeTitle')}</div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleZoom('in')}
                   className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium rounded-lg transition-colors border border-zinc-700/60 cursor-pointer"
-                  title="枠を小さく（顔をクローズアップ）"
+                  title={t('cropModal.zoomInTitle')}
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
-                  <span>拡大 (狭める)</span>
+                  <span>{t('cropModal.zoomIn')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleZoom('out')}
                   className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium rounded-lg transition-colors border border-zinc-700/60 cursor-pointer"
-                  title="枠を大きく（全体を含める）"
+                  title={t('cropModal.zoomOutTitle')}
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
-                  <span>縮小 (広げる)</span>
+                  <span>{t('cropModal.zoomOut')}</span>
                 </button>
               </div>
             </div>
@@ -526,7 +554,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
               disabled={isSaving}
               className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/80 rounded-lg transition-colors"
             >
-              キャンセル
+              {t('tagMgr.cancel')}
             </button>
             <button
               type="button"
@@ -538,12 +566,12 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
               {isSaving ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>保存中…</span>
+                  <span>{t('cropModal.saving')}</span>
                 </>
               ) : (
                 <>
                   <Check className="w-4 h-4" />
-                  <span>この範囲でアイコン決定</span>
+                  <span>{t('cropModal.confirm')}</span>
                 </>
               )}
             </button>

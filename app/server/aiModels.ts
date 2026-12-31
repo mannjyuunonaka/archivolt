@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MODELS_DIR } from './paths.ts';
 import { db, CLIP_EMBEDDING_DIM, CLIP_MODEL_VERSION } from './db.ts';
+import { pickLocale, type ServerLocale } from './i18n.ts';
 
 export const SIGLIP2_MODEL_VERSION = 'google/siglip2-base-patch16-384';
 export const SIGLIP2_EMBEDDING_DIM = 768;
@@ -28,7 +29,7 @@ export const EMBEDDING_MODELS: Record<string, EmbeddingModelSpec> = {
   },
   [SIGLIP2_MODEL_VERSION]: {
     id: SIGLIP2_MODEL_VERSION,
-    displayName: 'SigLIP 2 Base-384 多言語 (768d)',
+    displayName: 'SigLIP 2 Base-384 Multilingual (768d)',
     dim: SIGLIP2_EMBEDDING_DIM,
     subdir: 'siglip2-base-patch16-384',
     inputSize: 384,
@@ -121,10 +122,16 @@ export function getModelEmbeddingCounts(modelId: string): {
   return { totalImages, embeddedCount, unembeddedCount, progressPercent };
 }
 
-export function purgeModelEmbeddings(modelId: string): number {
+export function purgeModelEmbeddings(modelId: string, locale: ServerLocale = 'en'): number {
   const active = getActiveEmbeddingModelId();
   if (modelId === active) {
-    throw new Error('現在アクティブなモデルのベクトルは削除できません');
+    throw new Error(
+      pickLocale(
+        locale,
+        '現在アクティブなモデルのベクトルは削除できません',
+        'Cannot delete embeddings for the currently active model'
+      )
+    );
   }
   const res = db.prepare('DELETE FROM file_embeddings WHERE model_version = ?').run(modelId);
   return res.changes;

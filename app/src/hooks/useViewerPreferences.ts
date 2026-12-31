@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { getCurrentLocale, t, type AppLocale, type TranslationKey } from '../i18n/index.ts';
 
 export type SwipeAxis = 'vertical' | 'horizontal' | 'both';
 export type SwipeSensitivity = 'sensitive' | 'normal' | 'firm';
@@ -66,20 +67,31 @@ export const DEFAULT_VIEWER_PREFERENCES: ViewerPreferences = {
 
 export const SHORTCUT_ACTION_META: ReadonlyArray<{
   action: ViewerShortcutAction;
+  labelKey: TranslationKey;
+  descriptionKey: TranslationKey;
   label: string;
   description: string;
 }> = [
-  { action: 'prevMedia', label: '前のメディア', description: '画像・動画の前の項目へ移動' },
-  { action: 'nextMedia', label: '次のメディア', description: '画像・動画の次の項目へ移動' },
-  { action: 'toggleFavorite', label: 'お気に入り切替', description: '表示中アイテムのお気に入り登録/解除' },
-  { action: 'rotate', label: '90°右回転', description: '画像を時計回りに90°回転' },
-  { action: 'togglePlay', label: '再生 / 一時停止', description: '動画・アニメ再生中の再生トグル' },
-  { action: 'toggleMute', label: 'ミュート切替', description: '動画音声の消音オン/オフ' },
-  { action: 'videoSeekBack', label: '動画を巻き戻し', description: '指定秒数ぶん戻る（動画再生時）' },
-  { action: 'videoSeekForward', label: '動画を早送り', description: '指定秒数ぶん進む（動画再生時）' },
-  { action: 'toggleInspector', label: '詳細パネル切替', description: '右サイド/下シートの開閉' },
-  { action: 'focusTagSearch', label: 'タグ検索にフォーカス', description: 'タグインスペクタを開いて検索入力へ移動' },
+  { action: 'prevMedia', labelKey: 'shortcut.prevMedia.label', descriptionKey: 'shortcut.prevMedia.desc', label: 'Previous Media', description: 'Go to previous image or video' },
+  { action: 'nextMedia', labelKey: 'shortcut.nextMedia.label', descriptionKey: 'shortcut.nextMedia.desc', label: 'Next Media', description: 'Go to next image or video' },
+  { action: 'toggleFavorite', labelKey: 'shortcut.toggleFavorite.label', descriptionKey: 'shortcut.toggleFavorite.desc', label: 'Toggle Favorite', description: 'Star or unstar current item' },
+  { action: 'rotate', labelKey: 'shortcut.rotate.label', descriptionKey: 'shortcut.rotate.desc', label: 'Rotate 90° CW', description: 'Rotate image 90° clockwise' },
+  { action: 'togglePlay', labelKey: 'shortcut.togglePlay.label', descriptionKey: 'shortcut.togglePlay.desc', label: 'Play / Pause', description: 'Toggle video or animation playback' },
+  { action: 'toggleMute', labelKey: 'shortcut.toggleMute.label', descriptionKey: 'shortcut.toggleMute.desc', label: 'Toggle Mute', description: 'Mute or unmute video audio' },
+  { action: 'videoSeekBack', labelKey: 'shortcut.videoSeekBack.label', descriptionKey: 'shortcut.videoSeekBack.desc', label: 'Seek Backward', description: 'Jump backward by configured seconds' },
+  { action: 'videoSeekForward', labelKey: 'shortcut.videoSeekForward.label', descriptionKey: 'shortcut.videoSeekForward.desc', label: 'Seek Forward', description: 'Jump forward by configured seconds' },
+  { action: 'toggleInspector', labelKey: 'shortcut.toggleInspector.label', descriptionKey: 'shortcut.toggleInspector.desc', label: 'Toggle Inspector', description: 'Open or close the inspector panel' },
+  { action: 'focusTagSearch', labelKey: 'shortcut.focusTagSearch.label', descriptionKey: 'shortcut.focusTagSearch.desc', label: 'Focus Tag Search', description: 'Open inspector and focus tag search input' },
 ];
+
+export function getShortcutActionMeta(locale?: AppLocale) {
+  const loc = locale ?? getCurrentLocale();
+  return SHORTCUT_ACTION_META.map((item) => ({
+    action: item.action,
+    label: t(item.labelKey, undefined, loc),
+    description: t(item.descriptionKey, undefined, loc),
+  }));
+}
 
 const SHORTCUT_KEYS: ViewerShortcutAction[] = [
   'nextMedia',
@@ -224,8 +236,8 @@ export function matchesShortcutKey(
   return e.key === binding;
 }
 
-export function formatShortcutLabel(binding: string): string {
-  if (!binding) return '未設定';
+export function formatShortcutLabel(binding: string, locale?: AppLocale): string {
+  if (!binding) return t('common.unset', undefined, locale);
   if (binding === ' ' || binding.toLowerCase() === 'space') return 'Space';
   switch (binding) {
     case 'ArrowLeft':

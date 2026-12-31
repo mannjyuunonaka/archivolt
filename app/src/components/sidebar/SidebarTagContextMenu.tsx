@@ -18,6 +18,7 @@ import {
 import type { TagItem, SearchQueryState } from '../../types.ts';
 import { getColorVisibilityClass } from '../../constants/tagColors.ts';
 import type { UpdateTagPayload } from './SidebarTagModals.tsx';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface SidebarTagContextMenuState {
   mouseX: number;
@@ -58,6 +59,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
   onOpenMergeModal,
   onRequestDeleteTag,
 }) => {
+  const { t } = useI18n();
   const [activeSubMenu, setActiveSubMenu] = useState<'none' | 'pin_position' | 'sort_rule'>('none');
 
   useEffect(() => {
@@ -126,7 +128,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
         />
         <span className="truncate max-w-[140px]">#{contextMenu.tag.name}</span>
         <span className="text-[10px] text-zinc-500 font-mono ml-auto">
-          {contextMenu.tag.recursive_count ?? 0}件
+          {t('tagMenu.count', { count: contextMenu.tag.recursive_count ?? 0 })}
         </span>
       </div>
 
@@ -149,7 +151,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               }`}
             />
             <span>
-              {contextMenu.tag.is_pinned === 1 ? 'ピン留めを解除' : 'サイドバー上部にピン留め'}
+              {contextMenu.tag.is_pinned === 1 ? t('tagMenu.unpin') : t('tagMenu.pin')}
             </span>
           </div>
           {contextMenu.tag.is_pinned === 1 && (
@@ -175,8 +177,8 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
             <Ban className="w-3.5 h-3.5 text-rose-400" />
             <span>
               {query.excludeTagIds.includes(contextMenu.tag.id)
-                ? '除外 (NOT) を解除'
-                : 'このタグを除外 (NOT)'}
+                ? t('tagMenu.removeExclude')
+                : t('tagMenu.addExclude')}
             </span>
           </div>
           {query.excludeTagIds.includes(contextMenu.tag.id) && (
@@ -197,7 +199,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               }}
             >
               <Plus className="w-3.5 h-3.5 text-emerald-400" />
-              <span>条件に追加 (+{query.includeMode})</span>
+              <span>{t('tagMenu.addToFilter', { mode: query.includeMode })}</span>
             </button>
           )}
 
@@ -217,10 +219,10 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               >
                 <span className="flex items-center gap-2">
                   <Filter className="w-3.5 h-3.5 text-amber-400" />
-                  <span>子タグ未設定のみ表示</span>
+                  <span>{t('tagMenu.directOnly')}</span>
                 </span>
                 <span className="text-[10px] font-mono opacity-80 tabular-nums-ui">
-                  {contextMenu.tag.direct_count ?? 0}件
+                  {t('tagMenu.count', { count: contextMenu.tag.direct_count ?? 0 })}
                 </span>
               </button>
               {(() => {
@@ -243,12 +245,12 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
                     {isHidden ? (
                       <>
                         <Eye className="w-3.5 h-3.5 text-amber-400" />
-                        <span>「未分類」バッジを表示</span>
+                        <span>{t('tagMenu.showUnclassifiedBadge')}</span>
                       </>
                     ) : (
                       <>
                         <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>「未分類」バッジを非表示</span>
+                        <span>{t('tagMenu.hideUnclassifiedBadge')}</span>
                       </>
                     )}
                   </button>
@@ -270,7 +272,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
             }}
           >
             <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-            <span>このタグでAI検索</span>
+            <span>{t('tagMenu.aiSearch')}</span>
           </button>
         )}
 
@@ -287,7 +289,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           }}
         >
           <Plus className="w-3.5 h-3.5 text-blue-400" />
-          <span>子タグを作成…</span>
+          <span>{t('tagMenu.createChild')}</span>
         </button>
 
         {/* 5. タグを編集 / 移動 */}
@@ -301,7 +303,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           }}
         >
           <Edit3 className="w-3.5 h-3.5 text-zinc-300" />
-          <span>タグを編集 / 階層移動…</span>
+          <span>{t('tagMenu.editMove')}</span>
         </button>
 
         <div className="my-1 border-t border-zinc-800" />
@@ -324,15 +326,15 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           >
             <div className="flex items-center gap-2">
               <Pin className="w-3.5 h-3.5 text-amber-400" />
-              <span>階層内の位置固定</span>
+              <span>{t('tagMenu.pinPosition')}</span>
             </div>
             <div className="flex items-center gap-1 text-[10px] text-zinc-400">
               <span>
                 {contextMenu.tag.pin_position === 'top'
-                  ? '📌最上部'
+                  ? t('tagMenu.posTopShort')
                   : contextMenu.tag.pin_position === 'bottom'
-                  ? '⚓最下部'
-                  : '通常'}
+                  ? t('tagMenu.posBottomShort')
+                  : t('tagMenu.posNormalShort')}
               </span>
               <ChevronRight className="w-3 h-3" />
             </div>
@@ -346,7 +348,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               } ${isNearRightEdge ? 'right-full mr-1' : 'left-full ml-1'}`}
             >
               <div className="px-3 py-1 text-[10px] text-zinc-500 font-semibold border-b border-zinc-800">
-                親ブロック内での位置
+                {t('tagMenu.posHeader')}
               </div>
               <button
                 type="button"
@@ -360,7 +362,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
                     : 'text-zinc-300'
                 }`}
               >
-                <span>通常（並び順通り）</span>
+                <span>{t('tagMenu.posNormal')}</span>
                 {(contextMenu.tag.pin_position ?? 'none') === 'none' && (
                   <Check className="w-3 h-3" />
                 )}
@@ -379,7 +381,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               >
                 <span className="flex items-center gap-1.5">
                   <Pin className="w-3 h-3 text-amber-400" />
-                  最上部に固定
+                  {t('tagMenu.posTop')}
                 </span>
                 {contextMenu.tag.pin_position === 'top' && (
                   <Check className="w-3 h-3 text-amber-400" />
@@ -399,7 +401,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               >
                 <span className="flex items-center gap-1.5">
                   <Anchor className="w-3 h-3 text-purple-400" />
-                  最下部に固定
+                  {t('tagMenu.posBottom')}
                 </span>
                 {contextMenu.tag.pin_position === 'bottom' && (
                   <Check className="w-3 h-3 text-purple-400" />
@@ -428,19 +430,19 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
             >
               <div className="flex items-center gap-2">
                 <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
-                <span>配下の自動整列</span>
+                <span>{t('tagMenu.autoSort')}</span>
               </div>
               <div className="flex items-center gap-1 text-[10px] text-zinc-400">
                 <span>
                   {contextMenu.tag.sort_rule === 'name-asc'
-                    ? '五十音'
+                    ? t('tagMenu.sortShort.nameAsc')
                     : contextMenu.tag.sort_rule === 'count-desc'
-                    ? '件数順'
+                    ? t('tagMenu.sortShort.countDesc')
                     : contextMenu.tag.sort_rule === 'count-asc'
-                    ? '件数少'
+                    ? t('tagMenu.sortShort.countAsc')
                     : contextMenu.tag.sort_rule === 'name-desc'
-                    ? '五十音逆'
-                    : '手動'}
+                    ? t('tagMenu.sortShort.nameDesc')
+                    : t('tagMenu.sortShort.manual')}
                 </span>
                 <ChevronRight className="w-3 h-3" />
               </div>
@@ -454,16 +456,16 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
                 } ${isNearRightEdge ? 'right-full mr-1' : 'left-full ml-1'}`}
               >
                 <div className="px-3 py-1 text-[10px] text-zinc-500 font-semibold border-b border-zinc-800 flex items-center justify-between">
-                  <span>配下タグの動的整列</span>
-                  <span className="text-[9px] text-zinc-500 font-normal">自動維持</span>
+                  <span>{t('tagMenu.sortHeader')}</span>
+                  <span className="text-[9px] text-zinc-500 font-normal">{t('tagMenu.sortAutoKeep')}</span>
                 </div>
                 {(
                   [
-                    { rule: 'manual', label: '🖐️ 手動順（自由ドラッグ）' },
-                    { rule: 'name-asc', label: '🔤 五十音順 (あ→ん / A→Z)' },
-                    { rule: 'name-desc', label: '🔤 五十音順 (ん→あ / Z→A)' },
-                    { rule: 'count-desc', label: '📊 登録件数順 (多い順)' },
-                    { rule: 'count-asc', label: '📉 登録件数順 (少ない順)' },
+                    { rule: 'manual', label: t('tagMenu.sort.manual') },
+                    { rule: 'name-asc', label: t('tagMenu.sort.nameAsc') },
+                    { rule: 'name-desc', label: t('tagMenu.sort.nameDesc') },
+                    { rule: 'count-desc', label: t('tagMenu.sort.countDesc') },
+                    { rule: 'count-asc', label: t('tagMenu.sort.countAsc') },
                   ] as const
                 ).map((item) => (
                   <button
@@ -502,7 +504,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
             }}
           >
             <Merge className="w-3.5 h-3.5 text-purple-400" />
-            <span>他のタグと統合 (マージ)…</span>
+            <span>{t('tagMenu.merge')}</span>
           </button>
         )}
 
@@ -520,7 +522,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           }}
         >
           <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-          <span>タグを削除…</span>
+          <span>{t('tagMenu.delete')}</span>
         </button>
       </div>
     </div>

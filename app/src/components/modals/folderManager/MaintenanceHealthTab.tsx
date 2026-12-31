@@ -9,6 +9,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { formatDownloadBytes } from '../../../utils/downloadHelper.ts';
+import { formatNumber, useI18n } from '../../../i18n/index.ts';
 
 interface MissingFileItem {
   id: number;
@@ -83,6 +84,7 @@ interface MaintenanceHealthTabProps {
 }
 
 export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRefreshAll }) => {
+  const { t, locale } = useI18n();
   const [healthReport, setHealthReport] = useState<StorageHealthReport | null>(null);
   const [isCheckingHealth, setIsCheckingHealth] = useState<boolean>(false);
   const [isRelinking, setIsRelinking] = useState<boolean>(false);
@@ -108,11 +110,11 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
         );
       }
     } catch (err) {
-      setMaintenanceBanner({ type: 'error', text: `診断エラー: ${String(err)}` });
+      setMaintenanceBanner({ type: 'error', text: t('maint.diagError', { error: String(err) }) });
     } finally {
       setIsCheckingHealth(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void fetchHealthReport();
@@ -124,7 +126,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
     try {
       const res = await fetch('/api/maintenance/relink', { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '自動追跡修復に失敗しました');
+      if (!res.ok) throw new Error(data.error || t('maint.relinkFailed'));
       if (data.report) {
         setHealthReport(data.report);
         setSelectedMissingIds(
@@ -138,18 +140,18 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
       if (data.relinkedCount > 0) {
         setMaintenanceBanner({
           type: 'success',
-          text: `✅ ファイル指紋 (SHA-256) 照合により ${data.relinkedCount} 件のリンク切れファイルを自動追跡修復しました！（タグ・星評価・メモ完全保持）`,
+          text: t('maint.relinkSuccess', { count: data.relinkedCount }),
           details,
         });
         await onRefreshAll();
       } else {
         setMaintenanceBanner({
           type: 'info',
-          text: `監視フォルダ内をスキャンしましたが、一致するファイル指紋を持つ移動先ファイルは見つかりませんでした（未解決: ${data.remainingMissingCount}件）。`,
+          text: t('maint.relinkNone', { count: data.remainingMissingCount }),
         });
       }
     } catch (err) {
-      setMaintenanceBanner({ type: 'error', text: `エラー: ${String(err)}` });
+      setMaintenanceBanner({ type: 'error', text: t('maint.errorPrefix', { error: String(err) }) });
     } finally {
       setIsRelinking(false);
     }
@@ -170,7 +172,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
         body: JSON.stringify({ fileIds: targetIds }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'クリーンアップに失敗しました');
+      if (!res.ok) throw new Error(data.error || t('maint.cleanupFailed'));
       if (data.report) {
         setHealthReport(data.report);
         setSelectedMissingIds(
@@ -179,11 +181,11 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
       }
       setMaintenanceBanner({
         type: 'success',
-        text: `🗑️ 実ファイルが存在しないリンク切れレコード ${data.deletedCount} 件をDBからクリーンアップ削除しました。`,
+        text: t('maint.cleanupDone', { count: data.deletedCount }),
       });
       await onRefreshAll();
     } catch (err) {
-      setMaintenanceBanner({ type: 'error', text: `エラー: ${String(err)}` });
+      setMaintenanceBanner({ type: 'error', text: t('maint.errorPrefix', { error: String(err) }) });
     } finally {
       setIsCleaningMissing(false);
     }
@@ -195,16 +197,19 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
     try {
       const res = await fetch('/api/maintenance/purge-orphans', { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '孤児サムネイル削除に失敗しました');
+      if (!res.ok) throw new Error(data.error || t('maint.purgeFailed'));
       if (data.report) {
         setHealthReport(data.report);
       }
       setMaintenanceBanner({
         type: 'success',
-        text: `🧹 孤児サムネイルキャッシュ ${data.deletedCount} 件（合計 ${formatDownloadBytes(data.freedBytes)}）を一括パージし、NVMe SSD容量を回復しました！`,
+        text: t('maint.purgeDone', {
+          count: data.deletedCount,
+          bytes: formatDownloadBytes(data.freedBytes),
+        }),
       });
     } catch (err) {
-      setMaintenanceBanner({ type: 'error', text: `エラー: ${String(err)}` });
+      setMaintenanceBanner({ type: 'error', text: t('maint.errorPrefix', { error: String(err) }) });
     } finally {
       setIsPurgingOrphans(false);
     }
@@ -216,14 +221,14 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
     try {
       const res = await fetch('/api/maintenance/db-cleanup', { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'DB整合性クリーンアップに失敗しました');
+      if (!res.ok) throw new Error(data.error || t('maint.dbCleanupFailed'));
       await fetchHealthReport();
       setMaintenanceBanner({
         type: 'success',
-        text: '🛡️ SQLite 孤立レコード整理と WAL チェックポイント（TRUNCATE）を実行しました。',
+        text: t('maint.dbCleanupDone'),
       });
     } catch (err) {
-      setMaintenanceBanner({ type: 'error', text: `エラー: ${String(err)}` });
+      setMaintenanceBanner({ type: 'error', text: t('maint.errorPrefix', { error: String(err) }) });
     } finally {
       setIsCleaningDb(false);
     }
@@ -242,7 +247,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div className="text-xs text-zinc-300">
-          NVMe SSD（SQLite DB・WebPサムネイルキャッシュ）と HDD（実メディアファイル）の整合性をリアルタイム診断・修復します。
+          {t('maint.intro')}
         </div>
         <button
           type="button"
@@ -251,7 +256,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
           className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isCheckingHealth ? 'animate-spin' : ''}`} />
-          <span>{isCheckingHealth ? '診断中…' : '今すぐ再診断'}</span>
+          <span>{isCheckingHealth ? t('maint.checking') : t('maint.recheckBtn')}</span>
         </button>
       </div>
 
@@ -285,7 +290,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span className="font-semibold flex items-center gap-1.5 text-amber-300">
                 <Database className="w-3.5 h-3.5" />
-                SQLite DB (SSD)
+                {t('maint.sqliteDb')}
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono">
                 WAL Mode
@@ -295,11 +300,13 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
               {formatDownloadBytes(healthReport.storage.sqlite.totalBytes)}
             </div>
             <div className="text-[11px] text-zinc-400 font-mono space-y-0.5">
-              <div>.sqlite 本体: {formatDownloadBytes(healthReport.storage.sqlite.dbBytes)}</div>
+              <div>{t('maint.dbBody', { bytes: formatDownloadBytes(healthReport.storage.sqlite.dbBytes) })}</div>
               <div>.sqlite-wal: {formatDownloadBytes(healthReport.storage.sqlite.walBytes)}</div>
               {healthReport.dbIntegrity && (
                 <div>
-                  孤立file_tags: {healthReport.dbIntegrity.orphanFileTagsTotal.toLocaleString()}件
+                  {t('maint.orphanFileTags', {
+                    count: formatNumber(healthReport.dbIntegrity.orphanFileTagsTotal, locale),
+                  })}
                 </div>
               )}
             </div>
@@ -308,10 +315,10 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
               disabled={isCleaningDb}
               onClick={() => void handleRunDbCleanup()}
               className="mt-1.5 w-full py-1 px-2 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors disabled:opacity-50 cursor-pointer"
-              title="孤立レコードの削除と WAL ファイルの TRUNCATE チェックポイントを実行します"
+              title={t('maint.dbCleanTitle')}
             >
               <RefreshCw className={`w-3 h-3 ${isCleaningDb ? 'animate-spin' : ''}`} />
-              <span>{isCleaningDb ? 'クリーンアップ中…' : 'DB整合性・WAL最適化'}</span>
+              <span>{isCleaningDb ? t('maint.dbCleaning') : t('maint.dbCleanBtn')}</span>
             </button>
           </div>
 
@@ -320,10 +327,10 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span className="font-semibold flex items-center gap-1.5 text-blue-300">
                 <Sparkles className="w-3.5 h-3.5" />
-                WebP キャッシュ (SSD)
+                {t('maint.webpCache')}
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 font-mono">
-                {healthReport.storage.thumbnails.totalCount.toLocaleString()} 枚
+                {t('maint.sheetCount', { count: formatNumber(healthReport.storage.thumbnails.totalCount, locale) })}
               </span>
             </div>
             <div className="text-lg font-bold text-white font-mono">
@@ -331,12 +338,16 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             </div>
             <div className="text-[11px] text-zinc-400 font-mono space-y-0.5">
               <div>
-                サムネイル: {healthReport.storage.thumbnails.thumbnailsCount.toLocaleString()}件 (
-                {formatDownloadBytes(healthReport.storage.thumbnails.thumbnailsBytes)})
+                {t('maint.thumbsLine', {
+                  count: formatNumber(healthReport.storage.thumbnails.thumbnailsCount, locale),
+                  bytes: formatDownloadBytes(healthReport.storage.thumbnails.thumbnailsBytes),
+                })}
               </div>
               <div>
-                プレビュー: {healthReport.storage.thumbnails.previewsCount.toLocaleString()}件 (
-                {formatDownloadBytes(healthReport.storage.thumbnails.previewsBytes)})
+                {t('maint.previewsLine', {
+                  count: formatNumber(healthReport.storage.thumbnails.previewsCount, locale),
+                  bytes: formatDownloadBytes(healthReport.storage.thumbnails.previewsBytes),
+                })}
               </div>
             </div>
           </div>
@@ -346,10 +357,10 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             <div className="flex items-center justify-between text-xs text-zinc-400">
               <span className="font-semibold flex items-center gap-1.5 text-emerald-300">
                 <HardDrive className="w-3.5 h-3.5" />
-                管理中メディア (HDD)
+                {t('maint.managedMedia')}
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono">
-                {healthReport.storage.media.totalCount.toLocaleString()} 件
+                {t('folders.fileCount', { count: formatNumber(healthReport.storage.media.totalCount, locale) })}
               </span>
             </div>
             <div className="text-lg font-bold text-white font-mono">
@@ -357,16 +368,22 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             </div>
             <div className="text-[11px] text-zinc-400 font-mono space-y-0.5">
               <div>
-                🖼️ 画像: {healthReport.storage.media.imageCount.toLocaleString()}件 (
-                {formatDownloadBytes(healthReport.storage.media.imageBytes)})
+                {t('maint.imagesLine', {
+                  count: formatNumber(healthReport.storage.media.imageCount, locale),
+                  bytes: formatDownloadBytes(healthReport.storage.media.imageBytes),
+                })}
               </div>
               <div>
-                🎬 動画: {healthReport.storage.media.videoCount.toLocaleString()}件 (
-                {formatDownloadBytes(healthReport.storage.media.videoBytes)})
+                {t('maint.videosLine', {
+                  count: formatNumber(healthReport.storage.media.videoCount, locale),
+                  bytes: formatDownloadBytes(healthReport.storage.media.videoBytes),
+                })}
               </div>
               <div>
-                🗑️ ゴミ箱: {healthReport.storage.media.trashCount.toLocaleString()}件 (
-                {formatDownloadBytes(healthReport.storage.media.trashBytes)})
+                {t('maint.trashLine', {
+                  count: formatNumber(healthReport.storage.media.trashCount, locale),
+                  bytes: formatDownloadBytes(healthReport.storage.media.trashBytes),
+                })}
               </div>
             </div>
           </div>
@@ -380,7 +397,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             <div>
               <div className="text-xs font-bold text-white flex items-center gap-2">
                 <Link2 className="w-4 h-4 text-amber-400" />
-                <span>Missing Files（リンク切れ検出 ＆ ファイル指紋による自動追跡修復）</span>
+                <span>{t('maint.missingHeading')}</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${
                     healthReport.missingFiles.count === 0
@@ -388,11 +405,11 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                       : 'bg-amber-500/20 text-amber-300'
                   }`}
                 >
-                  {healthReport.missingFiles.count} 件
+                  {t('folders.fileCount', { count: healthReport.missingFiles.count })}
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400 mt-0.5">
-                エクスプローラー等で別フォルダへ移動・リネームされたファイルを部分SHA-256指紋（fingerprint）で追跡し、タグ・星評価・メモを失わずにパスを一括修復します。
+                {t('maint.missingDesc')}
               </p>
             </div>
 
@@ -405,7 +422,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                   className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isRelinking ? 'animate-spin' : ''}`} />
-                  <span>{isRelinking ? '追跡修復中…' : '🔍 自動追跡修復 (Relink)'}</span>
+                  <span>{isRelinking ? t('maint.relinking') : t('maint.relinkBtn')}</span>
                 </button>
                 <button
                   type="button"
@@ -414,7 +431,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                   className="px-3 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>選択 ({selectedMissingIds.size}件) をDBから削除</span>
+                  <span>{t('maint.deleteSelectedMissing', { count: selectedMissingIds.size })}</span>
                 </button>
               </div>
             )}
@@ -424,8 +441,9 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2 text-xs text-emerald-300">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>
-                すべてのDB登録ファイル（{healthReport.storage.media.totalCount.toLocaleString()}{' '}
-                件）の実ファイル存在が確認されました。リンク切れは 0 件です。
+                {t('maint.missingZero', {
+                  count: formatNumber(healthReport.storage.media.totalCount, locale),
+                })}
               </span>
             </div>
           ) : (
@@ -449,7 +467,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                     }}
                     className="rounded border-zinc-600 accent-blue-500"
                   />
-                  <span>すべて選択 / 解除</span>
+                  <span>{t('maint.toggleAll')}</span>
                 </label>
                 <button
                   type="button"
@@ -457,7 +475,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                   onClick={() => void handleCleanupMissing(false)}
                   className="text-rose-400 hover:underline font-medium"
                 >
-                  全 {healthReport.missingFiles.count} 件のリンク切れレコードを一括削除
+                  {t('maint.deleteAllMissing', { count: healthReport.missingFiles.count })}
                 </button>
               </div>
 
@@ -481,7 +499,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                         </span>
                       </div>
                       <div className="text-[11px] font-mono text-rose-300/90 truncate">
-                        不在パス: {item.absolute_path}
+                        {t('maint.missingPathPrefix', { path: item.absolute_path })}
                       </div>
                       {(item.tags.length > 0 || item.rating > 0 || item.notes) && (
                         <div className="flex flex-wrap items-center gap-1 pt-0.5">
@@ -490,13 +508,13 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                               {'★'.repeat(item.rating)}
                             </span>
                           )}
-                          {item.tags.map((t) => (
+                          {item.tags.map((tagItem) => (
                             <span
-                              key={t.id}
+                              key={tagItem.id}
                               className="px-1.5 py-0.5 rounded text-[10px] text-white"
-                              style={{ backgroundColor: t.color }}
+                              style={{ backgroundColor: tagItem.color }}
                             >
-                              #{t.name}
+                              #{tagItem.name}
                             </span>
                           ))}
                         </div>
@@ -517,7 +535,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             <div>
               <div className="text-xs font-bold text-white flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-purple-400" />
-                <span>Orphan Thumbnails（孤児サムネイルキャッシュの検出・一括パージ）</span>
+                <span>{t('maint.orphanHeading')}</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${
                     healthReport.orphanThumbnails.count === 0
@@ -525,13 +543,15 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                       : 'bg-purple-500/20 text-purple-300'
                   }`}
                 >
-                  {healthReport.orphanThumbnails.count} 件 (
+                  {t('folders.fileCount', { count: healthReport.orphanThumbnails.count })} (
                   {formatDownloadBytes(healthReport.orphanThumbnails.totalBytes)})
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400 mt-0.5">
-                <code className="text-zinc-300">data/thumbnails/</code> 内に残っている、DBに対応するレコードが存在しない不要な{' '}
-                <code className="text-zinc-300">.webp</code> キャッシュを一括削除してSSD空き容量を回復します。
+                <code className="text-zinc-300">data/thumbnails/</code>{' '}
+                {t('maint.orphanDescPrefix')}
+                <code className="text-zinc-300">.webp</code>
+                {t('maint.orphanDescSuffix')}
               </p>
             </div>
 
@@ -545,8 +565,10 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>
                   {isPurgingOrphans
-                    ? 'パージ中…'
-                    : `🧹 孤児キャッシュを一括削除 (${formatDownloadBytes(healthReport.orphanThumbnails.totalBytes)} 回復)`}
+                    ? t('maint.purging')
+                    : t('maint.purgeBtn', {
+                        bytes: formatDownloadBytes(healthReport.orphanThumbnails.totalBytes),
+                      })}
                 </span>
               </button>
             )}
@@ -555,25 +577,26 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
           {healthReport.orphanThumbnails.count === 0 ? (
             <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2 text-xs text-emerald-300">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>
-                孤児サムネイルは 0 件です。NVMe SSD のキャッシュ領域はクリーンな状態です。
-              </span>
+              <span>{t('maint.orphanZero')}</span>
             </div>
           ) : (
             <div className="text-[11px] text-zinc-400 font-mono bg-[#202024] p-2.5 rounded-lg border border-[#2e2e34] space-y-1">
               {typeof healthReport.orphanThumbnails.thumbnailsCount === 'number' && (
                 <div className="text-zinc-300">
-                  内訳 — thumbnails:{' '}
-                  {healthReport.orphanThumbnails.thumbnailsCount.toLocaleString()}件 (
-                  {formatDownloadBytes(healthReport.orphanThumbnails.thumbnailsBytes || 0)}) /
-                  previews: {(healthReport.orphanThumbnails.previewsCount || 0).toLocaleString()}件 (
-                  {formatDownloadBytes(healthReport.orphanThumbnails.previewsBytes || 0)})
+                  {t('maint.orphanBreakdown', {
+                    thumbsCount: formatNumber(healthReport.orphanThumbnails.thumbnailsCount, locale),
+                    thumbsBytes: formatDownloadBytes(healthReport.orphanThumbnails.thumbnailsBytes || 0),
+                    previewsCount: formatNumber(healthReport.orphanThumbnails.previewsCount || 0, locale),
+                    previewsBytes: formatDownloadBytes(healthReport.orphanThumbnails.previewsBytes || 0),
+                  })}
                 </div>
               )}
               <div>
-                検出例: {healthReport.orphanThumbnails.sampleFiles.slice(0, 6).join(', ')}
+                {t('maint.samplePrefix', {
+                  list: healthReport.orphanThumbnails.sampleFiles.slice(0, 6).join(', '),
+                })}
                 {healthReport.orphanThumbnails.count > 6 &&
-                  ` ...他 ${healthReport.orphanThumbnails.count - 6} 件`}
+                  t('maint.sampleMore', { count: healthReport.orphanThumbnails.count - 6 })}
               </div>
             </div>
           )}

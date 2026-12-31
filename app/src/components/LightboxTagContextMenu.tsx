@@ -1,6 +1,7 @@
 import React from 'react';
 import { Search, Plus, Ban, X, Crop, Edit3 } from 'lucide-react';
 import type { MediaFileItem, TagItem } from '../types.ts';
+import { useI18n } from '../i18n/index.ts';
 
 export interface LightboxTagContextMenuState {
   mouseX: number;
@@ -37,6 +38,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
     onOpenTagCropModal,
     onOpenTagEditModal,
   }) => {
+    const { t } = useI18n();
     const resolveFullTag = (): TagItem =>
       tags.find((tg) => tg.id === menu.tag.id) || {
         id: menu.tag.id,
@@ -90,7 +92,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
             }}
           >
             <Search className="w-3.5 h-3.5 text-blue-400" />
-            <span>このタグで絞り込み (一覧へ)</span>
+            <span>{t('lightbox.tagCtx.filterOnly')}</span>
           </button>
 
           <button
@@ -102,7 +104,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
             }}
           >
             <Plus className="w-3.5 h-3.5 text-emerald-400" />
-            <span>絞り込みに追加 [AND]</span>
+            <span>{t('lightbox.tagCtx.addAnd')}</span>
           </button>
 
           {onToggleExcludeTag && (
@@ -115,7 +117,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
               }}
             >
               <Ban className="w-3.5 h-3.5 text-rose-400" />
-              <span>このタグを除外 [NOT]</span>
+              <span>{t('lightbox.tagCtx.excludeNot')}</span>
             </button>
           )}
 
@@ -131,7 +133,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
             }}
           >
             <X className="w-3.5 h-3.5 text-rose-400" />
-            <span>この画像からタグを外す</span>
+            <span>{t('lightbox.tagCtx.removeFromMedia')}</span>
           </button>
 
           {onOpenTagCropModal && file && (
@@ -154,7 +156,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
               }}
             >
               <Crop className="w-3.5 h-3.5 text-purple-400" />
-              <span>この画像をタグアイコンに設定…</span>
+              <span>{t('lightbox.tagCtx.setIcon')}</span>
             </button>
           )}
 
@@ -169,7 +171,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
               }}
             >
               <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
-              <span>タグを編集…</span>
+              <span>{t('lightbox.tagCtx.editTag')}</span>
             </button>
           )}
         </div>

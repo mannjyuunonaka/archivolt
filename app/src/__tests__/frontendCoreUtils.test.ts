@@ -7,8 +7,27 @@ import {
   rehydrateMediaFile,
 } from '../utils/appQueryState.ts';
 import { buildBookshelfSections, getAxisTopCounts } from '../utils/bookshelf.ts';
-import { shouldShowUnclassifiedBadge } from '../utils/tagTree.ts';
-import { syncVideoMuteState } from '../utils/lightboxMedia.ts';
+import {
+  buildTagTree,
+  syncFrozenTagSortCounts,
+  hasPendingCountSortDifference,
+  shouldShowUnclassifiedBadge,
+} from '../utils/tagTree.ts';
+import {
+  buildClientTagTaxonomy,
+  formatDisambiguatedTagLabel,
+} from '../utils/tagTaxonomy.ts';
+import {
+  syncVideoMuteState,
+  isRecentTagToggleAutoAdvance,
+} from '../utils/lightboxMedia.ts';
+import {
+  buildGalleryFilterMatcher,
+  matchesGalleryFilter,
+  filterGalleryItemsWithSelectionPin,
+  cleanupDeselectedItems,
+  computeOptimisticNextTags,
+} from '../utils/galleryFilterMatch.ts';
 import { formatDownloadBytes } from '../utils/downloadHelper.ts';
 import { computeHoverPreviewPosition } from '../components/gallery/GridHoverPreviewCard.tsx';
 import {
@@ -16,9 +35,26 @@ import {
   resolveLightboxSwipePlan,
   shouldKeepStackExpandedOnNavigate,
   resolveVideoDoubleTapSeekDelta,
+  computeImageZoomPanBounds,
+  clampImageZoomPosition,
+  computeDoubleTapZoomPosition,
+  isZoomPanGestureTap,
+  resolveNextDoubleClickSuppression,
 } from '../hooks/useLightboxGestures.ts';
 import { shouldShowVideoLoadingForEvent } from '../hooks/useLightboxVideoPlayback.ts';
-import { shouldTreatContextMenuAsTouchLongPress } from '../components/VirtualMediaGrid.tsx';
+import {
+  shouldTreatContextMenuAsTouchLongPress,
+  findVirtualRowIndexForMedia,
+  isVirtualRowVisibleInViewport,
+  type VirtualRowSearchEntry,
+} from '../components/VirtualMediaGrid.tsx';
+import {
+  compareFilenamesNatural,
+  sortUploadFiles,
+  prepareUploadBatch,
+  DEFAULT_UPLOAD_ORDER_PREFS,
+  normalizeUploadOrderPrefs,
+} from '../utils/uploadOrder.ts';
 import {
   DEFAULT_VIEWER_PREFERENCES,
   normalizeViewerPreferences,
@@ -603,5 +639,790 @@ describe('Frontend Core State, Bookshelf Grouping & Download Utilities', () => {
         now: 2000,
       })
     ).toBe(false);
+  });
+
+  it('builds client tag taxonomy inheritance and disambiguates duplicate tag labels', () => {
+    const tags: TagItem[] = [
+      { ...makeTag(1, '被写体大中小', null), is_category: 1, facet_role: 'subject_scale', media_scope: 'all' },
+      makeTag(2, '大', 1),
+      { ...makeTag(3, '作品一覧', null), is_category: 1, facet_role: 'work_character', media_scope: 'illust,3d' },
+      { ...makeTag(4, '作品A', 3), is_category: 1 },
+      { ...makeTag(5, '大', 4), is_category: 1 },
+      makeTag(6, 'キャラX', 5),
+      { ...makeTag(7, '媒体区分', null), is_category: 1, facet_role: 'medium' },
+      { ...makeTag(8, '人物写真', 7), media_domain: 'photo' },
+      makeTag(9, 'ポートレート', 8),
+    ];
+
+    const tax = buildClientTagTaxonomy(tags);
+    expect(tax.hasConfiguredFacets).toBe(true);
+    expect(tax.byId.get(2)?.effectiveFacetRole).toBe('subject_scale');
+    expect(tax.byId.get(2)?.facetInherited).toBe(true);
+    expect(tax.byId.get(6)?.effectiveMediaScope).toBe('illust,3d');
+    expect(tax.byId.get(6)?.scopeInherited).toBe(true);
+    expect(tax.byId.get(9)?.effectiveMediaDomain).toBe('photo');
+    expect(tax.byId.get(9)?.domainInherited).toBe(true);
+
+    // Duplicate tag "大" gets parent prefix; unique tag stays clean
+    expect(formatDisambiguatedTagLabel({ id: 2, name: '大' }, tax)).toBe('被写体大中小 / 大');
+    expect(formatDisambiguatedTagLabel({ id: 5, name: '大' }, tax)).toBe('作品A / 大');
+    expect(formatDisambiguatedTagLabel({ id: 6, name: 'キャラX' }, tax)).toBe('キャラX');
+  });
+
+  it('freezes count-desc and count-asc ordering with sortCountOverrides while preserving live display counts', () => {
+    const initialTags: TagItem[] = [
+      { ...makeTag(1, 'CountDescParent', null), sort_rule: 'count-desc' },
+      { ...makeTag(2, 'Alpha', 1), direct_count: 10, recursive_count: 10 },
+      { ...makeTag(3, 'Beta', 1), direct_count: 8, recursive_count: 8 },
+      { ...makeTag(4, 'CountAscParent', null), sort_rule: 'count-asc' },
+      { ...makeTag(5, 'Gamma', 4), direct_count: 1, recursive_count: 1 },
+      { ...makeTag(6, 'Delta', 4), direct_count: 3, recursive_count: 3 },
+    ];
+
+    const snapshot = syncFrozenTagSortCounts(new Map(), initialTags);
+    const updatedTags: TagItem[] = initialTags.map((t) => {
+      if (t.id === 3) return { ...t, direct_count: 12, recursive_count: 12 };
+      if (t.id === 5) return { ...t, direct_count: 5, recursive_count: 5 };
+      return t;
+    });
+
+    const frozenTree = buildTagTree(updatedTags, { sortCountOverrides: snapshot });
+    const descParent = frozenTree.find((n) => n.id === 1)!;
+    const ascParent = frozenTree.find((n) => n.id === 4)!;
+
+    // Order stays frozen to initial counts
+    expect(descParent.children.map((c) => c.id)).toEqual([2, 3]);
+    expect(ascParent.children.map((c) => c.id)).toEqual([5, 6]);
+    // Live display counts are still exposed on nodes
+    expect(descParent.children.find((c) => c.id === 3)?.recursive_count).toBe(12);
+    expect(ascParent.children.find((c) => c.id === 5)?.recursive_count).toBe(5);
+  });
+
+  it('syncs frozen tag sort counts immutably and appends only newly added tags', () => {
+    const original = new Map<number, number>([[1, 10]]);
+    const nextTags: TagItem[] = [
+      { ...makeTag(1, 'Existing', null), direct_count: 25, recursive_count: 25 },
+      { ...makeTag(2, 'NewTag', null), direct_count: 4, recursive_count: 4 },
+    ];
+
+    const synced = syncFrozenTagSortCounts(original, nextTags);
+    expect(original.size).toBe(1);
+    expect(original.get(1)).toBe(10);
+    expect(synced.get(1)).toBe(10);
+    expect(synced.get(2)).toBe(4);
+    expect(syncFrozenTagSortCounts(synced, nextTags)).toBe(synced);
+  });
+
+  it('detects pending count sort differences only when sibling ordering actually diverges', () => {
+    const manualOnly: TagItem[] = [
+      { ...makeTag(1, 'ManualParent', null), sort_rule: 'manual' },
+      { ...makeTag(2, 'A', 1), direct_count: 1, recursive_count: 1 },
+      { ...makeTag(3, 'B', 1), direct_count: 2, recursive_count: 2 },
+    ];
+    const manualSnap = syncFrozenTagSortCounts(new Map(), manualOnly);
+    expect(
+      hasPendingCountSortDifference(
+        manualOnly.map((t) => (t.id === 2 ? { ...t, direct_count: 99, recursive_count: 99 } : t)),
+        manualSnap
+      )
+    ).toBe(false);
+
+    const countTags: TagItem[] = [
+      { ...makeTag(10, 'CountParent', null), sort_rule: 'count-desc' },
+      { ...makeTag(11, 'Top', 10), direct_count: 10, recursive_count: 10 },
+      { ...makeTag(12, 'Second', 10), direct_count: 5, recursive_count: 5 },
+    ];
+    const countSnap = syncFrozenTagSortCounts(new Map(), countTags);
+
+    // Count changed without overtaking sibling -> false
+    const noOvertake = countTags.map((t) =>
+      t.id === 12 ? { ...t, direct_count: 7, recursive_count: 7 } : t
+    );
+    expect(hasPendingCountSortDifference(noOvertake, countSnap)).toBe(false);
+
+    // Overtaking sibling -> true
+    const overtaken = countTags.map((t) =>
+      t.id === 12 ? { ...t, direct_count: 15, recursive_count: 15 } : t
+    );
+    expect(hasPendingCountSortDifference(overtaken, countSnap)).toBe(true);
+  });
+
+  it('identifies recent tag-toggle auto-advance transitions accurately', () => {
+    expect(isRecentTagToggleAutoAdvance(0, 5000)).toBe(false);
+    expect(isRecentTagToggleAutoAdvance(5000, 4999)).toBe(false);
+    expect(isRecentTagToggleAutoAdvance(5000, 5000)).toBe(true);
+    expect(isRecentTagToggleAutoAdvance(5000, 6000)).toBe(true);
+    expect(isRecentTagToggleAutoAdvance(5000, 6001)).toBe(false);
+    expect(isRecentTagToggleAutoAdvance(5000, 5400, 300)).toBe(false);
+  });
+
+  it('matches normal tag search filters across include AND/OR, exclude, recursive, untagged, favorite, and folder', () => {
+    const tags: TagItem[] = [
+      makeTag(1, 'Parent'),
+      makeTag(2, 'Child', 1),
+      makeTag(3, 'Other'),
+      makeTag(4, 'ExcludedParent'),
+      makeTag(5, 'ExcludedChild', 4),
+    ];
+    const badge = (id: number, parent_id: number | null = null): FileTagBadge => ({
+      id,
+      name: `t${id}`,
+      color: '#3b82f6',
+      parent_id,
+    });
+
+    const fChild = makeMediaFile({ id: 1, filename: 'a.jpg', folder_id: 1, is_favorite: 1, tags: [badge(2, 1)] });
+    const fParentOnly = makeMediaFile({ id: 2, filename: 'b.jpg', folder_id: 1, tags: [badge(1)] });
+    const fOther = makeMediaFile({ id: 3, filename: 'c.jpg', folder_id: 2, tags: [badge(3)] });
+    const fExcluded = makeMediaFile({ id: 4, filename: 'd.jpg', folder_id: 1, tags: [badge(2, 1), badge(5, 4)] });
+    const fUntagged = makeMediaFile({ id: 5, filename: 'e.jpg', folder_id: 1, tags: [] });
+
+    const recAndMatcher = buildGalleryFilterMatcher(
+      { ...DEFAULT_QUERY, includeTagIds: [1], excludeTagIds: [4], recursive: true, favoriteOnly: true, folderId: 1 },
+      tags
+    );
+    expect(matchesGalleryFilter(fChild, recAndMatcher)).toBe(true);
+    expect(matchesGalleryFilter(fParentOnly, recAndMatcher)).toBe(false); // not favorite
+    expect(matchesGalleryFilter(fExcluded, recAndMatcher)).toBe(false); // excluded descendant
+
+    const nonRecMatcher = buildGalleryFilterMatcher(
+      { ...DEFAULT_QUERY, includeTagIds: [1], recursive: false },
+      tags
+    );
+    expect(matchesGalleryFilter(fChild, nonRecMatcher)).toBe(false);
+    expect(matchesGalleryFilter(fParentOnly, nonRecMatcher)).toBe(true);
+
+    const orMatcher = buildGalleryFilterMatcher(
+      { ...DEFAULT_QUERY, includeTagIds: [1, 3], includeMode: 'OR', recursive: true },
+      tags
+    );
+    expect(matchesGalleryFilter(fChild, orMatcher)).toBe(true);
+    expect(matchesGalleryFilter(fOther, orMatcher)).toBe(true);
+    expect(matchesGalleryFilter(fUntagged, orMatcher)).toBe(false);
+
+    const untaggedMatcher = buildGalleryFilterMatcher({ ...DEFAULT_QUERY, untaggedOnly: true }, tags);
+    expect(matchesGalleryFilter(fUntagged, untaggedMatcher)).toBe(true);
+    expect(matchesGalleryFilter(fParentOnly, untaggedMatcher)).toBe(false);
+  });
+
+  it('matches AI predictive search exclusions including untagged, includeAlreadyTagged=false, explicit -tag, and deep exclusive siblings', () => {
+    const tags: TagItem[] = [
+      { ...makeTag(1, 'MediaType', null), is_category: 1, is_exclusive: 1 },
+      { ...makeTag(2, 'PhotoGroup', 1), is_category: 1 },
+      makeTag(3, 'Portrait', 2),
+      { ...makeTag(4, 'IllustGroup', 1), is_category: 1 },
+      makeTag(5, 'AnimeStyle', 4),
+      makeTag(6, 'ExcludedRoot', null),
+      makeTag(7, 'ExcludedLeaf', 6),
+    ];
+    const badge = (id: number, parent_id: number | null = null): FileTagBadge => ({
+      id,
+      name: `t${id}`,
+      color: '#3b82f6',
+      parent_id,
+    });
+
+    const fUntagged = makeMediaFile({ id: 1, filename: 'u.jpg', tags: [] });
+    const fPortrait = makeMediaFile({ id: 2, filename: 'p.jpg', tags: [badge(3, 2)] });
+    const fAnime = makeMediaFile({ id: 3, filename: 'a.jpg', tags: [badge(5, 4)] });
+    const fBoth = makeMediaFile({ id: 4, filename: 'both.jpg', tags: [badge(3, 2), badge(5, 4)] });
+    const fNeg = makeMediaFile({ id: 5, filename: 'neg.jpg', tags: [badge(7, 6)] });
+
+    const aiMatcher = buildGalleryFilterMatcher(DEFAULT_QUERY, tags, {
+      active: true,
+      untaggedOnly: false,
+      includeAlreadyTagged: false,
+      matchedTagIds: [3],
+      explicitNegativeTagIds: [6],
+    });
+    expect(matchesGalleryFilter(fUntagged, aiMatcher)).toBe(true);
+    expect(matchesGalleryFilter(fPortrait, aiMatcher)).toBe(false); // already matched tag excluded
+    expect(matchesGalleryFilter(fAnime, aiMatcher)).toBe(false); // deep exclusive sibling excluded
+    expect(matchesGalleryFilter(fNeg, aiMatcher)).toBe(false); // explicit -tag excluded
+
+    // When includeAlreadyTagged=true, matched positive tag overrides exclusive sibling exclusion
+    const aiIncludeMatcher = buildGalleryFilterMatcher(DEFAULT_QUERY, tags, {
+      active: true,
+      untaggedOnly: false,
+      includeAlreadyTagged: true,
+      matchedTagIds: [3],
+      explicitNegativeTagIds: [6],
+    });
+    expect(matchesGalleryFilter(fPortrait, aiIncludeMatcher)).toBe(true);
+    expect(matchesGalleryFilter(fAnime, aiIncludeMatcher)).toBe(false);
+    expect(matchesGalleryFilter(fBoth, aiIncludeMatcher)).toBe(true);
+    expect(matchesGalleryFilter(fNeg, aiIncludeMatcher)).toBe(false);
+
+    const aiUntaggedMatcher = buildGalleryFilterMatcher(DEFAULT_QUERY, tags, {
+      active: true,
+      untaggedOnly: true,
+      includeAlreadyTagged: true,
+      matchedTagIds: [3],
+      explicitNegativeTagIds: [],
+    });
+    expect(matchesGalleryFilter(fUntagged, aiUntaggedMatcher)).toBe(true);
+    expect(matchesGalleryFilter(fPortrait, aiUntaggedMatcher)).toBe(false);
+  });
+
+  it('pins selected items while filtering and cleans up only non-matching deselected items', () => {
+    const tags: TagItem[] = [
+      { ...makeTag(1, 'ExclusiveRoot', null), is_category: 1, is_exclusive: 1 },
+      makeTag(2, 'Matched', 1),
+      makeTag(3, 'Sibling', 1),
+    ];
+    const badge = (id: number, parent_id: number | null = null): FileTagBadge => ({
+      id,
+      name: `t${id}`,
+      color: '#3b82f6',
+      parent_id,
+    });
+
+    const matcher = buildGalleryFilterMatcher(DEFAULT_QUERY, tags, {
+      active: true,
+      untaggedOnly: false,
+      includeAlreadyTagged: false,
+      matchedTagIds: [2],
+      explicitNegativeTagIds: [],
+    });
+
+    const fKeep = makeMediaFile({ id: 1, filename: 'keep.jpg', tags: [] });
+    const fSelectedSibling = makeMediaFile({ id: 2, filename: 'sel_sib.jpg', tags: [badge(3, 1)] });
+    const fUnselectedSibling = makeMediaFile({ id: 3, filename: 'unsel_sib.jpg', tags: [badge(3, 1)] });
+    const fSelectedMatched = makeMediaFile({ id: 4, filename: 'sel_match.jpg', tags: [badge(2, 1)] });
+    const items = [fKeep, fSelectedSibling, fUnselectedSibling, fSelectedMatched];
+
+    const pinned = filterGalleryItemsWithSelectionPin(items, matcher, new Set([2, 4]));
+    expect(pinned.map((f) => f.id)).toEqual([1, 2, 4]);
+
+    // Nothing removed when deselecting a matching item -> preserves exact array reference
+    const noop = cleanupDeselectedItems(pinned, new Set([1]), matcher);
+    expect(noop.removedCount).toBe(0);
+    expect(noop.items).toBe(pinned);
+
+    // Removing the exclusive tag before deselecting keeps the item in the list
+    const fixedItems = pinned.map((f) => (f.id === 2 ? { ...f, tags: [] } : f));
+    const cleaned = cleanupDeselectedItems(fixedItems, new Set([2, 4]), matcher);
+    expect(cleaned.removedCount).toBe(1);
+    expect(cleaned.items.map((f) => f.id)).toEqual([1, 2]);
+  });
+
+  it('computes optimistic hierarchical tag updates with ancestor removal, descendant skip, and duplicate guard', () => {
+    const tags: TagItem[] = [
+      makeTag(1, 'Root'),
+      makeTag(2, 'Mid', 1),
+      makeTag(3, 'Leaf', 2),
+    ];
+    const tagById = new Map(tags.map((t) => [t.id, t]));
+    const badge = (t: TagItem): FileTagBadge => ({
+      id: t.id,
+      name: t.name,
+      color: t.color,
+      parent_id: t.parent_id,
+    });
+
+    // Adding Mid removes ancestor Root
+    const addMid = computeOptimisticNextTags({
+      currentTags: [badge(tags[0])],
+      tagId: 2,
+      tagObj: tagById.get(2),
+      action: 'add',
+      ancestorSet: new Set([1]),
+      descendantSet: new Set([3]),
+    });
+    expect(addMid.added).toBe(true);
+    expect(addMid.skipped).toBe(false);
+    expect(addMid.removedAncestorIds).toEqual([1]);
+    expect(addMid.nextTags.map((t) => t.id)).toEqual([2]);
+
+    // Adding Mid when Leaf exists skips cleanly
+    const skipMid = computeOptimisticNextTags({
+      currentTags: [badge(tags[2])],
+      tagId: 2,
+      tagObj: tagById.get(2),
+      action: 'add',
+      ancestorSet: new Set([1]),
+      descendantSet: new Set([3]),
+    });
+    expect(skipMid.added).toBe(false);
+    expect(skipMid.skipped).toBe(true);
+    expect(skipMid.nextTags.map((t) => t.id)).toEqual([3]);
+
+    // Adding already-attached tag is a no-op
+    const dupAdd = computeOptimisticNextTags({
+      currentTags: [badge(tags[1])],
+      tagId: 2,
+      tagObj: tagById.get(2),
+      action: 'add',
+      ancestorSet: new Set([1]),
+      descendantSet: new Set([3]),
+    });
+    expect(dupAdd.added).toBe(false);
+    expect(dupAdd.skipped).toBe(false);
+    expect(dupAdd.nextTags.map((t) => t.id)).toEqual([2]);
+
+    // Removing Mid strips it
+    const removed = computeOptimisticNextTags({
+      currentTags: [badge(tags[1])],
+      tagId: 2,
+      tagObj: tagById.get(2),
+      action: 'remove',
+      ancestorSet: new Set(),
+      descendantSet: new Set(),
+    });
+    expect(removed.nextTags).toEqual([]);
+  });
+
+  it('computes rotation-aware zoom pan bounds and clamps positions without -0', () => {
+    // 1000x667 in 1000x800 at 2.5x -> (2500-1000)/2 = 750, (1667.5-800)/2 = 433.75
+    const landscapeBounds = computeImageZoomPanBounds({
+      viewportWidth: 1000,
+      viewportHeight: 800,
+      imageWidth: 1000,
+      imageHeight: 667,
+      scale: 2.5,
+      rotation: 0,
+    });
+    expect(landscapeBounds).toEqual({ maxOffsetX: 750, maxOffsetY: 433.75 });
+    expect(clampImageZoomPosition(900, -500, landscapeBounds)).toEqual({
+      x: 750,
+      y: -433.75,
+    });
+
+    // Portrait on wide viewport: only vertical pan allowed
+    const portraitOnWide = computeImageZoomPanBounds({
+      viewportWidth: 1200,
+      viewportHeight: 800,
+      imageWidth: 300,
+      imageHeight: 800,
+      scale: 2,
+    });
+    expect(portraitOnWide).toEqual({ maxOffsetX: 0, maxOffsetY: 400 });
+    const clampedPortrait = clampImageZoomPosition(-120, 250, portraitOnWide);
+    expect(clampedPortrait).toEqual({ x: 0, y: 250 });
+    expect(Object.is(clampedPortrait.x, 0)).toBe(true);
+
+    // Landscape on narrow viewport: only horizontal pan allowed
+    const landscapeOnNarrow = computeImageZoomPanBounds({
+      viewportWidth: 400,
+      viewportHeight: 800,
+      imageWidth: 400,
+      imageHeight: 100,
+      scale: 2.5,
+    });
+    expect(landscapeOnNarrow).toEqual({ maxOffsetX: 300, maxOffsetY: 0 });
+    const clampedLandscape = clampImageZoomPosition(-500, -80, landscapeOnNarrow);
+    expect(clampedLandscape).toEqual({ x: -300, y: 0 });
+    expect(Object.is(clampedLandscape.y, 0)).toBe(true);
+
+    // 90° and 270° rotations swap rendered image width and height
+    expect(
+      computeImageZoomPanBounds({
+        viewportWidth: 1200,
+        viewportHeight: 800,
+        imageWidth: 800,
+        imageHeight: 300,
+        scale: 2,
+        rotation: 90,
+      })
+    ).toEqual({ maxOffsetX: 0, maxOffsetY: 400 });
+    expect(
+      computeImageZoomPanBounds({
+        viewportWidth: 1200,
+        viewportHeight: 800,
+        imageWidth: 800,
+        imageHeight: 300,
+        scale: 2,
+        rotation: 270,
+      })
+    ).toEqual({ maxOffsetX: 0, maxOffsetY: 400 });
+
+    // Small image still fitting inside viewport after zoom
+    expect(
+      computeImageZoomPanBounds({
+        viewportWidth: 1000,
+        viewportHeight: 800,
+        imageWidth: 300,
+        imageHeight: 200,
+        scale: 2,
+      })
+    ).toEqual({ maxOffsetX: 0, maxOffsetY: 0 });
+
+    // scale <= 1 returns zero bounds; missing image size falls back to viewport size
+    expect(
+      computeImageZoomPanBounds({
+        viewportWidth: 1000,
+        viewportHeight: 800,
+        imageWidth: 1000,
+        imageHeight: 800,
+        scale: 1,
+      })
+    ).toEqual({ maxOffsetX: 0, maxOffsetY: 0 });
+    expect(
+      computeImageZoomPanBounds({
+        viewportWidth: 1000,
+        viewportHeight: 800,
+        scale: 2,
+      })
+    ).toEqual({ maxOffsetX: 500, maxOffsetY: 400 });
+  });
+
+  it('computes clamped double-tap zoom focus positions accurately', () => {
+    const anchorRect = { left: 100, top: 50, width: 1000, height: 800 };
+    const bounds = { maxOffsetX: 750, maxOffsetY: 433.75 };
+
+    // Center tap stays centered without -0
+    const center = computeDoubleTapZoomPosition({
+      clientX: 600,
+      clientY: 450,
+      anchorRect,
+      targetScale: 2.5,
+      bounds,
+    });
+    expect(center).toEqual({ x: 0, y: 0 });
+    expect(Object.is(center.x, 0)).toBe(true);
+    expect(Object.is(center.y, 0)).toBe(true);
+
+    // Slight upper-left tap shifts image down-right
+    expect(
+      computeDoubleTapZoomPosition({
+        clientX: 500,
+        clientY: 350,
+        anchorRect,
+        targetScale: 2.5,
+        bounds,
+      })
+    ).toEqual({ x: 150, y: 150 });
+
+    // Far bottom-right tap clamps cleanly to image bounds
+    expect(
+      computeDoubleTapZoomPosition({
+        clientX: 1100,
+        clientY: 850,
+        anchorRect,
+        targetScale: 2.5,
+        bounds,
+      })
+    ).toEqual({ x: -750, y: -433.75 });
+
+    // Scale <= 1 resets to origin
+    expect(
+      computeDoubleTapZoomPosition({
+        clientX: 200,
+        clientY: 100,
+        anchorRect,
+        targetScale: 1,
+        bounds,
+      })
+    ).toEqual({ x: 0, y: 0 });
+  });
+
+  it('distinguishes pure taps from pan/round-trip gestures and controls', () => {
+    expect(
+      isZoomPanGestureTap({
+        isControlTap: false,
+        hadMultiTouch: false,
+        maxTravel: 3,
+        absDeltaX: 2,
+        absDeltaY: 2,
+        durationMs: 120,
+      })
+    ).toBe(true);
+
+    // Back-and-forth drag with small net delta still fails tap check via maxTravel
+    expect(
+      isZoomPanGestureTap({
+        isControlTap: false,
+        hadMultiTouch: false,
+        maxTravel: 18,
+        absDeltaX: 1,
+        absDeltaY: 1,
+        durationMs: 180,
+      })
+    ).toBe(false);
+
+    expect(
+      isZoomPanGestureTap({
+        isControlTap: false,
+        hadMultiTouch: true,
+        maxTravel: 2,
+        absDeltaX: 1,
+        absDeltaY: 1,
+        durationMs: 100,
+      })
+    ).toBe(false);
+
+    expect(
+      isZoomPanGestureTap({
+        isControlTap: true,
+        hadMultiTouch: false,
+        maxTravel: 0,
+        absDeltaX: 0,
+        absDeltaY: 0,
+        durationMs: 80,
+      })
+    ).toBe(false);
+
+    expect(
+      isZoomPanGestureTap({
+        isControlTap: false,
+        hadMultiTouch: false,
+        maxTravel: 2,
+        absDeltaX: 1,
+        absDeltaY: 1,
+        durationMs: 320,
+      })
+    ).toBe(false);
+  });
+
+  it('suppresses only synthetic dblclick immediately following a drag', () => {
+    expect(
+      resolveNextDoubleClickSuppression({
+        prevClickWasDrag: false,
+        currentWasDrag: true,
+        elapsedSinceLastDragMs: Infinity,
+      })
+    ).toEqual({ suppressDoubleClick: true, nextPrevClickWasDrag: true });
+
+    expect(
+      resolveNextDoubleClickSuppression({
+        prevClickWasDrag: true,
+        currentWasDrag: false,
+        elapsedSinceLastDragMs: 220,
+      })
+    ).toEqual({ suppressDoubleClick: true, nextPrevClickWasDrag: false });
+
+    expect(
+      resolveNextDoubleClickSuppression({
+        prevClickWasDrag: false,
+        currentWasDrag: false,
+        elapsedSinceLastDragMs: 280,
+      })
+    ).toEqual({ suppressDoubleClick: false, nextPrevClickWasDrag: false });
+
+    expect(
+      resolveNextDoubleClickSuppression({
+        prevClickWasDrag: true,
+        currentWasDrag: false,
+        elapsedSinceLastDragMs: 650,
+      })
+    ).toEqual({ suppressDoubleClick: false, nextPrevClickWasDrag: false });
+  });
+
+  it('finds virtual row indices across flat rows, bookshelf headers, and collapsed stacks', () => {
+    const flatRows: VirtualRowSearchEntry[] = [
+      { type: 'items', items: [{ id: 1, stack_id: null }, { id: 2, stack_id: null }] },
+      { type: 'items', items: [{ id: 3, stack_id: 100 }, { id: 4, stack_id: null }] },
+    ];
+    expect(findVirtualRowIndexForMedia(flatRows, { id: 4 })).toBe(1);
+    // Non-cover stack sibling falls back to matching stack_id row
+    expect(findVirtualRowIndexForMedia(flatRows, { id: 99, stackId: 100 })).toBe(1);
+    expect(findVirtualRowIndexForMedia(flatRows, { id: 999, stackId: 200 })).toBe(-1);
+    expect(findVirtualRowIndexForMedia(flatRows, null)).toBe(-1);
+
+    const bookshelfRows: VirtualRowSearchEntry[] = [
+      { type: 'header' },
+      { type: 'items', items: [{ id: 10, stack_id: null }] },
+      { type: 'header' },
+      { type: 'items', items: [{ id: 20, stack_id: null }, { id: 21, stack_id: 50 }] },
+    ];
+    expect(findVirtualRowIndexForMedia(bookshelfRows, { id: 10 })).toBe(1);
+    expect(findVirtualRowIndexForMedia(bookshelfRows, { id: 21 })).toBe(3);
+    expect(findVirtualRowIndexForMedia(bookshelfRows, { id: 22, stackId: 50 })).toBe(3);
+  });
+
+  it('checks whether a virtual row is fully visible in the viewport', () => {
+    // Fully visible
+    expect(
+      isVirtualRowVisibleInViewport({
+        rowStart: 200,
+        rowEnd: 400,
+        scrollTop: 100,
+        viewportHeight: 600,
+      })
+    ).toBe(true);
+
+    // Clipped at top or bottom, or completely offscreen
+    expect(
+      isVirtualRowVisibleInViewport({
+        rowStart: 80,
+        rowEnd: 280,
+        scrollTop: 100,
+        viewportHeight: 600,
+      })
+    ).toBe(false);
+    expect(
+      isVirtualRowVisibleInViewport({
+        rowStart: 550,
+        rowEnd: 750,
+        scrollTop: 100,
+        viewportHeight: 600,
+      })
+    ).toBe(false);
+    expect(
+      isVirtualRowVisibleInViewport({
+        rowStart: 1200,
+        rowEnd: 1400,
+        scrollTop: 100,
+        viewportHeight: 600,
+      })
+    ).toBe(false);
+
+    // Row taller than viewport is visible when it covers viewport center
+    expect(
+      isVirtualRowVisibleInViewport({
+        rowStart: 50,
+        rowEnd: 950,
+        scrollTop: 100,
+        viewportHeight: 600,
+      })
+    ).toBe(true);
+    expect(
+      isVirtualRowVisibleInViewport({
+        rowStart: 450,
+        rowEnd: 1200,
+        scrollTop: 100,
+        viewportHeight: 600,
+      })
+    ).toBe(false);
+
+    // Invalid viewport height returns false
+    expect(
+      isVirtualRowVisibleInViewport({
+        rowStart: 0,
+        rowEnd: 100,
+        scrollTop: 0,
+        viewportHeight: 0,
+      })
+    ).toBe(false);
+  });
+
+  it('sorts upload files naturally and stabilizes timestamps to preserve sequence order', () => {
+    expect(compareFilenamesNatural('1.png', '2.png', 'en')).toBeLessThan(0);
+    expect(compareFilenamesNatural('2.png', '10.png', 'en')).toBeLessThan(0);
+    expect(compareFilenamesNatural('img_02.jpg', 'img_10.jpg', 'en')).toBeLessThan(0);
+
+    // Simulated Windows Explorer drag-and-drop starting from #8 with identical timestamps
+    const sameTs = Date.UTC(2025, 0, 10, 12, 0, 0);
+    const dndSameTs = [8, 9, 10, 1, 2, 3, 4, 5, 6, 7].map((n) => ({
+      name: `page_${n}.jpg`,
+      lastModified: sameTs,
+    }));
+    expect(sortUploadFiles(dndSameTs, 'date-asc', 'en').map((f) => f.name)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `page_${n}.jpg`)
+    );
+    expect(sortUploadFiles(dndSameTs, 'name-desc', 'en').map((f) => f.name)[0]).toBe('page_10.jpg');
+    expect(sortUploadFiles(dndSameTs, 'original', 'en').map((f) => f.name)[0]).toBe('page_8.jpg');
+
+    // Mixed timestamps: date takes priority, ties broken naturally by filename
+    const mixed = [
+      { name: '10.jpg', lastModified: sameTs },
+      { name: '2.jpg', lastModified: sameTs },
+      { name: 'early.jpg', lastModified: sameTs - 5000 },
+      { name: 'late.jpg', lastModified: sameTs + 5000 },
+    ];
+    expect(sortUploadFiles(mixed, 'date-asc', 'en').map((f) => f.name)).toEqual([
+      'early.jpg',
+      '2.jpg',
+      '10.jpg',
+      'late.jpg',
+    ]);
+    expect(sortUploadFiles(mixed, 'date-desc', 'en').map((f) => f.name)).toEqual([
+      'late.jpg',
+      '10.jpg',
+      '2.jpg',
+      'early.jpg',
+    ]);
+    expect(sortUploadFiles(mixed, 'name-asc', 'en').map((f) => f.name)).toEqual([
+      '2.jpg',
+      '10.jpg',
+      'early.jpg',
+      'late.jpg',
+    ]);
+
+    // Single file keeps EXIF priority (preferClientLastModified=false)
+    const single = prepareUploadBatch([{ name: 'only.jpg', lastModified: sameTs }]);
+    expect(single).toEqual([
+      {
+        file: { name: 'only.jpg', lastModified: sameTs },
+        effectiveLastModifiedMs: sameTs,
+        preferClientLastModified: false,
+      },
+    ]);
+
+    // Multi-file ascending with identical timestamps near nowMs -> strictly increasing without overflowing nowMs
+    const nowMs = sameTs + 1;
+    const ascNearNow = prepareUploadBatch(
+      [
+        { name: '3.jpg', lastModified: sameTs },
+        { name: '1.jpg', lastModified: sameTs },
+        { name: '2.jpg', lastModified: sameTs },
+      ],
+      { sortMode: 'date-asc', stabilizeTimestamps: true, timestampDirection: 'asc', locale: 'en', nowMs }
+    );
+    expect(ascNearNow.map((p) => p.file.name)).toEqual(['1.jpg', '2.jpg', '3.jpg']);
+    expect(ascNearNow.every((p) => p.preferClientLastModified)).toBe(true);
+    expect(ascNearNow[0].effectiveLastModifiedMs!).toBeLessThan(ascNearNow[1].effectiveLastModifiedMs!);
+    expect(ascNearNow[1].effectiveLastModifiedMs!).toBeLessThan(ascNearNow[2].effectiveLastModifiedMs!);
+    expect(ascNearNow[2].effectiveLastModifiedMs!).toBeLessThanOrEqual(nowMs);
+
+    // Already strictly ascending timestamps remain unchanged
+    const alreadyAsc = prepareUploadBatch(
+      [
+        { name: 'b.jpg', lastModified: sameTs + 1000 },
+        { name: 'a.jpg', lastModified: sameTs },
+      ],
+      { sortMode: 'date-asc', stabilizeTimestamps: true, timestampDirection: 'asc', nowMs: sameTs + 5000 }
+    );
+    expect(alreadyAsc.map((p) => p.effectiveLastModifiedMs)).toEqual([sameTs, sameTs + 1000]);
+
+    // Multi-file descending direction makes 1->2->3 appear first in newest-first (DESC) sort
+    const descSeq = prepareUploadBatch(
+      [
+        { name: '1.jpg', lastModified: sameTs },
+        { name: '2.jpg', lastModified: sameTs + 1000 },
+        { name: '3.jpg', lastModified: sameTs + 2000 },
+      ],
+      { sortMode: 'name-asc', stabilizeTimestamps: true, timestampDirection: 'desc', locale: 'en', nowMs: sameTs + 5000 }
+    );
+    expect(descSeq.map((p) => p.file.name)).toEqual(['1.jpg', '2.jpg', '3.jpg']);
+    expect(descSeq.map((p) => p.effectiveLastModifiedMs)).toEqual([
+      sameTs + 2000,
+      sameTs + 1999,
+      sameTs + 1998,
+    ]);
+    expect(descSeq.every((p) => p.preferClientLastModified)).toBe(true);
+
+    // Disabled stabilization preserves original timestamps and EXIF priority
+    const unstabilized = prepareUploadBatch(
+      [
+        { name: '2.jpg', lastModified: sameTs },
+        { name: '1.jpg', lastModified: sameTs },
+      ],
+      { sortMode: 'date-asc', stabilizeTimestamps: false, locale: 'en' }
+    );
+    expect(unstabilized.map((p) => p.file.name)).toEqual(['1.jpg', '2.jpg']);
+    expect(unstabilized.every((p) => !p.preferClientLastModified)).toBe(true);
+    expect(unstabilized.map((p) => p.effectiveLastModifiedMs)).toEqual([sameTs, sameTs]);
+
+    // Upload order preferences normalization
+    expect(normalizeUploadOrderPrefs(null)).toEqual(DEFAULT_UPLOAD_ORDER_PREFS);
+    expect(
+      normalizeUploadOrderPrefs({
+        sortMode: 'name-asc',
+        stabilizeTimestamps: false,
+        timestampDirection: 'desc',
+      })
+    ).toEqual({
+      sortMode: 'name-asc',
+      stabilizeTimestamps: false,
+      timestampDirection: 'desc',
+    });
+    expect(
+      normalizeUploadOrderPrefs({
+        sortMode: 'invalid-mode',
+        stabilizeTimestamps: 'yes',
+        timestampDirection: 'sideways',
+      })
+    ).toEqual(DEFAULT_UPLOAD_ORDER_PREFS);
   });
 });

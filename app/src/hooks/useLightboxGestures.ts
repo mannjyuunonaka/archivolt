@@ -131,6 +131,114 @@ export const resolveVideoDoubleTapSeekDelta = (options: {
   return null;
 };
 
+export interface ZoomPanRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface ZoomPanBounds {
+  maxOffsetX: number;
+  maxOffsetY: number;
+}
+
+export function computeImageZoomPanBounds(options: {
+  viewportWidth: number;
+  viewportHeight: number;
+  imageWidth?: number;
+  imageHeight?: number;
+  scale: number;
+  rotation?: number;
+}): ZoomPanBounds {
+  const { viewportWidth, viewportHeight, imageWidth, imageHeight, scale, rotation = 0 } = options;
+  if (scale <= 1.0 || viewportWidth <= 0 || viewportHeight <= 0) {
+    return { maxOffsetX: 0, maxOffsetY: 0 };
+  }
+  const isQuarterTurn = Math.abs(rotation) % 180 !== 0;
+  const hasImageSize =
+    typeof imageWidth === 'number' &&
+    imageWidth > 0 &&
+    typeof imageHeight === 'number' &&
+    imageHeight > 0;
+  const baseWidth = hasImageSize ? (isQuarterTurn ? imageHeight! : imageWidth!) : viewportWidth;
+  const baseHeight = hasImageSize ? (isQuarterTurn ? imageWidth! : imageHeight!) : viewportHeight;
+  const maxOffsetX = Math.max(0, (baseWidth * scale - viewportWidth) / 2);
+  const maxOffsetY = Math.max(0, (baseHeight * scale - viewportHeight) / 2);
+  return {
+    maxOffsetX: maxOffsetX === 0 ? 0 : maxOffsetX,
+    maxOffsetY: maxOffsetY === 0 ? 0 : maxOffsetY,
+  };
+}
+
+export function clampImageZoomPosition(
+  x: number,
+  y: number,
+  bounds: ZoomPanBounds
+): { x: number; y: number } {
+  const clampedX = Math.max(-bounds.maxOffsetX, Math.min(bounds.maxOffsetX, x));
+  const clampedY = Math.max(-bounds.maxOffsetY, Math.min(bounds.maxOffsetY, y));
+  return {
+    x: clampedX === 0 ? 0 : clampedX,
+    y: clampedY === 0 ? 0 : clampedY,
+  };
+}
+
+export function computeDoubleTapZoomPosition(options: {
+  clientX: number;
+  clientY: number;
+  anchorRect: ZoomPanRect;
+  targetScale: number;
+  bounds: ZoomPanBounds;
+}): { x: number; y: number } {
+  const { clientX, clientY, anchorRect, targetScale, bounds } = options;
+  if (targetScale <= 1.0) {
+    return { x: 0, y: 0 };
+  }
+  const cx = anchorRect.left + anchorRect.width / 2;
+  const cy = anchorRect.top + anchorRect.height / 2;
+  const dx = clientX - cx;
+  const dy = clientY - cy;
+  return clampImageZoomPosition(-dx * (targetScale - 1), -dy * (targetScale - 1), bounds);
+}
+
+export function isZoomPanGestureTap(options: {
+  isControlTap: boolean;
+  hadMultiTouch: boolean;
+  maxTravel: number;
+  absDeltaX: number;
+  absDeltaY: number;
+  durationMs: number;
+}): boolean {
+  const { isControlTap, hadMultiTouch, maxTravel, absDeltaX, absDeltaY, durationMs } = options;
+  if (isControlTap || hadMultiTouch) return false;
+  return maxTravel < 10 && absDeltaX < 12 && absDeltaY < 12 && durationMs < 320;
+}
+
+export function resolveNextDoubleClickSuppression(options: {
+  prevClickWasDrag: boolean;
+  currentWasDrag: boolean;
+  elapsedSinceLastDragMs: number;
+}): { suppressDoubleClick: boolean; nextPrevClickWasDrag: boolean } {
+  const { prevClickWasDrag, currentWasDrag, elapsedSinceLastDragMs } = options;
+  if (currentWasDrag) {
+    return { suppressDoubleClick: true, nextPrevClickWasDrag: true };
+  }
+  if (prevClickWasDrag && elapsedSinceLastDragMs < 600) {
+    return { suppressDoubleClick: true, nextPrevClickWasDrag: false };
+  }
+  return { suppressDoubleClick: false, nextPrevClickWasDrag: false };
+}
+
+const ZOOM_TRANSITION = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
+
+const isInteractiveGestureTarget = (target: EventTarget | null): boolean =>
+  Boolean(
+    (target as HTMLElement | null)?.closest?.(
+      'button, input, textarea, select, a, [data-no-swipe]'
+    )
+  );
+
 /**
  * MediaLightbox 用の 60/120fps GPU直接更新型タッチ/ピンチズーム/スワイプ/ホイール操作フック
  */
@@ -157,6 +265,13 @@ export function useLightboxGestures({
   const [scale, setScale] = useState<number>(1);
   const [position, setPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isTouching, setIsTouching] = useState<boolean>(false);
+  const [isZoomPanning, setIsZoomPanning] = useState<boolean>(false);
+
+  const isImageZoomable = Boolean(
+    file?.media_type === 'image' &&
+      !isVideoPlayback &&
+      !(isStackExpanded && isVerticalScrollMode)
+  );
 
   const mediaStageRef = useRef<HTMLDivElement | null>(null);
   const imageStageRef = useRef<HTMLDivElement | null>(null);
@@ -218,19 +333,33 @@ export function useLightboxGestures({
 
   const mouseDragRef = useRef<{
     isDown: boolean;
+    mode: 'carousel' | 'pan';
     startX: number;
     startY: number;
     startTime: number;
+    initialPos: { x: number; y: number };
     hasMoved: boolean;
     lockedAxis: 'x' | 'y' | null;
   }>({
     isDown: false,
+    mode: 'carousel',
     startX: 0,
     startY: 0,
     startTime: 0,
+    initialPos: { x: 0, y: 0 },
     hasMoved: false,
     lockedAxis: null,
   });
+
+  const touchMaxTravelRef = useRef<number>(0);
+  const touchHadMultiTouchRef = useRef<boolean>(false);
+  const isZoomTouchPanActiveRef = useRef<boolean>(false);
+  const prevClickWasDragRef = useRef<boolean>(false);
+  const lastDragEndTimeRef = useRef<number>(0);
+  const suppressNextDblClickRef = useRef<boolean>(false);
+  const windowMouseCleanupRef = useRef<(() => void) | null>(null);
+  const processMouseMoveRef = useRef<(e: MouseEvent) => void>(() => {});
+  const finishMouseDragRef = useRef<() => void>(() => {});
 
   const touchRef = useRef({
     startX: 0,
@@ -265,29 +394,74 @@ export function useLightboxGestures({
     isMultiTouch: false,
   });
 
-  const clampZoomPosition = useCallback((x: number, y: number, targetScale: number) => {
-    const rect = imageStageRef.current?.getBoundingClientRect();
-    if (!rect || targetScale <= 1.0) {
-      return { x: 0, y: 0 };
-    }
-    const maxOffsetX = (rect.width * (targetScale - 1)) / 2 + 48;
-    const maxOffsetY = (rect.height * (targetScale - 1)) / 2 + 48;
-    return {
-      x: Math.max(-maxOffsetX, Math.min(maxOffsetX, x)),
-      y: Math.max(-maxOffsetY, Math.min(maxOffsetY, y)),
-    };
+  const getZoomViewportRect = useCallback(
+    () =>
+      carouselTrackRef.current?.getBoundingClientRect() ??
+      imageStageRef.current?.getBoundingClientRect() ??
+      null,
+    []
+  );
+
+  const getZoomPanBounds = useCallback(
+    (targetScale: number): ZoomPanBounds => {
+      const rect = getZoomViewportRect();
+      if (!rect || targetScale <= 1.0) {
+        return { maxOffsetX: 0, maxOffsetY: 0 };
+      }
+      const img = zoomImgRef.current;
+      return computeImageZoomPanBounds({
+        viewportWidth: rect.width,
+        viewportHeight: rect.height,
+        imageWidth: img?.offsetWidth,
+        imageHeight: img?.offsetHeight,
+        scale: targetScale,
+        rotation: localRotationRef.current,
+      });
+    },
+    [getZoomViewportRect]
+  );
+
+  const clampZoomPosition = useCallback(
+    (x: number, y: number, targetScale: number) =>
+      clampImageZoomPosition(x, y, getZoomPanBounds(targetScale)),
+    [getZoomPanBounds]
+  );
+
+  const applyZoomDomStyle = useCallback((withTransition: boolean) => {
+    const img = zoomImgRef.current;
+    if (!img) return;
+    img.style.transition = withTransition ? ZOOM_TRANSITION : 'none';
+    img.style.transform = `translate3d(${livePosRef.current.x}px, ${livePosRef.current.y}px, 0) scale(${liveScaleRef.current}) rotate(${localRotationRef.current}deg)`;
   }, []);
 
   const scheduleZoomTransform = useCallback(() => {
     if (zoomRafRef.current !== null) return;
     zoomRafRef.current = requestAnimationFrame(() => {
       zoomRafRef.current = null;
-      const img = zoomImgRef.current;
-      if (!img) return;
-      img.style.transition = 'none';
-      img.style.transform = `translate3d(${livePosRef.current.x}px, ${livePosRef.current.y}px, 0) scale(${liveScaleRef.current}) rotate(${localRotationRef.current}deg)`;
+      applyZoomDomStyle(false);
     });
+  }, [applyZoomDomStyle]);
+
+  const detachWindowMouseListeners = useCallback(() => {
+    if (windowMouseCleanupRef.current) {
+      windowMouseCleanupRef.current();
+      windowMouseCleanupRef.current = null;
+    }
   }, []);
+
+  const attachWindowMouseListeners = useCallback(() => {
+    detachWindowMouseListeners();
+    const handleMove = (ev: MouseEvent) => processMouseMoveRef.current(ev);
+    const handleEnd = () => finishMouseDragRef.current();
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleEnd);
+    window.addEventListener('blur', handleEnd);
+    windowMouseCleanupRef.current = () => {
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleEnd);
+      window.removeEventListener('blur', handleEnd);
+    };
+  }, [detachWindowMouseListeners]);
 
   const scheduleCarouselTransform = useCallback(() => {
     if (swipeRafRef.current !== null) return;
@@ -324,28 +498,43 @@ export function useLightboxGestures({
 
   const resetZoom = useCallback(() => {
     cancelPendingRafs();
+    detachWindowMouseListeners();
+    mouseDragRef.current.isDown = false;
+    mouseDragRef.current.hasMoved = false;
+    setIsZoomPanning(false);
     liveScaleRef.current = 1;
     livePosRef.current = { x: 0, y: 0 };
+    applyZoomDomStyle(true);
     setScale(1);
     setPosition({ x: 0, y: 0 });
-  }, [cancelPendingRafs]);
+  }, [applyZoomDomStyle, cancelPendingRafs, detachWindowMouseListeners]);
 
   useEffect(() => {
     return () => {
       if (swipeNavTimerRef.current !== null) {
         window.clearTimeout(swipeNavTimerRef.current);
       }
+      detachWindowMouseListeners();
       clearVideoTapTimer();
       cancelPendingRafs();
     };
-  }, [cancelPendingRafs, clearVideoTapTimer]);
+  }, [cancelPendingRafs, clearVideoTapTimer, detachWindowMouseListeners]);
 
   useLayoutEffect(() => {
     if (swipeNavTimerRef.current !== null) {
       window.clearTimeout(swipeNavTimerRef.current);
       swipeNavTimerRef.current = null;
     }
+    detachWindowMouseListeners();
     cancelPendingRafs();
+    mouseDragRef.current.isDown = false;
+    mouseDragRef.current.hasMoved = false;
+    setIsZoomPanning(false);
+    isZoomTouchPanActiveRef.current = false;
+    touchMaxTravelRef.current = 0;
+    touchHadMultiTouchRef.current = false;
+    prevClickWasDragRef.current = false;
+    suppressNextDblClickRef.current = false;
     liveScaleRef.current = 1;
     livePosRef.current = { x: 0, y: 0 };
     setScale(1);
@@ -358,7 +547,40 @@ export function useLightboxGestures({
     currentSwipeOffsetRef.current = 0;
     isSwipeTrackActiveRef.current = false;
     isSwipeNavigatingRef.current = false;
-  }, [file?.id, cancelPendingRafs]);
+  }, [file?.id, cancelPendingRafs, detachWindowMouseListeners]);
+
+  useEffect(() => {
+    if (!isImageZoomable && (liveScaleRef.current > 1.05 || scale > 1.05)) {
+      resetZoom();
+    }
+  }, [isImageZoomable, resetZoom, scale]);
+
+  useEffect(() => {
+    const reclampIfZoomed = () => {
+      if (liveScaleRef.current <= 1.05) return;
+      const clamped = clampZoomPosition(
+        livePosRef.current.x,
+        livePosRef.current.y,
+        liveScaleRef.current
+      );
+      if (clamped.x !== livePosRef.current.x || clamped.y !== livePosRef.current.y) {
+        livePosRef.current = clamped;
+        applyZoomDomStyle(false);
+        setPosition(clamped);
+      }
+    };
+
+    window.addEventListener('resize', reclampIfZoomed);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && imageStageRef.current) {
+      observer = new ResizeObserver(reclampIfZoomed);
+      observer.observe(imageStageRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', reclampIfZoomed);
+      observer?.disconnect();
+    };
+  }, [applyZoomDomStyle, clampZoomPosition, file?.id, isVideoPlayback]);
 
   useEffect(() => {
     clearVideoTapTimer();
@@ -481,8 +703,9 @@ export function useLightboxGestures({
     (e: React.TouchEvent) => {
       const target = e.target as HTMLElement | null;
       if (
-        target &&
-        (target.closest('.stack-sidebar-scroll') || target.closest('[data-stack-sidebar]'))
+        (target &&
+          (target.closest('.stack-sidebar-scroll') || target.closest('[data-stack-sidebar]'))) ||
+        isInteractiveGestureTarget(e.target)
       ) {
         isSwipingCancelledRef.current = true;
         touchRef.current.isTracking = false;
@@ -495,7 +718,7 @@ export function useLightboxGestures({
         return;
       }
 
-      if (file?.media_type === 'image' && e.touches.length === 2) {
+      if (isImageZoomable && e.touches.length === 2) {
         const t1 = e.touches[0];
         const t2 = e.touches[1];
         const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -507,12 +730,15 @@ export function useLightboxGestures({
         setIsTouching(true);
         touchRef.current.isMultiTouch = true;
         touchRef.current.isTracking = false;
+        touchHadMultiTouchRef.current = true;
+        touchMaxTravelRef.current = Infinity;
+        isZoomTouchPanActiveRef.current = false;
         isSwipingCancelledRef.current = true;
         isTouchMoved.current = true;
         return;
       }
 
-      if (file?.media_type === 'image' && e.touches.length === 1 && liveScaleRef.current > 1.05) {
+      if (isImageZoomable && e.touches.length === 1 && liveScaleRef.current > 1.05) {
         const startX = e.touches[0].clientX;
         const startY = e.touches[0].clientY;
         const now = Date.now();
@@ -521,17 +747,22 @@ export function useLightboxGestures({
         pinchRef.current.startX = startX;
         pinchRef.current.startY = startY;
         pinchRef.current.initialPos = { ...livePosRef.current };
-        setIsTouching(true);
+        touchMaxTravelRef.current = 0;
+        touchHadMultiTouchRef.current = false;
+        isZoomTouchPanActiveRef.current = false;
+        isTouchMoved.current = false;
         touchRef.current.isMultiTouch = false;
         touchRef.current.isTracking = false;
         isSwipingCancelledRef.current = true;
-        isTouchMoved.current = true;
         return;
       }
 
       if (e.touches.length !== 1) {
         touchRef.current.isMultiTouch = true;
         touchRef.current.isTracking = false;
+        touchHadMultiTouchRef.current = true;
+        touchMaxTravelRef.current = Infinity;
+        isZoomTouchPanActiveRef.current = false;
         isSwipingCancelledRef.current = true;
         isTouchMoved.current = true;
         return;
@@ -543,6 +774,9 @@ export function useLightboxGestures({
 
       touchStartPos.current = { x: startX, y: startY, time: now };
       lastTouchMovePos.current = { x: startX, y: startY };
+      touchMaxTravelRef.current = 0;
+      touchHadMultiTouchRef.current = false;
+      isZoomTouchPanActiveRef.current = false;
       isTouchMoved.current = false;
 
       touchStartXRef.current = startX;
@@ -567,7 +801,7 @@ export function useLightboxGestures({
         }
       }
     },
-    [file?.media_type, isBottomSheetOpen, prefs.swipeAxis]
+    [isBottomSheetOpen, isImageZoomable, prefs.swipeAxis]
   );
 
   const handleTouchMove = useCallback(
@@ -579,7 +813,9 @@ export function useLightboxGestures({
       }
 
       // 60/120fps Pinch Zoom via direct rAF GPU transform
-      if (file?.media_type === 'image' && e.touches.length === 2) {
+      if (isImageZoomable && e.touches.length === 2) {
+        touchHadMultiTouchRef.current = true;
+        touchMaxTravelRef.current = Infinity;
         isSwipingCancelledRef.current = true;
         isTouchMoved.current = true;
         const t1 = e.touches[0];
@@ -605,17 +841,27 @@ export function useLightboxGestures({
       }
 
       // 60/120fps Pan while zoomed via direct rAF GPU transform
-      if (file?.media_type === 'image' && e.touches.length === 1 && liveScaleRef.current > 1.05) {
+      if (isImageZoomable && e.touches.length === 1 && liveScaleRef.current > 1.05) {
         isSwipingCancelledRef.current = true;
-        isTouchMoved.current = true;
         if (touchRef.current.isMultiTouch) {
           touchRef.current.isMultiTouch = false;
           pinchRef.current.startX = e.touches[0].clientX;
           pinchRef.current.startY = e.touches[0].clientY;
           pinchRef.current.initialPos = { ...livePosRef.current };
+          isZoomTouchPanActiveRef.current = true;
         }
         const dx = e.touches[0].clientX - pinchRef.current.startX;
         const dy = e.touches[0].clientY - pinchRef.current.startY;
+        const travel = Math.hypot(dx, dy);
+        touchMaxTravelRef.current = Math.max(touchMaxTravelRef.current, travel);
+        if (!isZoomTouchPanActiveRef.current) {
+          if (travel <= 4) {
+            return;
+          }
+          isZoomTouchPanActiveRef.current = true;
+          isTouchMoved.current = true;
+          setIsTouching(true);
+        }
         livePosRef.current = clampZoomPosition(
           pinchRef.current.initialPos.x + dx,
           pinchRef.current.initialPos.y + dy,
@@ -628,6 +874,8 @@ export function useLightboxGestures({
       if (e.touches.length !== 1) {
         touchRef.current.isMultiTouch = true;
         touchRef.current.isTracking = false;
+        touchHadMultiTouchRef.current = true;
+        touchMaxTravelRef.current = Infinity;
         isSwipingCancelledRef.current = true;
         isTouchMoved.current = true;
         return;
@@ -641,6 +889,10 @@ export function useLightboxGestures({
       const deltaY = currentY - touchStartPos.current.y;
       const absDeltaX = Math.abs(deltaX);
       const absDeltaY = Math.abs(deltaY);
+      touchMaxTravelRef.current = Math.max(
+        touchMaxTravelRef.current,
+        Math.hypot(deltaX, deltaY)
+      );
 
       touchRef.current.diffX = deltaX;
       touchRef.current.diffY = deltaY;
@@ -650,8 +902,7 @@ export function useLightboxGestures({
       }
 
       if (
-        file?.media_type === 'image' &&
-        !(isStackExpanded && isVerticalScrollMode) &&
+        isImageZoomable &&
         liveScaleRef.current <= 1.05 &&
         !isSwipingCancelledRef.current &&
         !isSwipeNavigatingRef.current
@@ -718,8 +969,8 @@ export function useLightboxGestures({
     },
     [
       clampZoomPosition,
-      file?.media_type,
       isBottomSheetOpen,
+      isImageZoomable,
       isStackExpanded,
       isVerticalScrollMode,
       isVideoPlayback,
@@ -739,12 +990,22 @@ export function useLightboxGestures({
     lastVideoTapRef.current.time = 0;
     lastVideoTapRef.current.activeSeekChain = false;
     setIsTouching(false);
+    isZoomTouchPanActiveRef.current = false;
+    touchMaxTravelRef.current = 0;
+    touchHadMultiTouchRef.current = false;
     if (liveScaleRef.current < 1.05) {
       liveScaleRef.current = 1;
       livePosRef.current = { x: 0, y: 0 };
+      applyZoomDomStyle(false);
       setScale(1);
       setPosition({ x: 0, y: 0 });
     } else {
+      livePosRef.current = clampZoomPosition(
+        livePosRef.current.x,
+        livePosRef.current.y,
+        liveScaleRef.current
+      );
+      applyZoomDomStyle(false);
       setScale(liveScaleRef.current);
       setPosition({ ...livePosRef.current });
     }
@@ -759,7 +1020,7 @@ export function useLightboxGestures({
     touchRef.current.isTracking = false;
     isSwipingCancelledRef.current = true;
     isTouchMoved.current = true;
-  }, [cancelPendingRafs, clearVideoTapTimer]);
+  }, [applyZoomDomStyle, cancelPendingRafs, clampZoomPosition, clearVideoTapTimer]);
 
   const finishCarouselSwipe = useCallback(
     (durationMs: number) => {
@@ -856,52 +1117,82 @@ export function useLightboxGestures({
 
   const toggleDoubleTapZoom = useCallback(
     (clientX: number, clientY: number) => {
-      if (file?.media_type !== 'image') return;
+      if (!isImageZoomable) return;
       cancelPendingRafs();
       if (liveScaleRef.current > 1.05 || scale > 1.05) {
         liveScaleRef.current = 1;
         livePosRef.current = { x: 0, y: 0 };
+        applyZoomDomStyle(true);
         setScale(1);
         setPosition({ x: 0, y: 0 });
         return;
       }
       const targetScale = prefs.doubleTapZoomScale;
-      const rect = imageStageRef.current?.getBoundingClientRect();
-      if (rect) {
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.top + rect.height / 2;
-        const dx = clientX - cx;
-        const dy = clientY - cy;
-        const maxOffsetX = (rect.width * (targetScale - 1)) / 2;
-        const maxOffsetY = (rect.height * (targetScale - 1)) / 2;
-        const nextPos = {
-          x: Math.max(-maxOffsetX, Math.min(maxOffsetX, -dx * (targetScale - 1))),
-          y: Math.max(-maxOffsetY, Math.min(maxOffsetY, -dy * (targetScale - 1))),
-        };
-        liveScaleRef.current = targetScale;
-        livePosRef.current = nextPos;
-        setScale(targetScale);
-        setPosition(nextPos);
-      } else {
-        liveScaleRef.current = targetScale;
-        livePosRef.current = { x: 0, y: 0 };
-        setScale(targetScale);
-        setPosition({ x: 0, y: 0 });
-      }
+      const rect = getZoomViewportRect();
+      const bounds = getZoomPanBounds(targetScale);
+      const nextPos = rect
+        ? computeDoubleTapZoomPosition({
+            clientX,
+            clientY,
+            anchorRect: rect,
+            targetScale,
+            bounds,
+          })
+        : { x: 0, y: 0 };
+      liveScaleRef.current = targetScale;
+      livePosRef.current = nextPos;
+      applyZoomDomStyle(true);
+      setScale(targetScale);
+      setPosition(nextPos);
     },
-    [cancelPendingRafs, file?.media_type, prefs.doubleTapZoomScale, scale]
+    [
+      applyZoomDomStyle,
+      cancelPendingRafs,
+      getZoomPanBounds,
+      getZoomViewportRect,
+      isImageZoomable,
+      prefs.doubleTapZoomScale,
+      scale,
+    ]
   );
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent) => {
-      cancelPendingRafs();
-      setIsTouching(false);
-      lastTouchEndTimeRef.current = Date.now();
-
       if (isBottomSheetOpen) {
+        cancelPendingRafs();
+        setIsTouching(false);
+        isZoomTouchPanActiveRef.current = false;
         isSwipingCancelledRef.current = true;
         return;
       }
+
+      if (e.touches.length > 0) {
+        if (isImageZoomable && e.touches.length === 1 && liveScaleRef.current > 1.05) {
+          const remaining = e.touches[0];
+          pinchRef.current.startX = remaining.clientX;
+          pinchRef.current.startY = remaining.clientY;
+          pinchRef.current.initialPos = { ...livePosRef.current };
+          touchStartPos.current = {
+            x: remaining.clientX,
+            y: remaining.clientY,
+            time: Date.now(),
+          };
+          lastTouchMovePos.current = { x: remaining.clientX, y: remaining.clientY };
+          touchRef.current.isMultiTouch = false;
+          touchRef.current.isTracking = false;
+          isZoomTouchPanActiveRef.current = true;
+          touchHadMultiTouchRef.current = true;
+          touchMaxTravelRef.current = Infinity;
+          isSwipingCancelledRef.current = true;
+          isTouchMoved.current = true;
+        }
+        return;
+      }
+
+      cancelPendingRafs();
+      setIsTouching(false);
+      isZoomTouchPanActiveRef.current = false;
+      lastTouchEndTimeRef.current = Date.now();
 
       if (e.changedTouches.length === 0) {
         touchRef.current.isTracking = false;
@@ -1038,12 +1329,15 @@ export function useLightboxGestures({
         return;
       }
 
-      if (file?.media_type === 'image' && e.changedTouches.length === 1) {
-        const target = e.target as HTMLElement | null;
-        const isControlTap = Boolean(
-          target?.closest('button') || target?.closest('input') || target?.closest('[data-no-swipe]')
-        );
-        const isTap = !isControlTap && absDeltaX < 20 && absDeltaY < 20 && touchDuration < 320;
+      if (isImageZoomable && e.changedTouches.length === 1) {
+        const isTap = isZoomPanGestureTap({
+          isControlTap: isInteractiveGestureTarget(e.target),
+          hadMultiTouch: touchHadMultiTouchRef.current,
+          maxTravel: touchMaxTravelRef.current,
+          absDeltaX,
+          absDeltaY,
+          durationMs: touchDuration,
+        });
 
         if (isTap) {
           const now = Date.now();
@@ -1063,14 +1357,23 @@ export function useLightboxGestures({
           } else {
             lastTapRef.current = { time: now, x: touchEndX, y: touchEndY };
           }
+        } else {
+          lastTapRef.current = { time: 0, x: 0, y: 0 };
         }
 
         if (liveScaleRef.current < 1.05) {
           liveScaleRef.current = 1;
           livePosRef.current = { x: 0, y: 0 };
+          applyZoomDomStyle(false);
           setScale(1);
           setPosition({ x: 0, y: 0 });
         } else {
+          livePosRef.current = clampZoomPosition(
+            livePosRef.current.x,
+            livePosRef.current.y,
+            liveScaleRef.current
+          );
+          applyZoomDomStyle(false);
           setScale(liveScaleRef.current);
           setPosition({ ...livePosRef.current });
           isSwipingCancelledRef.current = true;
@@ -1099,8 +1402,7 @@ export function useLightboxGestures({
       touchRef.current.isTracking = false;
 
       if (
-        file?.media_type === 'image' &&
-        !(isStackExpanded && isVerticalScrollMode) &&
+        isImageZoomable &&
         liveScaleRef.current <= 1.05 &&
         isSwipeTrackActiveRef.current
       ) {
@@ -1111,7 +1413,7 @@ export function useLightboxGestures({
 
       if (touchDuration > 900) return;
 
-      if (file?.media_type === 'image') {
+      if (isImageZoomable) {
         const yPlan = resolveLightboxSwipePlan({
           axis: 'y',
           swipeAxis: prefs.swipeAxis,
@@ -1151,14 +1453,16 @@ export function useLightboxGestures({
       }
     },
     [
+      applyZoomDomStyle,
       cancelPendingRafs,
+      clampZoomPosition,
       clearVideoTapTimer,
-      file?.media_type,
       finishCarouselSwipe,
       handleNavigateWithClear,
       handleTogglePlay,
       onSkipVideoBySeconds,
       isBottomSheetOpen,
+      isImageZoomable,
       isStackExpanded,
       isVerticalScrollMode,
       isVideoPlayback,
@@ -1173,52 +1477,29 @@ export function useLightboxGestures({
     ]
   );
 
-  const handleMouseDownCarousel = useCallback(
-    (e: React.MouseEvent) => {
-      if (e.button !== 0) return;
-      if (
-        file?.media_type !== 'image' ||
-        (isStackExpanded && isVerticalScrollMode) ||
-        liveScaleRef.current > 1.05 ||
-        isSwipeNavigatingRef.current
-      )
-        return;
-      const target = e.target as HTMLElement;
-      if (
-        target.closest('button') ||
-        target.closest('input') ||
-        target.closest('[data-no-swipe]')
-      )
-        return;
-
-      mouseDragRef.current = {
-        isDown: true,
-        startX: e.clientX,
-        startY: e.clientY,
-        startTime: Date.now(),
-        hasMoved: false,
-        lockedAxis:
-          isStackExpanded && !isVerticalScrollMode
-            ? null
-            : prefs.swipeAxis === 'horizontal'
-            ? 'x'
-            : prefs.swipeAxis === 'vertical'
-            ? 'y'
-            : null,
-      };
-      activeSwipeAxisRef.current = prefs.swipeAxis === 'horizontal' ? 'x' : 'y';
-      if (carouselTrackRef.current) {
-        carouselTrackRef.current.style.transition = 'none';
-      }
-    },
-    [file?.media_type, isStackExpanded, isVerticalScrollMode, prefs.swipeAxis]
-  );
-
-  const handleMouseMoveCarousel = useCallback(
-    (e: React.MouseEvent) => {
+  const processMouseMove = useCallback(
+    (e: MouseEvent) => {
       if (!mouseDragRef.current.isDown) return;
       const deltaX = e.clientX - mouseDragRef.current.startX;
       const deltaY = e.clientY - mouseDragRef.current.startY;
+
+      if (mouseDragRef.current.mode === 'pan') {
+        if (!mouseDragRef.current.hasMoved && Math.hypot(deltaX, deltaY) <= 3) {
+          return;
+        }
+        if (!mouseDragRef.current.hasMoved) {
+          mouseDragRef.current.hasMoved = true;
+          setIsZoomPanning(true);
+        }
+        livePosRef.current = clampZoomPosition(
+          mouseDragRef.current.initialPos.x + deltaX,
+          mouseDragRef.current.initialPos.y + deltaY,
+          liveScaleRef.current
+        );
+        scheduleZoomTransform();
+        return;
+      }
+
       if (!mouseDragRef.current.hasMoved && Math.hypot(deltaX, deltaY) > 6) {
         mouseDragRef.current.hasMoved = true;
         if (!mouseDragRef.current.lockedAxis) {
@@ -1249,39 +1530,119 @@ export function useLightboxGestures({
       scheduleCarouselTransform();
     },
     [
+      clampZoomPosition,
       isStackExpanded,
       isVerticalScrollMode,
       nextFile,
       prefs.swipeAxis,
       prevFile,
       scheduleCarouselTransform,
+      scheduleZoomTransform,
       targetNext,
       targetPrev,
     ]
   );
 
-  const handleMouseUpCarousel = useCallback(() => {
+  const finishMouseDrag = useCallback(() => {
+    detachWindowMouseListeners();
     if (!mouseDragRef.current.isDown) return;
     mouseDragRef.current.isDown = false;
-    if (!mouseDragRef.current.hasMoved) return;
-    finishCarouselSwipe(Date.now() - mouseDragRef.current.startTime);
-  }, [finishCarouselSwipe]);
+    const now = Date.now();
+    const { mode, hasMoved: wasDrag, startTime } = mouseDragRef.current;
+    mouseDragRef.current.hasMoved = false;
+
+    const { suppressDoubleClick, nextPrevClickWasDrag } = resolveNextDoubleClickSuppression({
+      prevClickWasDrag: prevClickWasDragRef.current,
+      currentWasDrag: wasDrag,
+      elapsedSinceLastDragMs:
+        lastDragEndTimeRef.current > 0 ? now - lastDragEndTimeRef.current : Infinity,
+    });
+    suppressNextDblClickRef.current = suppressDoubleClick;
+    prevClickWasDragRef.current = nextPrevClickWasDrag;
+    if (wasDrag) {
+      lastDragEndTimeRef.current = now;
+    }
+
+    if (mode === 'pan') {
+      if (wasDrag) {
+        cancelPendingRafs();
+        applyZoomDomStyle(false);
+        setPosition({ ...livePosRef.current });
+      }
+      setIsZoomPanning(false);
+      return;
+    }
+
+    if (!wasDrag) return;
+    finishCarouselSwipe(now - startTime);
+  }, [applyZoomDomStyle, cancelPendingRafs, detachWindowMouseListeners, finishCarouselSwipe]);
+
+  processMouseMoveRef.current = processMouseMove;
+  finishMouseDragRef.current = finishMouseDrag;
+
+  const handleMouseDownCarousel = useCallback(
+    (e: React.MouseEvent) => {
+      if (e.button !== 0) return;
+      if (Date.now() - lastTouchEndTimeRef.current < 500) return;
+      if (!isImageZoomable || isSwipeNavigatingRef.current) return;
+      if (isInteractiveGestureTarget(e.target)) return;
+
+      if (liveScaleRef.current > 1.05) {
+        e.preventDefault();
+        mouseDragRef.current = {
+          isDown: true,
+          mode: 'pan',
+          startX: e.clientX,
+          startY: e.clientY,
+          startTime: Date.now(),
+          initialPos: { ...livePosRef.current },
+          hasMoved: false,
+          lockedAxis: null,
+        };
+        attachWindowMouseListeners();
+        return;
+      }
+
+      mouseDragRef.current = {
+        isDown: true,
+        mode: 'carousel',
+        startX: e.clientX,
+        startY: e.clientY,
+        startTime: Date.now(),
+        initialPos: { x: 0, y: 0 },
+        hasMoved: false,
+        lockedAxis:
+          isStackExpanded && !isVerticalScrollMode
+            ? null
+            : prefs.swipeAxis === 'horizontal'
+            ? 'x'
+            : prefs.swipeAxis === 'vertical'
+            ? 'y'
+            : null,
+      };
+      activeSwipeAxisRef.current = prefs.swipeAxis === 'horizontal' ? 'x' : 'y';
+      if (carouselTrackRef.current) {
+        carouselTrackRef.current.style.transition = 'none';
+      }
+      attachWindowMouseListeners();
+    },
+    [attachWindowMouseListeners, isImageZoomable, isStackExpanded, isVerticalScrollMode, prefs.swipeAxis]
+  );
 
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent) => {
       if (Date.now() - lastTouchEndTimeRef.current < 450) return;
-      if (file?.media_type !== 'image' || mouseDragRef.current.hasMoved) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target?.closest('button') ||
-        target?.closest('input') ||
-        target?.closest('[data-no-swipe]')
-      ) {
+      if (!isImageZoomable) return;
+      if (suppressNextDblClickRef.current || mouseDragRef.current.hasMoved) {
+        suppressNextDblClickRef.current = false;
+        return;
+      }
+      if (isInteractiveGestureTarget(e.target)) {
         return;
       }
       toggleDoubleTapZoom(e.clientX, e.clientY);
     },
-    [file?.media_type, toggleDoubleTapZoom]
+    [isImageZoomable, toggleDoubleTapZoom]
   );
 
   const handleVideoAreaClick = useCallback(() => {
@@ -1376,6 +1737,7 @@ export function useLightboxGestures({
     position,
     setPosition,
     isTouching,
+    isZoomPanning,
     resetZoom,
     mediaStageRef,
     imageStageRef,
@@ -1389,8 +1751,6 @@ export function useLightboxGestures({
     handleTouchEnd,
     handleTouchCancel,
     handleMouseDownCarousel,
-    handleMouseMoveCarousel,
-    handleMouseUpCarousel,
     handleDoubleClick,
     handleVideoAreaClick,
     handleWheelNavigation,

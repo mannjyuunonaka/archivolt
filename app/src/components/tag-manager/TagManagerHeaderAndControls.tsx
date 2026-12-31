@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   FolderTree,
   RotateCcw,
@@ -16,8 +16,11 @@ import type { TagItem } from '../../types.ts';
 import {
   PRESET_TAG_COLORS,
   getColorVisibilityClass,
+  getTagColorName,
 } from '../../constants/tagColors.ts';
+import { TagColorPicker } from '../TagColorPicker.tsx';
 import type { ConfirmDeleteInfo } from './TagManagerDeleteModal.tsx';
+import { useI18n } from '../../i18n/index.ts';
 
 export type TagFilterMode = 'all' | 'root' | 'pinned' | 'unused' | 'category';
 
@@ -39,7 +42,9 @@ interface TagManagerHeaderAndControlsProps {
   onFilterModeChange: (mode: TagFilterMode) => void;
   onKeepChildrenOnDeleteChange: (checked: boolean) => void;
   onClearSelection: () => void;
+  onSelectAllVisible: () => void;
   onBulkMoveParent: (targetParent: string) => Promise<boolean>;
+  onBulkChangeColor: (color: string, includeDescendants: boolean) => Promise<boolean>;
   onOpenMergeModal?: (sourceTagIds: number[], targetTagId?: number | null) => void;
   onRequestConfirmDelete: (info: ConfirmDeleteInfo) => void;
   onExpandAll: () => void;
@@ -74,7 +79,9 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
   onFilterModeChange,
   onKeepChildrenOnDeleteChange,
   onClearSelection,
+  onSelectAllVisible,
   onBulkMoveParent,
+  onBulkChangeColor,
   onOpenMergeModal,
   onRequestConfirmDelete,
   onExpandAll,
@@ -85,11 +92,46 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
   onSetIsOverRootZone,
   onDropOnRootZone,
 }) => {
+  const { t, locale } = useI18n();
   const [newTagName, setNewTagName] = useState('');
   const [newTagParentId, setNewTagParentId] = useState<number | null>(null);
   const [newTagColor, setNewTagColor] = useState('#3b82f6');
   const [newTagPinned, setNewTagPinned] = useState(false);
   const [bulkParentTarget, setBulkParentTarget] = useState<string>('');
+  const [isBulkColorOpen, setIsBulkColorOpen] = useState<boolean>(false);
+  const [bulkColor, setBulkColor] = useState<string>('#3b82f6');
+  const [bulkColorIncludeDescendants, setBulkColorIncludeDescendants] = useState<boolean>(false);
+  const bulkColorPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (selectedTagIds.size === 0 && isBulkColorOpen) {
+      setIsBulkColorOpen(false);
+    }
+  }, [selectedTagIds.size, isBulkColorOpen]);
+
+  useEffect(() => {
+    if (!isBulkColorOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (
+        bulkColorPopoverRef.current &&
+        e.target instanceof Node &&
+        !bulkColorPopoverRef.current.contains(e.target)
+      ) {
+        setIsBulkColorOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsBulkColorOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isBulkColorOpen]);
 
   const candidateParentsForNewTag = useMemo(() => sortedTags.slice(0, 50), [sortedTags]);
 
@@ -116,10 +158,10 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
           </div>
           <div>
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              タグ管理リスト ＆ 階層エディタ
+              {t('tagMgr.title')}
             </h2>
             <p className="text-xs text-zinc-400">
-              タグ行をドラッグして他のタグへドロップ（同階層並び替えや子タグ化）、または矢印ボタンで直感的に整理できます
+              {t('tagMgr.subtitle')}
             </p>
           </div>
         </div>
@@ -130,10 +172,10 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               type="button"
               onClick={() => void onUndo()}
               className="px-3 py-1.5 rounded-xl bg-[#202024] hover:bg-[#28282e] border border-[#2e2e34] text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1.5 transition-colors"
-              title="直前のタグ操作を元に戻す (Ctrl + Z)"
+              title={t('tagMgr.undoTitle')}
             >
               <RotateCcw className="w-3.5 h-3.5 text-blue-400" />
-              <span>元に戻す</span>
+              <span>{t('tagMgr.undo')}</span>
               <kbd className="hidden sm:inline px-1 py-0.2 rounded bg-black/40 text-[10px] text-zinc-400 border border-zinc-700">
                 Ctrl+Z
               </kbd>
@@ -155,7 +197,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
             onClick={onBackToGallery}
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow flex items-center gap-1.5"
           >
-            <span>メディア一覧へ戻る</span>
+            <span>{t('tagMgr.backToGallery')}</span>
           </button>
         </div>
       </div>
@@ -165,23 +207,23 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
         {/* サマリー */}
         <div className="lg:col-span-5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
           <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34]">
-            <div className="text-[11px] text-zinc-400">総タグ数</div>
+            <div className="text-[11px] text-zinc-400">{t('tagMgr.statTotal')}</div>
             <div className="text-xl font-bold text-white font-mono mt-0.5">{tags.length}</div>
           </div>
           <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34]">
-            <div className="text-[11px] text-zinc-400">ルート(親)タグ</div>
+            <div className="text-[11px] text-zinc-400">{t('tagMgr.statRoot')}</div>
             <div className="text-xl font-bold text-blue-400 font-mono mt-0.5">
-              {tags.filter((t) => t.parent_id === null).length}
+              {tags.filter((tagItem) => tagItem.parent_id === null).length}
             </div>
           </div>
           <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34]">
-            <div className="text-[11px] text-zinc-400">ピン留めタグ</div>
+            <div className="text-[11px] text-zinc-400">{t('tagMgr.statPinned')}</div>
             <div className="text-xl font-bold text-amber-400 font-mono mt-0.5">
-              {tags.filter((t) => t.is_pinned === 1).length}
+              {tags.filter((tagItem) => tagItem.is_pinned === 1).length}
             </div>
           </div>
           <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34] flex flex-col justify-between">
-            <div className="text-[11px] text-zinc-400">未使用タグ (0件)</div>
+            <div className="text-[11px] text-zinc-400">{t('tagMgr.statUnused')}</div>
             <div className="flex items-center justify-between mt-0.5">
               <span className="text-xl font-bold text-zinc-300 font-mono">{unusedTags.length}</span>
               {unusedTags.length > 0 && (
@@ -196,7 +238,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                   }
                   className="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 text-[10px] font-semibold cursor-pointer"
                 >
-                  一括整理
+                  {t('tagMgr.cleanUp')}
                 </button>
               )}
             </div>
@@ -210,14 +252,14 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
         >
           <div className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
             <Plus className="w-4 h-4 text-blue-400" />
-            新規タグを作成（ルートまたは指定親タグの配下に追加）
+            {t('tagMgr.createHeading')}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
             <input
               type="text"
               value={newTagName}
               onChange={(e) => setNewTagName(e.target.value)}
-              placeholder="新しいタグ名を入力…"
+              placeholder={t('tagMgr.newNamePlaceholder')}
               className="sm:col-span-5 px-3 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
             />
             <div className="sm:col-span-4 relative">
@@ -228,10 +270,10 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                 }
                 className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-xs text-zinc-200"
               >
-                <option value="">親タグなし (ルート最上位)</option>
-                {candidateParentsForNewTag.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    親: {tagPathMap.get(t.id)}
+                <option value="">{t('tagMgr.noParentRoot')}</option>
+                {candidateParentsForNewTag.map((tagItem) => (
+                  <option key={tagItem.id} value={tagItem.id}>
+                    {t('tagMgr.parentOptionPrefix', { path: tagPathMap.get(tagItem.id) || tagItem.name })}
                   </option>
                 ))}
               </select>
@@ -240,12 +282,12 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               type="submit"
               className="sm:col-span-3 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow"
             >
-              ＋ タグ追加
+              {t('tagMgr.addTagButton')}
             </button>
           </div>
           <div className="flex items-center justify-between flex-wrap gap-2 pt-0.5">
             <div className="flex items-center gap-2 pt-1">
-              <span className="text-[11px] text-zinc-400 shrink-0">色:</span>
+              <span className="text-[11px] text-zinc-400 shrink-0">{t('tagMgr.colorLabel')}</span>
               <div className="flex flex-wrap items-center gap-1.5 max-w-md">
                 {PRESET_TAG_COLORS.map((c) => {
                   const isSelected = newTagColor.toLowerCase() === c.hex.toLowerCase();
@@ -254,7 +296,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                       key={c.hex}
                       type="button"
                       onClick={() => setNewTagColor(c.hex)}
-                      title={`${c.name} (${c.hex})`}
+                      title={`${getTagColorName(c, locale)} (${c.hex})`}
                       className={`w-4 h-4 rounded-full transition-transform cursor-pointer ${getColorVisibilityClass(
                         c.hex
                       )} ${
@@ -267,7 +309,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                   );
                 })}
                 <label
-                  title="自由なカラーを選択 (RGB/HEX)"
+                  title={t('tagMgr.customColorTitle')}
                   className={`relative w-4 h-4 rounded-full border border-dashed border-zinc-500 flex items-center justify-center cursor-pointer bg-[#242429] hover:border-zinc-300 transition-transform hover:scale-110 shrink-0 ${
                     !PRESET_TAG_COLORS.some(
                       (c) => c.hex.toLowerCase() === newTagColor.toLowerCase()
@@ -293,7 +335,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                 onChange={(e) => setNewTagPinned(e.target.checked)}
                 className="rounded border-zinc-600 accent-blue-500"
               />
-              ピン留めタグに登録
+              {t('tagMgr.pinToSidebar')}
             </label>
           </div>
         </form>
@@ -304,33 +346,106 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
         <div className="p-3 rounded-xl bg-gradient-to-r from-blue-950/60 to-purple-950/60 border border-blue-500/40 flex flex-wrap items-center justify-between gap-3 shadow-lg">
           <div className="flex items-center gap-2 text-xs font-bold text-blue-200">
             <Sparkles className="w-4 h-4 text-blue-400" />
-            <span>{selectedTagIds.size} 件のタグを選択中</span>
+            <span>{t('tagMgr.selectedCount', { count: selectedTagIds.size })}</span>
+            <button
+              type="button"
+              onClick={onSelectAllVisible}
+              className="text-[11px] text-blue-300 hover:text-white underline ml-1 cursor-pointer"
+            >
+              {t('tagMgr.selectAllVisible')}
+            </button>
             <button
               type="button"
               onClick={onClearSelection}
-              className="text-[11px] text-zinc-400 hover:text-white underline ml-1"
+              className="text-[11px] text-zinc-400 hover:text-white underline ml-1 cursor-pointer"
             >
-              選択解除
+              {t('tagMgr.clearSelection')}
             </button>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {/* 一括色変更 */}
+            <div ref={bulkColorPopoverRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsBulkColorOpen((prev) => !prev)}
+                className={`px-3 py-1 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  isBulkColorOpen
+                    ? 'bg-indigo-600 text-white border-indigo-400'
+                    : 'bg-[#141417] hover:bg-[#22222a] text-zinc-100 border-[#2e2e34]'
+                }`}
+              >
+                <span
+                  className={`w-3 h-3 rounded-full shrink-0 border border-white/30 ${getColorVisibilityClass(
+                    bulkColor
+                  )}`}
+                  style={{ backgroundColor: bulkColor }}
+                />
+                <Palette className="w-3.5 h-3.5 text-indigo-300" />
+                <span>{t('tagMgr.bulkColorBtn')}</span>
+              </button>
+
+              {isBulkColorOpen && (
+                <div className="absolute left-0 sm:left-auto sm:right-0 top-9 z-50 rounded-xl bg-[#1c1c20] border border-[#3a3a44] shadow-2xl p-2 space-y-2">
+                  <TagColorPicker
+                    value={bulkColor}
+                    onChange={setBulkColor}
+                    title={t('tagMgr.bulkColorTitle')}
+                    onClose={() => setIsBulkColorOpen(false)}
+                    className="border-0 shadow-none p-1"
+                  />
+                  <label className="flex items-center gap-2 px-1.5 py-1 rounded-lg bg-[#141418] border border-[#2a2a32] text-[11px] text-zinc-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={bulkColorIncludeDescendants}
+                      onChange={(e) => setBulkColorIncludeDescendants(e.target.checked)}
+                      className="rounded border-zinc-600 accent-indigo-500 cursor-pointer"
+                    />
+                    <span>{t('tagMgr.includeDescendants')}</span>
+                  </label>
+                  <div className="flex items-center justify-end gap-1.5 px-1 pb-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsBulkColorOpen(false)}
+                      className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs cursor-pointer"
+                    >
+                      {t('tagMgr.cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await onBulkChangeColor(
+                          bulkColor,
+                          bulkColorIncludeDescendants
+                        );
+                        if (ok) {
+                          setIsBulkColorOpen(false);
+                        }
+                      }}
+                      className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {t('tagMgr.applyColorCount', { count: selectedTagIds.size })}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
             {/* 一括階層移動 */}
             <div className="flex items-center gap-1.5 bg-[#141417] px-2.5 py-1 rounded-lg border border-[#2e2e34]">
-              <span className="text-[11px] text-zinc-300">一括移動:</span>
+              <span className="text-[11px] text-zinc-300">{t('tagMgr.bulkMoveLabel')}</span>
               <select
                 value={bulkParentTarget}
                 onChange={(e) => setBulkParentTarget(e.target.value)}
                 className="px-2 py-1 rounded bg-[#202024] border border-[#2e2e34] text-xs text-white max-w-[180px]"
               >
-                <option value="">移動先の親を選択…</option>
-                <option value="root">⬆️ ルート（最上位）へ移動</option>
+                <option value="">{t('tagMgr.selectTargetParent')}</option>
+                <option value="root">{t('tagMgr.moveToRootOption')}</option>
                 {sortedTags
-                  .filter((t) => !selectedTagIds.has(t.id))
+                  .filter((tagItem) => !selectedTagIds.has(tagItem.id))
                   .slice(0, 100)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      📂 {tagPathMap.get(t.id)} の下へ
+                  .map((tagItem) => (
+                    <option key={tagItem.id} value={tagItem.id}>
+                      {t('tagMgr.moveUnderOption', { path: tagPathMap.get(tagItem.id) || tagItem.name })}
                     </option>
                   ))}
               </select>
@@ -345,7 +460,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                 }}
                 className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold"
               >
-                実行
+                {t('tagMgr.execute')}
               </button>
             </div>
 
@@ -357,7 +472,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                 className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1"
               >
                 <Merge className="w-3.5 h-3.5" />
-                <span>選択タグを統合</span>
+                <span>{t('tagMgr.mergeSelected')}</span>
               </button>
             )}
 
@@ -374,7 +489,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>一括削除</span>
+              <span>{t('tagMgr.bulkDelete')}</span>
             </button>
           </div>
         </div>
@@ -389,7 +504,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               type="text"
               value={searchText}
               onChange={(e) => onSearchTextChange(e.target.value)}
-              placeholder="タグ名や階層パスでインクリメンタル検索…"
+              placeholder={t('tagMgr.searchPlaceholder')}
               className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-xs text-white placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
             />
             {searchText && (
@@ -406,11 +521,11 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
           <div className="flex items-center gap-1 bg-[#121214] p-0.5 rounded-lg border border-[#2e2e34] text-xs">
             {(
               [
-                ['all', 'すべて'],
-                ['root', 'ルートのみ'],
-                ['pinned', 'ピン留め'],
-                ['category', '分類フォルダ'],
-                ['unused', `未使用 (${unusedTags.length})`],
+                ['all', t('tagMgr.filterAll')],
+                ['root', t('tagMgr.filterRoot')],
+                ['pinned', t('tagMgr.filterPinned')],
+                ['category', t('tagMgr.filterCategory')],
+                ['unused', t('tagMgr.filterUnused', { count: unusedTags.length })],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -432,7 +547,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
         <div className="flex items-center gap-3 flex-wrap text-xs">
           <label
             className="flex items-center gap-1.5 text-zinc-300 cursor-pointer"
-            title="ONの場合、親タグを削除しても子タグは消さずに上の階層へ自動で引き上げます"
+            title={t('tagMgr.keepChildrenTitle')}
           >
             <input
               type="checkbox"
@@ -440,7 +555,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               onChange={(e) => onKeepChildrenOnDeleteChange(e.target.checked)}
               className="rounded border-zinc-600 accent-blue-500"
             />
-            <span>親削除時に子を残す</span>
+            <span>{t('tagMgr.keepChildren')}</span>
           </label>
 
           <div className="flex items-center gap-1">
@@ -449,34 +564,34 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               onClick={onExpandAll}
               className="px-2.5 py-1 rounded-lg bg-[#202024] hover:bg-[#28282e] text-zinc-300 border border-[#2e2e34] cursor-pointer"
             >
-              すべて展開
+              {t('tagMgr.expandAll')}
             </button>
             <button
               type="button"
               onClick={onCollapseAll}
               className="px-2.5 py-1 rounded-lg bg-[#202024] hover:bg-[#28282e] text-zinc-300 border border-[#2e2e34] cursor-pointer"
             >
-              すべて折りたたむ
+              {t('tagMgr.collapseAll')}
             </button>
 
             <button
               type="button"
               onClick={onOpenDuplicateMerge}
-              title="散在している同名タグを自動検出し、一括でマスタータグへ合流マージします"
+              title={t('tagMgr.dupMergeTitle')}
               className="px-3 py-1 rounded-lg bg-gradient-to-r from-purple-600/30 to-blue-600/30 hover:from-purple-600/50 hover:to-blue-600/50 text-purple-200 hover:text-white border border-purple-500/40 flex items-center gap-1.5 font-semibold text-xs shadow-xs cursor-pointer transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ml-1"
             >
               <Merge className="w-3.5 h-3.5 text-purple-400" />
-              <span>同名タグ一括整理 / マージ</span>
+              <span>{t('tagMgr.dupMergeBtn')}</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenGhostResolver}
-              title="実体ファイルが存在しないゴーストレコードを検出し、実体ファイルへタグを引き継いで統合・削除します"
+              title={t('tagMgr.ghostTitle')}
               className="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-600/30 to-rose-600/30 hover:from-amber-600/50 hover:to-rose-600/50 text-amber-200 hover:text-white border border-amber-500/40 flex items-center gap-1.5 font-semibold text-xs shadow-xs cursor-pointer transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ml-1"
             >
               <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-              <span>ゴースト修復 / タグ統合</span>
+              <span>{t('tagMgr.ghostBtn')}</span>
             </button>
           </div>
         </div>
@@ -504,7 +619,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
       >
         <CornerLeftUp className="w-4 h-4 text-blue-400 shrink-0" />
         <span>
-          子タグをここにドラッグ＆ドロップすると「ルート階層（親なし・最上位）」へ引き上げます
+          {t('tagMgr.rootDropHint')}
         </span>
       </div>
     </>

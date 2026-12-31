@@ -8,6 +8,7 @@ import {
 } from '../utils/stackCache.ts';
 import { prefetchStackFiles } from '../utils/lightboxMedia.ts';
 import { shouldKeepStackExpandedOnNavigate } from './useLightboxGestures.ts';
+import { t } from '../i18n/index.ts';
 
 interface UseLightboxStackOptions {
   file: MediaFileItem | null;
@@ -199,7 +200,7 @@ export function useLightboxStack({
           onStackUpdated?.(file.stack_id!, savedFiles);
         }
       );
-      onShowToast?.(`⇄ #${fromIdx + 1} と #${toIdx + 1} の順番を入れ替えました`);
+      onShowToast?.(t('hook.stackSwapped', { from: fromIdx + 1, to: toIdx + 1 }));
     },
     [file?.stack_id, onStackUpdated, onShowToast]
   );
@@ -226,7 +227,7 @@ export function useLightboxStack({
           onStackUpdated?.(file.stack_id!, savedFiles);
         }
       );
-      onShowToast?.(`⇄ #${fromIdx + 1} と #${toIdx + 1} の順番を入れ替えました`);
+      onShowToast?.(t('hook.stackSwapped', { from: fromIdx + 1, to: toIdx + 1 }));
     },
     [file?.stack_id, onStackUpdated, onShowToast]
   );
@@ -245,7 +246,7 @@ export function useLightboxStack({
         onStackUpdated?.(file.stack_id!, savedFiles);
       }
     );
-    onShowToast?.('⇅ スタックの並び順を反転しました');
+    onShowToast?.(t('hook.stackReversed'));
   }, [file?.stack_id, onStackUpdated, onShowToast]);
 
   const handleSetCoverInLightbox = useCallback(
@@ -265,12 +266,12 @@ export function useLightboxStack({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ coverFileId: fileId }),
         });
-        if (!res.ok) throw new Error('代表カバーの設定に失敗しました');
-        onShowToast?.('👑 代表カバー画像を設定しました');
+        if (!res.ok) throw new Error(t('hook.stackCoverFailed'));
+        onShowToast?.(t('hook.stackCoverSetEmoji'));
         onStackUpdated?.(file.stack_id, newItems);
       } catch (err) {
         console.error('[Lightbox] set cover error:', err);
-        onShowToast?.('代表カバーの設定に失敗しました');
+        onShowToast?.(t('hook.stackCoverFailed'));
       }
     },
     [file?.stack_id, onStackUpdated, onShowToast]
@@ -284,15 +285,11 @@ export function useLightboxStack({
       const isTargetActive = file.id === fileIdToRemove;
 
       if (siblings.length <= 2) {
-        if (
-          !confirm(
-            'この画像をスタックから外すと残り1枚になるため、スタックは自動解散されます。よろしいですか？'
-          )
-        ) {
+        if (!confirm(t('hook.stackConfirmRemoveDissolve'))) {
           return;
         }
       } else {
-        if (!confirm('この画像をスタックから外して、単独のメディアに戻しますか？')) {
+        if (!confirm(t('hook.stackConfirmRemove'))) {
           return;
         }
       }
@@ -301,7 +298,7 @@ export function useLightboxStack({
         const res = await fetch(`/api/stacks/${stackId}/files/${fileIdToRemove}`, {
           method: 'DELETE',
         });
-        if (!res.ok) throw new Error('スタックからの除外に失敗しました');
+        if (!res.ok) throw new Error(t('hook.stackRemoveFailed'));
         const data = await res.json();
         const remaining: MediaFileItem[] = data.files || [];
 
@@ -319,7 +316,7 @@ export function useLightboxStack({
             stack_count: undefined,
           };
           onNavigate(updatedActive);
-          onShowToast?.('⧉ 残り1枚になったため、スタックを解散しました');
+          onShowToast?.(t('hook.stackRemovedDissolved'));
         } else {
           setStackCache(stackId, remaining);
           setStackSiblings(remaining);
@@ -334,11 +331,11 @@ export function useLightboxStack({
             const nextActive = remaining.find((f) => Boolean(f.is_stack_cover)) || remaining[0];
             onNavigate(nextActive);
           }
-          onShowToast?.('⧉ 画像をスタックから外しました');
+          onShowToast?.(t('hook.stackRemovedOne'));
         }
       } catch (err) {
         console.error('[Lightbox] removeFromStack error:', err);
-        onShowToast?.('⚠️ スタックからの除外に失敗しました');
+        onShowToast?.(t('hook.stackRemoveErrToast'));
       }
     },
     [file, onNavigate, onStackUpdated, onStackDissolved, onStackItemRemoved, onShowToast]

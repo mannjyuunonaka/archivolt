@@ -7,7 +7,7 @@ import {
   Image as ImageIcon,
   Crop,
 } from 'lucide-react';
-import type { TagItem, MediaFileItem, TagSortRule, TagPinPosition } from '../../types.ts';
+import type { TagItem, MediaFileItem, TagUpdatePayload } from '../../types.ts';
 import { getColorVisibilityClass } from '../../constants/tagColors.ts';
 import {
   readSavedMuteState,
@@ -15,19 +15,9 @@ import {
   syncVideoMuteState,
   releaseVideoElement,
 } from '../../utils/lightboxMedia.ts';
+import { useI18n } from '../../i18n/index.ts';
 
-export type TagManagerUpdatePayload = {
-  name?: string;
-  parent_id?: number | null;
-  color?: string;
-  is_pinned?: boolean;
-  is_category?: boolean;
-  is_exclusive?: boolean;
-  sort_order?: number;
-  sort_rule?: TagSortRule;
-  pin_position?: TagPinPosition;
-  thumbnail_file_id?: number | null;
-};
+export type TagManagerUpdatePayload = TagUpdatePayload;
 
 interface TagPreviewDrawerProps {
   previewTag: TagItem | null;
@@ -46,6 +36,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
   onOpenTagCropModal,
   onUpdateTag,
 }) => {
+  const { t } = useI18n();
   const [previewFiles, setPreviewFiles] = useState<MediaFileItem[]>([]);
   const [isLoadingPreview, setIsLoadingPreview] = useState<boolean>(false);
   const [previewZoomMedia, setPreviewZoomMedia] = useState<MediaFileItem | null>(null);
@@ -141,8 +132,10 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                 <div className="text-xs font-bold text-white truncate">#{previewTag.name}</div>
                 <div className="text-[10px] text-zinc-400 font-mono">
                   {isLoadingPreview
-                    ? '読込中…'
-                    : `${previewTag.recursive_count ?? previewFiles.length} 件のメディア`}
+                    ? t('tagPreview.loading')
+                    : t('tagPreview.mediaCount', {
+                        count: previewTag.recursive_count ?? previewFiles.length,
+                      })}
                 </div>
               </div>
             </div>
@@ -165,10 +158,10 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                     }
                   }}
                   className="px-2 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
-                  title="顔・範囲をトリミング調整"
+                  title={t('tagPreview.cropTitle')}
                 >
                   <Crop className="w-3 h-3 text-purple-400" />
-                  <span>トリミング</span>
+                  <span>{t('tagPreview.crop')}</span>
                 </button>
               )}
               {previewTag.thumbnail_file_id && (
@@ -181,25 +174,25 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                     );
                   }}
                   className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-rose-300 text-[11px] font-medium transition-colors cursor-pointer"
-                  title="サムネイルアイコンを解除してカラードットに戻す"
+                  title={t('tagPreview.removeIconTitle')}
                 >
-                  アイコン解除
+                  {t('tagPreview.removeIcon')}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => onOpenTagInGallery(previewTag.id)}
                 className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                title="ギャラリー画面で開く"
+                title={t('tagPreview.openGalleryTitle')}
               >
-                <span>ギャラリー</span>
+                <span>{t('tagPreview.gallery')}</span>
                 <ExternalLink className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={onClose}
                 className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-                title="閉じる"
+                title={t('tagPreview.close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -210,12 +203,12 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
             {isLoadingPreview ? (
               <div className="h-40 flex flex-col items-center justify-center text-zinc-500 gap-2">
                 <RefreshCw className="w-5 h-5 animate-spin text-blue-400" />
-                <span className="text-xs">サムネイル取得中…</span>
+                <span className="text-xs">{t('tagPreview.loadingThumbs')}</span>
               </div>
             ) : previewFiles.length === 0 ? (
               <div className="h-40 flex flex-col items-center justify-center text-zinc-500 gap-1.5 text-xs text-center">
                 <ImageIcon className="w-6 h-6 text-zinc-600" />
-                <span>メディアが見つかりませんでした</span>
+                <span>{t('tagPreview.empty')}</span>
               </div>
             ) : (
               <div className="grid grid-cols-3 gap-1.5">
@@ -286,7 +279,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                             e.stopPropagation();
                             onOpenTagCropModal(previewTag, thumbUrl, f.id);
                           }}
-                          title="顔などの範囲を四角くトリミングしてアイコンに設定"
+                          title={t('tagPreview.cropIconTitle')}
                           className="absolute top-1 right-8 p-1 rounded-md bg-black/70 hover:bg-purple-600 text-zinc-300 hover:text-white opacity-0 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-md cursor-pointer"
                         >
                           <Crop className="w-3.5 h-3.5" />
@@ -311,8 +304,8 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                         }}
                         title={
                           previewTag.thumbnail_file_id === f.id
-                            ? '現在アイコンに設定中（クリックで解除）'
-                            : 'この画像をタグアイコンに設定'
+                            ? t('tagPreview.currentIconTitle')
+                            : t('tagPreview.setIconTitle')
                         }
                         className={`absolute top-1 right-1 p-1 rounded-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
                           previewTag.thumbnail_file_id === f.id
@@ -349,7 +342,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                 type="button"
                 onClick={() => setPreviewZoomMedia(null)}
                 className="p-1 hover:bg-zinc-800 rounded text-zinc-400 hover:text-white cursor-pointer"
-                title="閉じる"
+                title={t('tagPreview.close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -385,7 +378,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
               ) : (
                 <img
                   src={`/stream/${previewZoomMedia.id}`}
-                  alt="zoom"
+                  alt={previewZoomMedia.filename || t('cropModal.zoomPreviewAlt')}
                   className="max-h-[70vh] max-w-full object-contain"
                   onError={(e) => {
                     const target = e.currentTarget;

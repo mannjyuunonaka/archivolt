@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useCallback, useEffect, Suspense } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
 import { Tag as TagIcon } from 'lucide-react';
-import type { TagItem, TagSortRule, TagPinPosition } from '../types.ts';
+import type { TagItem, TagUpdatePayload } from '../types.ts';
 import { buildTagTree } from '../utils/tagTree.ts';
+import { buildClientTagTaxonomy } from '../utils/tagTaxonomy.ts';
 import { useTagTreeExpandedState } from '../hooks/useTagTreeExpandedState.ts';
 import {
   useTagManagerDragScroll,
@@ -21,6 +22,7 @@ import {
   type TagFilterMode,
 } from './tag-manager/TagManagerHeaderAndControls.tsx';
 import { TagManagerNodeRow } from './tag-manager/TagManagerNodeRow.tsx';
+import { getIntlLocale, useI18n, type AppLocale } from '../i18n/index.ts';
 
 export type { DropPosition };
 
@@ -53,44 +55,40 @@ interface TagManagerViewProps {
   ) => Promise<void>;
   onRenameTagOptimistic?: (tagId: number, newName: string) => Promise<void>;
   onDeleteTagOptimistic?: (tag: TagItem, keepChildren?: boolean) => Promise<void>;
-  onUndo?: () => Promise<void>;
-  onUpdateTag?: (
-    id: number,
-    payload: {
-      name?: string;
-      parent_id?: number | null;
-      color?: string;
-      is_pinned?: boolean;
-      is_category?: boolean;
-      is_exclusive?: boolean;
-      sort_order?: number;
-      sort_rule?: TagSortRule;
-      pin_position?: TagPinPosition;
-      thumbnail_file_id?: number | null;
-    }
+  onBatchColorTagsOptimistic?: (
+    tagIds: number[],
+    color: string,
+    includeDescendants?: boolean
   ) => Promise<void>;
+  onUndo?: () => Promise<void>;
+  onUpdateTag?: (id: number, payload: TagUpdatePayload) => Promise<void>;
 }
 
 export type SortPreset = 'alphabetical' | 'count-desc' | 'count-asc' | 'pinned-first';
 
-export const sortChildTags = (children: TagItem[], preset: SortPreset): TagItem[] => {
+export const sortChildTags = (
+  children: TagItem[],
+  preset: SortPreset,
+  locale?: AppLocale
+): TagItem[] => {
+  const intlLocale = getIntlLocale(locale);
   const sorted = [...children];
   switch (preset) {
     case 'alphabetical':
-      sorted.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ja', { numeric: true }));
+      sorted.sort((a, b) => (a.name || '').localeCompare(b.name || '', intlLocale, { numeric: true }));
       break;
     case 'count-desc':
       sorted.sort((a, b) => {
         const countA = a.recursive_count ?? a.count ?? a.media_count ?? 0;
         const countB = b.recursive_count ?? b.count ?? b.media_count ?? 0;
-        return countB - countA || (a.name || '').localeCompare(b.name || '', 'ja', { numeric: true });
+        return countB - countA || (a.name || '').localeCompare(b.name || '', intlLocale, { numeric: true });
       });
       break;
     case 'count-asc':
       sorted.sort((a, b) => {
         const countA = a.recursive_count ?? a.count ?? a.media_count ?? 0;
         const countB = b.recursive_count ?? b.count ?? b.media_count ?? 0;
-        return countA - countB || (a.name || '').localeCompare(b.name || '', 'ja', { numeric: true });
+        return countA - countB || (a.name || '').localeCompare(b.name || '', intlLocale, { numeric: true });
       });
       break;
     case 'pinned-first':
@@ -98,7 +96,7 @@ export const sortChildTags = (children: TagItem[], preset: SortPreset): TagItem[
         const pinA = a.is_pinned ? 1 : 0;
         const pinB = b.is_pinned ? 1 : 0;
         if (pinA !== pinB) return pinB - pinA;
-        return (a.name || '').localeCompare(b.name || '', 'ja', { numeric: true });
+        return (a.name || '').localeCompare(b.name || '', intlLocale, { numeric: true });
       });
       break;
   }
@@ -120,9 +118,11 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
   onReorderTagsOptimistic,
   onRenameTagOptimistic,
   onDeleteTagOptimistic,
+  onBatchColorTagsOptimistic,
   onUndo,
   onUpdateTag,
 }) => {
+  const { t, locale, intlLocale } = useI18n();
   const [searchText, setSearchText] = useState('');
   const [filterMode, setFilterMode] = useState<TagFilterMode>('all');
   const [previewTag, setPreviewTag] = useState<TagItem | null>(null);
@@ -137,6 +137,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
 
   // 一括操作用
   const [selectedTagIds, setSelectedTagIds] = useState<Set<number>>(new Set());
+  const lastSelectedTagIdRef = useRef<number | null>(null);
   const [keepChildrenOnDelete, setKeepChildrenOnDelete] = useState<boolean>(true);
   const [confirmDeleteInfo, setConfirmDeleteInfo] = useState<ConfirmDeleteInfo | null>(null);
 
@@ -213,12 +214,13 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
       if ((a.sort_order ?? 0) !== (b.sort_order ?? 0)) {
         return (a.sort_order ?? 0) - (b.sort_order ?? 0);
       }
-      return (a.name || '').localeCompare(b.name || '', 'ja');
+      return (a.name || '').localeCompare(b.name || '', intlLocale);
     });
-  }, [tags]);
+  }, [tags, intlLocale]);
 
   const tagMap = useMemo(() => new Map(sortedTags.map((t) => [t.id, t])), [sortedTags]);
-  const tagTree = useMemo(() => buildTagTree(sortedTags), [sortedTags]);
+  const tagTree = useMemo(() => buildTagTree(sortedTags, { locale }), [sortedTags, locale]);
+  const clientTaxonomy = useMemo(() => buildClientTagTaxonomy(sortedTags), [sortedTags]);
 
   // Compute full breadcrumb path (e.g. "親タグ > 子タグ > 孫タグ")
   const tagPathMap = useMemo(() => {
@@ -285,13 +287,13 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        showFeedback('err', data.error || '並び替え・階層移動に失敗しました');
+        showFeedback('err', data.error || t('tagMgr.reorderFailed'));
         return;
       }
       showFeedback('ok', msg);
       await onRefreshAll();
     },
-    [onReorderTagsOptimistic, onRefreshAll, showFeedback]
+    [onReorderTagsOptimistic, onRefreshAll, showFeedback, t]
   );
 
   // 子タグ自動整列アシスト（五十音順・件数順・ピン優先）
@@ -304,7 +306,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
 
       const parentTag = tagMap.get(parentId);
       const parentName = parentTag ? parentTag.name : '';
-      const sorted = sortChildTags(directChildren, preset);
+      const sorted = sortChildTags(directChildren, preset, locale);
       const updates = sorted.map((child, index) => ({
         id: child.id,
         parent_id: parentId,
@@ -312,17 +314,17 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
       }));
 
       const presetLabels: Record<SortPreset, string> = {
-        alphabetical: '五十音順',
-        'count-desc': '登録件数（多い順）',
-        'count-asc': '登録件数（少ない順）',
-        'pinned-first': 'ピン優先＋五十音順',
+        alphabetical: t('tagMgr.sortPresetAlpha'),
+        'count-desc': t('tagMgr.sortPresetCountDesc'),
+        'count-asc': t('tagMgr.sortPresetCountAsc'),
+        'pinned-first': t('tagMgr.sortPresetPinned'),
       };
       await applyReorderUpdates(
         updates,
-        `「#${parentName}」配下の子タグを${presetLabels[preset]}に整列しました（Ctrl+Zで元に戻せます）`
+        t('tagMgr.sortedChildrenFeedback', { name: parentName, preset: presetLabels[preset] })
       );
     },
-    [applyReorderUpdates, getSiblings, tagMap]
+    [applyReorderUpdates, getSiblings, tagMap, locale, t]
   );
 
   // Move Up / Down
@@ -345,10 +347,13 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
 
       await applyReorderUpdates(
         updates,
-        `「#${tag.name}」の位置を${direction === 'up' ? '上' : '下'}へ移動しました`
+        t('tagMgr.movedUpDown', {
+          name: tag.name,
+          dir: direction === 'up' ? t('tagMgr.dirUp') : t('tagMgr.dirDown'),
+        })
       );
     },
-    [applyReorderUpdates, getSiblings]
+    [applyReorderUpdates, getSiblings, t]
   );
 
   // Outdent (Promote 1 level up)
@@ -368,12 +373,13 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
       ];
       await applyReorderUpdates(
         updates,
-        `「#${tag.name}」を1階層上（${
-          nextParentId ? `#${tagMap.get(nextParentId)?.name}` : 'ルート階層'
-        }）へ移動しました`
+        t('tagMgr.outdented', {
+          name: tag.name,
+          parent: nextParentId ? `#${tagMap.get(nextParentId)?.name}` : t('tagMgr.rootHierarchy'),
+        })
       );
     },
-    [applyReorderUpdates, getSiblings, tagMap]
+    [applyReorderUpdates, getSiblings, tagMap, t]
   );
 
   // Indent (Make tag child of previous sibling)
@@ -394,10 +400,10 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
             sort_order: (existingChildren.length + 1) * 10,
           },
         ],
-        `「#${tag.name}」を「#${prevSibling.name}」の子タグへ移動しました`
+        t('tagMgr.indented', { name: tag.name, parent: prevSibling.name })
       );
     },
-    [applyReorderUpdates, expandTag, getSiblings]
+    [applyReorderUpdates, expandTag, getSiblings, t]
   );
 
   // Drag & Drop
@@ -410,7 +416,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
 
       if (position === 'inside') {
         if (isDescendant(draggedId, targetId)) {
-          showFeedback('err', '自身の子孫タグの中には移動できません');
+          showFeedback('err', t('tagMgr.cannotMoveIntoDescendant'));
           return;
         }
         expandTag(targetId);
@@ -424,14 +430,14 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
               sort_order: (children.length + 1) * 10,
             },
           ],
-          `「#${draggedTag.name}」を「#${targetTag.name}」の子タグへ階層移動しました`
+          t('tagMgr.droppedInside', { dragged: draggedTag.name, target: targetTag.name })
         );
         return;
       }
 
       const nextParentId = targetTag.parent_id;
       if (isDescendant(draggedId, nextParentId)) {
-        showFeedback('err', '自身の子孫タグの配下には移動できません');
+        showFeedback('err', t('tagMgr.cannotMoveUnderDescendant'));
         return;
       }
 
@@ -448,12 +454,14 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
 
       await applyReorderUpdates(
         updates,
-        `「#${draggedTag.name}」を「#${targetTag.name}」の${
-          position === 'before' ? '上' : '下'
-        }へ移動しました`
+        t('tagMgr.droppedBeforeAfter', {
+          dragged: draggedTag.name,
+          target: targetTag.name,
+          dir: position === 'before' ? t('tagMgr.posAbove') : t('tagMgr.posBelow'),
+        })
       );
     },
-    [applyReorderUpdates, expandTag, getSiblings, isDescendant, showFeedback, tagMap]
+    [applyReorderUpdates, expandTag, getSiblings, isDescendant, showFeedback, tagMap, t]
   );
 
   // Create tag from header form
@@ -472,10 +480,10 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
       if (payload.parentId !== null) {
         expandTag(payload.parentId);
       }
-      showFeedback('ok', `タグ「#${payload.name}」を作成しました`);
+      showFeedback('ok', t('tagMgr.createdTag', { name: payload.name }));
       await onRefreshAll();
     },
-    [expandTag, onRefreshAll, showFeedback]
+    [expandTag, onRefreshAll, showFeedback, t]
   );
 
   // Create child tag inline
@@ -497,10 +505,10 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
       expandTag(parentId);
       setCreatingChildForId(null);
       setChildTagName('');
-      showFeedback('ok', `子タグ「#${childTagName.trim()}」を追加しました`);
+      showFeedback('ok', t('tagMgr.createdChildTag', { name: childTagName.trim() }));
       await onRefreshAll();
     },
-    [childTagName, expandTag, onRefreshAll, showFeedback, tagMap]
+    [childTagName, expandTag, onRefreshAll, showFeedback, tagMap, t]
   );
 
   // Update tag (Optimistic UI when available)
@@ -525,12 +533,12 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
       });
       if (!res.ok) {
         const err = await res.json();
-        showFeedback('err', err.error || '更新に失敗しました');
+        showFeedback('err', err.error || t('tagMgr.updateFailed'));
         return;
       }
       await onRefreshAll();
     },
-    [onMoveTagOptimistic, onRefreshAll, onRenameTagOptimistic, onUpdateTag, showFeedback]
+    [onMoveTagOptimistic, onRefreshAll, onRenameTagOptimistic, onUpdateTag, showFeedback, t]
   );
 
   // Delete single (Optimistic UI when available)
@@ -543,7 +551,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
           next.delete(tag.id);
           return next;
         });
-        showFeedback('ok', `タグ「#${tag.name}」を削除しました`);
+        showFeedback('ok', t('tagMgr.deletedTag', { name: tag.name }));
         return;
       }
       await fetch(`/api/tags/${tag.id}?keepChildren=${keepChildrenOnDelete}`, {
@@ -554,10 +562,10 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
         next.delete(tag.id);
         return next;
       });
-      showFeedback('ok', `タグ「#${tag.name}」を削除しました`);
+      showFeedback('ok', t('tagMgr.deletedTag', { name: tag.name }));
       await onRefreshAll();
     },
-    [keepChildrenOnDelete, onDeleteTagOptimistic, onRefreshAll, showFeedback]
+    [keepChildrenOnDelete, onDeleteTagOptimistic, onRefreshAll, showFeedback, t]
   );
 
   // Bulk delete
@@ -575,10 +583,10 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
         }),
       });
       setSelectedTagIds(new Set());
-      showFeedback('ok', `${tagIds.length}件のタグを一括削除しました`);
+      showFeedback('ok', t('tagMgr.bulkDeleted', { count: tagIds.length }));
       await onRefreshAll();
     },
-    [keepChildrenOnDelete, onRefreshAll, selectedTagIds, showFeedback]
+    [keepChildrenOnDelete, onRefreshAll, selectedTagIds, showFeedback, t]
   );
 
   // Bulk move parent
@@ -597,25 +605,51 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
         }));
 
       if (updates.length === 0) {
-        showFeedback('err', '移動可能なタグがありません（循環参照防止）');
+        showFeedback('err', t('tagMgr.noMovableTags'));
         return false;
       }
 
-      await applyReorderUpdates(updates, `${updates.length}件のタグの階層を一括移動しました`);
+      await applyReorderUpdates(updates, t('tagMgr.bulkMoved', { count: updates.length }));
       setSelectedTagIds(new Set());
       return true;
     },
-    [applyReorderUpdates, isDescendant, selectedTagIds, showFeedback]
+    [applyReorderUpdates, isDescendant, selectedTagIds, showFeedback, t]
   );
 
-  const toggleSelectTag = useCallback((id: number) => {
-    setSelectedTagIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+  // Bulk change color
+  const handleBulkChangeColor = useCallback(
+    async (color: string, includeDescendants: boolean): Promise<boolean> => {
+      const tagIds = Array.from(selectedTagIds);
+      if (tagIds.length === 0) return false;
+
+      if (onBatchColorTagsOptimistic) {
+        await onBatchColorTagsOptimistic(tagIds, color, includeDescendants);
+        showFeedback(
+          'ok',
+          t('tagMgr.bulkColorChangedUndo', {
+            count: tagIds.length,
+            extra: includeDescendants ? t('tagMgr.withDescendants') : '',
+          })
+        );
+        return true;
+      }
+
+      const res = await fetch('/api/tags/batch-color', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tagIds, color, includeDescendants }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('err', data.error || t('tagMgr.bulkColorFailed'));
+        return false;
+      }
+      showFeedback('ok', t('tagMgr.bulkColorChanged', { count: data.updatedCount ?? tagIds.length }));
+      await onRefreshAll();
+      return true;
+    },
+    [onBatchColorTagsOptimistic, onRefreshAll, selectedTagIds, showFeedback, t]
+  );
 
   // Filter logic
   const matchesFilter = useCallback(
@@ -644,6 +678,53 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
     if (!isFilteredView) return [];
     return sortedTags.filter(matchesFilter);
   }, [isFilteredView, sortedTags, matchesFilter]);
+
+  const visibleTagIds = useMemo<number[]>(() => {
+    if (isFilteredView) {
+      return filteredFlatTags.map((t) => t.id);
+    }
+    const ordered: number[] = [];
+    const walk = (nodes: typeof tagTree) => {
+      for (const n of nodes) {
+        ordered.push(n.id);
+        if (n.children.length > 0 && expandedIds.has(n.id)) {
+          walk(n.children);
+        }
+      }
+    };
+    walk(tagTree);
+    return ordered;
+  }, [isFilteredView, filteredFlatTags, tagTree, expandedIds]);
+
+  const toggleSelectTag = useCallback(
+    (id: number, shiftKey = false) => {
+      setSelectedTagIds((prev) => {
+        const next = new Set(prev);
+        if (shiftKey && lastSelectedTagIdRef.current !== null) {
+          const anchorIdx = visibleTagIds.indexOf(lastSelectedTagIdRef.current);
+          const targetIdx = visibleTagIds.indexOf(id);
+          if (anchorIdx !== -1 && targetIdx !== -1) {
+            const start = Math.min(anchorIdx, targetIdx);
+            const end = Math.max(anchorIdx, targetIdx);
+            for (let i = start; i <= end; i++) {
+              next.add(visibleTagIds[i]);
+            }
+            lastSelectedTagIdRef.current = id;
+            return next;
+          }
+        }
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        lastSelectedTagIdRef.current = id;
+        return next;
+      });
+    },
+    [visibleTagIds]
+  );
+
+  const handleSelectAllVisible = useCallback(() => {
+    setSelectedTagIds(new Set(visibleTagIds));
+  }, [visibleTagIds]);
 
   // 単一タグの親変更ポップアップ用候補（開いている時だけ計算）
   const reparentCandidates = useMemo(() => {
@@ -713,7 +794,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
               sort_order: (rootSiblings.length + 1) * 10,
             },
           ],
-          `「#${dragged?.name || ''}」をルート（最上位）階層へ移動しました`
+          t('tagMgr.movedToRoot', { name: dragged?.name || '' })
         );
       }
     },
@@ -726,6 +807,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
       setDropTarget,
       setIsOverRootZone,
       tagMap,
+      t,
     ]
   );
 
@@ -769,6 +851,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
     openSortMenuTagId,
     previewTagId: previewTag?.id ?? null,
     tagPathMap,
+    clientTaxonomy,
     onToggleSelectTag: toggleSelectTag,
     onToggleExpand: toggleExpand,
     onExpandTag: expandTag,
@@ -836,7 +919,9 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
           onFilterModeChange={setFilterMode}
           onKeepChildrenOnDeleteChange={setKeepChildrenOnDelete}
           onClearSelection={handleClearSelection}
+          onSelectAllVisible={handleSelectAllVisible}
           onBulkMoveParent={handleBulkMoveParent}
+          onBulkChangeColor={handleBulkChangeColor}
           onOpenMergeModal={onOpenMergeModal}
           onRequestConfirmDelete={setConfirmDeleteInfo}
           onExpandAll={handleExpandAllTags}
@@ -854,16 +939,16 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
             <div className="p-12 rounded-2xl bg-[#18181b] border border-[#2e2e34] text-center text-zinc-500 space-y-2">
               <TagIcon className="w-8 h-8 mx-auto text-zinc-600" />
               <div className="text-sm font-medium text-zinc-300">
-                まだタグが登録されていません
+                {t('tagMgr.noTagsYet')}
               </div>
               <div className="text-xs">
-                上の「新規タグを作成」フォームから作成してください。
+                {t('tagMgr.createFromFormHint')}
               </div>
             </div>
           ) : isFilteredView ? (
             filteredFlatTags.length === 0 ? (
               <div className="p-8 rounded-xl bg-[#18181b] border border-[#2e2e34] text-center text-zinc-500 text-xs">
-                該当するタグが見つかりませんでした
+                {t('tagMgr.noMatchingTags')}
               </div>
             ) : (
               filteredFlatTags.map((item) => {

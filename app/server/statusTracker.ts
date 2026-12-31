@@ -6,6 +6,11 @@
 export type BackgroundTaskType = 'scan' | 'thumbnail' | 'backup' | 'ai';
 
 import { notifyAllTaskerTaskError } from './alltaskerNotifier.ts';
+import {
+  resolveLocalizedText,
+  type LocalizableText,
+  type ServerLocale,
+} from './i18n.ts';
 
 export interface ActiveTaskInfo {
   id: string;
@@ -17,13 +22,23 @@ export interface ActiveTaskInfo {
   detail: string;
 }
 
-const activeTasksMap = new Map<string, ActiveTaskInfo>();
+interface StoredTaskInfo {
+  id: string;
+  type: BackgroundTaskType;
+  label: LocalizableText;
+  status: 'running';
+  processed: number;
+  total: number;
+  detail: LocalizableText;
+}
+
+const activeTasksMap = new Map<string, StoredTaskInfo>();
 let lastErrorMessage: string | null = null;
 
 /**
  * 実行中タスクとして登録する
  */
-export function startTrackedTask(task: Omit<ActiveTaskInfo, 'status'>): void {
+export function startTrackedTask(task: Omit<StoredTaskInfo, 'status'>): void {
   activeTasksMap.set(task.id, { ...task, status: 'running' });
 }
 
@@ -32,7 +47,7 @@ export function startTrackedTask(task: Omit<ActiveTaskInfo, 'status'>): void {
  */
 export function updateTrackedTask(
   id: string,
-  patch: Partial<Pick<ActiveTaskInfo, 'processed' | 'total' | 'detail' | 'label'>>
+  patch: Partial<Pick<StoredTaskInfo, 'processed' | 'total' | 'detail' | 'label'>>
 ): void {
   const existing = activeTasksMap.get(id);
   if (!existing) return;
@@ -65,8 +80,12 @@ export function clearTaskError(): void {
 /**
  * 現在実行中のバックグラウンドタスク配列を返す
  */
-export function getActiveTasks(): ActiveTaskInfo[] {
-  return Array.from(activeTasksMap.values());
+export function getActiveTasks(locale: ServerLocale = 'en'): ActiveTaskInfo[] {
+  return Array.from(activeTasksMap.values()).map((task) => ({
+    ...task,
+    label: resolveLocalizedText(task.label, locale),
+    detail: resolveLocalizedText(task.detail, locale),
+  }));
 }
 
 /**

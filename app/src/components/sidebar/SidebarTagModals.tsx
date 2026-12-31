@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Check,
@@ -14,23 +14,21 @@ import type {
   TagItem,
   TagSortRule,
   TagPinPosition,
+  TagUpdatePayload,
+  TagFacetRole,
+  MediaDomain,
   MediaFileItem,
 } from '../../types.ts';
+import {
+  getFacetRoleOptions,
+  getMediaDomainOptions,
+  getMediaScopePresets,
+  buildClientTagTaxonomy,
+} from '../../utils/tagTaxonomy.ts';
 import { TagColorPicker } from '../TagColorPicker.tsx';
+import { useI18n } from '../../i18n/index.ts';
 
-export type UpdateTagPayload = {
-  name?: string;
-  parent_id?: number | null;
-  color?: string;
-  is_pinned?: boolean;
-  is_category?: boolean;
-  is_exclusive?: boolean;
-  sort_order?: number;
-  sort_rule?: TagSortRule;
-  pin_position?: TagPinPosition;
-  hide_unclassified_badge?: boolean;
-  thumbnail_file_id?: number | null;
-};
+export type UpdateTagPayload = TagUpdatePayload;
 
 interface SidebarTagModalsProps {
   editingTag: TagItem | null;
@@ -59,6 +57,10 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
   onDeleteTag,
   onDeleteTagOptimistic,
 }) => {
+  const { locale, t } = useI18n();
+  const facetRoleOptions = useMemo(() => getFacetRoleOptions(locale), [locale]);
+  const mediaDomainOptions = useMemo(() => getMediaDomainOptions(locale), [locale]);
+  const mediaScopePresets = useMemo(() => getMediaScopePresets(locale), [locale]);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState('#3b82f6');
   const [editParentId, setEditParentId] = useState<number | null>(null);
@@ -66,7 +68,13 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
   const [editIsExclusive, setEditIsExclusive] = useState(false);
   const [editSortRule, setEditSortRule] = useState<TagSortRule>('manual');
   const [editPinPosition, setEditPinPosition] = useState<TagPinPosition>('none');
+  const [editFacetRole, setEditFacetRole] = useState<TagFacetRole | ''>('');
+  const [editMediaScope, setEditMediaScope] = useState<string>('');
+  const [editMediaDomain, setEditMediaDomain] = useState<MediaDomain | ''>('');
+  const [editAliases, setEditAliases] = useState<string>('');
+  const [editDescription, setEditDescription] = useState<string>('');
   const [editThumbnailFileId, setEditThumbnailFileId] = useState<number | null>(null);
+  const clientTaxonomy = useMemo(() => buildClientTagTaxonomy(tags), [tags]);
   const [tagCandidates, setTagCandidates] = useState<
     Array<{ id: number; thumbnail_url: string; filename: string }>
   >([]);
@@ -82,6 +90,11 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
     setEditIsExclusive(Boolean(editingTag.is_exclusive));
     setEditSortRule(editingTag.sort_rule || 'manual');
     setEditPinPosition(editingTag.pin_position || 'none');
+    setEditFacetRole((editingTag.facet_role || '') as TagFacetRole | '');
+    setEditMediaScope(editingTag.media_scope || '');
+    setEditMediaDomain((editingTag.media_domain || '') as MediaDomain | '');
+    setEditAliases(editingTag.aliases || '');
+    setEditDescription(editingTag.description || '');
     setEditThumbnailFileId(editingTag.thumbnail_file_id ?? null);
     setTagCandidates([]);
 
@@ -129,6 +142,23 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
     };
   }, [editingTag]);
 
+  useEffect(() => {
+    if (!editingTag && !confirmDeleteTag) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (confirmDeleteTag) {
+          onCloseDelete();
+        } else {
+          onCloseEdit();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [editingTag, confirmDeleteTag, onCloseEdit, onCloseDelete]);
+
   if (!editingTag && !confirmDeleteTag) {
     return null;
   }
@@ -145,6 +175,11 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
       is_exclusive: editIsExclusive,
       sort_rule: editSortRule,
       pin_position: editPinPosition,
+      facet_role: editFacetRole,
+      media_scope: editMediaScope,
+      media_domain: editMediaDomain,
+      aliases: editAliases.trim(),
+      description: editDescription.trim(),
     });
     onCloseEdit();
   };
@@ -153,24 +188,36 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
     <>
       {/* Edit / Reparent Tag Modal */}
       {editingTag && (
-        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 bg-black/70 z-[75] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onCloseEdit();
+          }}
+        >
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sidebar-tag-edit-title"
             onSubmit={handleSubmitEdit}
-            className="w-full max-w-sm rounded-xl bg-[#202024] border border-[#2e2e34] p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-y-contain rounded-xl bg-[#202024] border border-[#2e2e34] p-4 space-y-3 shadow-2xl custom-scrollbar"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-zinc-100">タグ編集・階層移動</h3>
+              <h3 id="sidebar-tag-edit-title" className="text-sm font-bold text-zinc-100">
+                {t('tagModal.editTitle')}
+              </h3>
               <button
                 type="button"
                 onClick={onCloseEdit}
-                className="text-zinc-400 hover:text-white"
+                aria-label={t('common.close')}
+                className="text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-zinc-400">タグ名</label>
+              <label className="text-xs text-zinc-400">{t('tagModal.nameLabel')}</label>
               <input
                 type="text"
                 value={editName}
@@ -180,7 +227,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-zinc-400">親タグ (階層移動)</label>
+              <label className="text-xs text-zinc-400">{t('tagModal.parentLabel')}</label>
               <select
                 value={editParentId ?? ''}
                 onChange={(e) =>
@@ -188,12 +235,12 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 }
                 className="w-full px-3 py-1.5 text-xs rounded-lg bg-[#18181b] border border-[#2e2e34] text-white"
               >
-                <option value="">(ルート / 親タグなし)</option>
+                <option value="">{t('tagModal.rootOption')}</option>
                 {tags
-                  .filter((t) => t.id !== editingTag.id)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      #{t.name}
+                  .filter((tItem) => tItem.id !== editingTag.id)
+                  .map((tItem) => (
+                    <option key={tItem.id} value={tItem.id}>
+                      {clientTaxonomy.byId.get(tItem.id)?.breadcrumbPath || `#${tItem.name}`}
                     </option>
                   ))}
               </select>
@@ -201,27 +248,28 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs text-zinc-400">アイコン表示 (ドット / サムネイル)</label>
+                <label className="text-xs text-zinc-400">{t('tagModal.avatarLabel')}</label>
                 {editThumbnailFileId !== null && (
                   <button
                     type="button"
                     onClick={() => setEditThumbnailFileId(null)}
                     className="text-[11px] text-rose-400 hover:text-rose-300 hover:underline cursor-pointer"
                   >
-                    ドット表示に戻す
+                    {t('tagModal.resetToDot')}
                   </button>
                 )}
               </div>
 
               {isLoadingCandidates ? (
                 <div className="p-3 text-center text-xs text-zinc-500 bg-[#18181b] rounded-lg border border-[#2e2e34]">
-                  割り当て画像を取得中…
+                  {t('tagModal.loadingCandidates')}
                 </div>
               ) : tagCandidates.length > 0 ? (
                 <div className="space-y-1">
                   <div className="text-[10px] text-zinc-500">
-                    割り当て画像からアイコンを選択（現在:{' '}
-                    {editThumbnailFileId ? `#${editThumbnailFileId}` : 'カラードット'}）:
+                    {t('tagModal.selectAvatarHint', {
+                      current: editThumbnailFileId ? `#${editThumbnailFileId}` : t('tagModal.colorDot'),
+                    })}
                   </div>
                   <div className="flex items-center gap-1.5 overflow-x-auto py-1 px-1 bg-[#18181b] rounded-lg border border-[#2e2e34] max-h-20 scrollbar-thin">
                     {tagCandidates.map((c) => {
@@ -237,8 +285,8 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                           }`}
                           title={
                             isSelected
-                              ? 'クリックで解除（ドットに戻す）'
-                              : `この画像をタグアイコンに設定 (#${c.id})`
+                              ? t('tagModal.unselectAvatarTitle')
+                              : t('tagModal.setAvatarTitle', { id: c.id })
                           }
                         >
                           <img
@@ -276,20 +324,20 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                         className="w-full py-1.5 px-3 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/40 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Crop className="w-3.5 h-3.5 text-purple-400" />
-                        <span>顔・範囲を四角くトリミングして設定…</span>
+                        <span>{t('tagModal.cropAvatar')}</span>
                       </button>
                     </div>
                   )}
                 </div>
               ) : (
                 <div className="p-2 text-center text-[11px] text-zinc-500 bg-[#18181b] rounded-lg border border-[#2e2e34]">
-                  このタグが付与されている画像がまだありません
+                  {t('tagModal.noTaggedImages')}
                 </div>
               )}
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-zinc-400">バッジカラー（20色 ＆ 自由色）</label>
+              <label className="text-xs text-zinc-400">{t('tagModal.colorLabel')}</label>
               <div className="pt-1">
                 <TagColorPicker value={editColor} onChange={setEditColor} size="md" />
               </div>
@@ -306,10 +354,10 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 <div className="text-xs">
                   <span className="font-semibold text-zinc-100 flex items-center gap-1.5">
                     <ChevronRight className="w-3.5 h-3.5 text-blue-400" />
-                    目次・分類見出しにする
+                    {t('tagModal.isCategoryTitle')}
                   </span>
                   <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
-                    アコーディオン見出しとして子タグを整理します。画像一覧やタグ候補からは自動除外され、検索を汚しません。
+                    {t('tagModal.isCategoryDesc')}
                   </p>
                 </div>
               </label>
@@ -323,13 +371,83 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 />
                 <div className="text-xs">
                   <span className="font-semibold text-zinc-100 flex items-center gap-1.5">
-                    排他カテゴリにする（子タグ同士は共存しない・AI 負例学習）
+                    {t('tagModal.isExclusiveTitle')}
                   </span>
                   <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
-                    例: 体型（大/中/小）や髪色など。AI検索・タグ提案で同カテゴリの別タグを NOT 要素として学習・除外します。
+                    {t('tagModal.isExclusiveDesc')}
                   </p>
                 </div>
               </label>
+            </div>
+
+            <div className="pt-2 border-t border-[#2e2e34] space-y-2">
+              <div className="text-[11px] font-semibold text-violet-300">
+                {t('tagModal.taxonomyHeader')}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="text-[10px] text-zinc-400">{t('tagModal.facetLabel')}</label>
+                  <select
+                    value={editFacetRole}
+                    onChange={(e) => setEditFacetRole(e.target.value as TagFacetRole | '')}
+                    className="w-full bg-[#18181b] border border-[#2e2e34] rounded-lg px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                  >
+                    {facetRoleOptions.map((opt) => (
+                      <option key={opt.value || 'inherit'} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] text-zinc-400">{t('tagModal.scopeLabel')}</label>
+                  <select
+                    value={editMediaScope}
+                    onChange={(e) => setEditMediaScope(e.target.value)}
+                    className="w-full bg-[#18181b] border border-[#2e2e34] rounded-lg px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                  >
+                    {mediaScopePresets.map((opt) => (
+                      <option key={opt.value || 'inherit'} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] text-zinc-400">{t('tagModal.domainLabel')}</label>
+                <select
+                  value={editMediaDomain}
+                  onChange={(e) => setEditMediaDomain(e.target.value as MediaDomain | '')}
+                  className="w-full bg-[#18181b] border border-[#2e2e34] rounded-lg px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                >
+                  {mediaDomainOptions.map((opt) => (
+                    <option key={opt.value || 'none'} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] text-zinc-400">{t('tagModal.aliasesLabel')}</label>
+                <input
+                  type="text"
+                  value={editAliases}
+                  onChange={(e) => setEditAliases(e.target.value)}
+                  placeholder={t('tagModal.aliasesPlaceholder')}
+                  className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-[#18181b] border border-[#2e2e34] text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] text-zinc-400">{t('tagModal.descLabel')}</label>
+                <input
+                  type="text"
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  placeholder={t('tagModal.descPlaceholder')}
+                  className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-[#18181b] border border-[#2e2e34] text-white"
+                />
+              </div>
             </div>
 
             <div className="pt-2 border-t border-[#2e2e34] space-y-3">
@@ -338,20 +456,20 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 <label className="text-xs text-zinc-300 flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-medium">
                     <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
-                    配下（子タグ）の自動整列ルール
+                    {t('tagModal.sortRuleLabel')}
                   </span>
-                  <span className="text-[10px] text-zinc-500">件数変動時も自動維持</span>
+                  <span className="text-[10px] text-zinc-500">{t('tagModal.sortRuleNote')}</span>
                 </label>
                 <select
                   value={editSortRule}
                   onChange={(e) => setEditSortRule(e.target.value as TagSortRule)}
                   className="w-full bg-[#18181b] border border-[#2e2e34] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
                 >
-                  <option value="manual">🖐️ 手動（ドラッグ配置順）</option>
-                  <option value="name-asc">🔤 五十音順（昇順: あ→ん / A→Z）</option>
-                  <option value="name-desc">🔤 五十音順（降順: ん→あ / Z→A）</option>
-                  <option value="count-desc">📊 登録件数順（多い順）</option>
-                  <option value="count-asc">📉 登録件数順（少ない順 / 整理用）</option>
+                  <option value="manual">{t('tagModal.sortOpt.manual')}</option>
+                  <option value="name-asc">{t('tagModal.sortOpt.nameAsc')}</option>
+                  <option value="name-desc">{t('tagModal.sortOpt.nameDesc')}</option>
+                  <option value="count-desc">{t('tagModal.sortOpt.countDesc')}</option>
+                  <option value="count-asc">{t('tagModal.sortOpt.countAsc')}</option>
                 </select>
               </div>
 
@@ -360,9 +478,9 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 <label className="text-xs text-zinc-300 flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-medium">
                     <Pin className="w-3.5 h-3.5 text-amber-400" />
-                    このタグの階層内固定（例外指定）
+                    {t('tagModal.pinPosLabel')}
                   </span>
-                  <span className="text-[10px] text-zinc-500">自動ソートより優先</span>
+                  <span className="text-[10px] text-zinc-500">{t('tagModal.pinPosNote')}</span>
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
@@ -374,7 +492,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                         : 'bg-[#18181b] border-[#2e2e34] text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
-                    通常
+                    {t('tagModal.pinNormal')}
                   </button>
                   <button
                     type="button"
@@ -386,7 +504,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                     }`}
                   >
                     <Pin className="w-3 h-3 text-amber-400" />
-                    最上部固定
+                    {t('tagModal.pinTop')}
                   </button>
                   <button
                     type="button"
@@ -398,7 +516,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                     }`}
                   >
                     <Anchor className="w-3 h-3 text-purple-400" />
-                    最下部固定
+                    {t('tagModal.pinBottom')}
                   </button>
                 </div>
               </div>
@@ -410,7 +528,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 onClick={() => onRequestDeleteFromEdit(editingTag)}
                 className="px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 text-xs font-medium cursor-pointer"
               >
-                タグを削除
+                {t('tagModal.deleteButton')}
               </button>
               <div className="flex items-center gap-2">
                 <button
@@ -418,13 +536,13 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                   onClick={onCloseEdit}
                   className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 text-xs"
                 >
-                  キャンセル
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
                 >
-                  保存
+                  {t('common.save')}
                 </button>
               </div>
             </div>
@@ -434,14 +552,27 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
 
       {/* タグ削除確認モーダル（誤削除防止ガード） */}
       {confirmDeleteTag && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-fade-in">
-          <div className="w-full max-w-sm bg-bg-raised border border-border-strong rounded-2xl shadow-2xl p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-fade-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onCloseDelete();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sidebar-tag-delete-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-bg-raised border border-border-strong rounded-2xl shadow-2xl p-5 space-y-4"
+          >
             <div className="flex items-start gap-3">
               <div className="p-2.5 rounded-xl bg-rose-500/15 text-rose-400 shrink-0 border border-rose-500/30">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-bold text-text-primary">タグを削除しますか？</h3>
+                <h3 id="sidebar-tag-delete-title" className="text-sm font-bold text-text-primary">
+                  {t('tagModal.deleteConfirmTitle')}
+                </h3>
                 <div className="flex items-center gap-1.5 mt-1 truncate">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -452,7 +583,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                   </span>
                   {confirmDeleteTag.direct_count !== undefined && (
                     <span className="text-[11px] text-text-secondary font-mono tabular-nums-ui">
-                      ({confirmDeleteTag.direct_count}件)
+                      ({t('tagMenu.count', { count: confirmDeleteTag.direct_count })})
                     </span>
                   )}
                 </div>
@@ -460,9 +591,9 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
             </div>
 
             <div className="p-3 bg-bg-sunken rounded-xl border border-border-default space-y-1.5 text-xs text-text-secondary leading-relaxed">
-              <p>このタグの割り当て情報が解除されます。</p>
+              <p>{t('tagModal.deleteConfirmBody')}</p>
               <p className="text-[11px] text-amber-400/90 flex items-center gap-1">
-                <span>※ メディア画像ファイル自体は削除されません。</span>
+                <span>{t('tagModal.deleteConfirmSafe')}</span>
               </p>
             </div>
 
@@ -472,7 +603,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 onClick={onCloseDelete}
                 className="px-4 py-2 text-xs font-medium text-text-secondary hover:text-text-primary rounded-lg hover:bg-bg-raised-hover transition-colors cursor-pointer"
               >
-                キャンセル
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -488,7 +619,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg shadow-md transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>削除する</span>
+                <span>{t('tagModal.deleteConfirmAction')}</span>
               </button>
             </div>
           </div>

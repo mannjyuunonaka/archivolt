@@ -16,6 +16,7 @@ import {
 import type { MediaFileItem } from '../../types.ts';
 import { formatBytes } from '../VirtualMediaGrid.tsx';
 import { downloadSingleMedia } from '../../utils/downloadHelper.ts';
+import { useI18n } from '../../i18n/index.ts';
 
 export interface LightboxTopBarProps {
   file: MediaFileItem;
@@ -78,6 +79,7 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
   onOpenStackManager,
   onOpenViewerSettings,
 }) {
+  const { t } = useI18n();
   return (
     <div
       className="min-h-14 pt-safe px-2.5 sm:px-4 flex items-center justify-between gap-2 bg-gradient-to-b from-black/85 via-black/40 to-transparent z-20 shrink-0"
@@ -90,8 +92,9 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
         <button
           type="button"
           onClick={onClose}
-          className="p-2 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-white transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow shrink-0"
-          title="ビューアを閉じる (Esc)"
+          aria-label={t('lightbox.closeTitle')}
+          className="p-2 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-white transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow shrink-0 cursor-pointer"
+          title={t('lightbox.closeTitle')}
         >
           <X className="w-5 h-5" />
         </button>
@@ -100,6 +103,11 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
           <button
             type="button"
             onClick={onToggleStackSidebar}
+            aria-label={
+              isStackSidebarOpen
+                ? t('lightbox.closePageSidebarTitle')
+                : t('lightbox.openPageSidebarTitle')
+            }
             className={`p-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer shadow shrink-0 ${
               isStackSidebarOpen
                 ? 'bg-indigo-600 text-white font-bold ring-1 ring-indigo-400'
@@ -107,15 +115,15 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
             }`}
             title={
               isStackSidebarOpen
-                ? 'ページ一覧サイドバーを閉じる'
-                : 'ページ一覧サイドバーを開く (iPad風)'
+                ? t('lightbox.closePageSidebarTitle')
+                : t('lightbox.openPageSidebarTitle')
             }
           >
             <PanelLeft className="w-4 h-4" />
             <span className="max-lg:hidden portrait:hidden">
               {file.media_type === 'pdf'
-                ? `ページ (${pdfPageInfo?.total || file.page_count || '?'})`
-                : `一覧 (${stackSiblingsLength})`}
+                ? t('lightbox.pagesLabel', { count: pdfPageInfo?.total || file.page_count || '?' })
+                : t('lightbox.listLabel', { count: stackSiblingsLength })}
             </span>
           </button>
         )}
@@ -124,7 +132,7 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
           <div className="text-xs sm:text-sm font-semibold text-white truncate">
             {file.original_name || file.filename}
           </div>
-          <div className="text-[11px] text-zinc-400 flex items-center gap-1.5 whitespace-nowrap overflow-hidden">
+          <div className="text-[11px] text-zinc-400 flex items-center gap-1.5 whitespace-nowrap overflow-hidden tabular-nums-ui">
             <span className="truncate">
               {file.media_type === 'pdf' && pdfPageInfo ? (
                 <>
@@ -132,7 +140,9 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
                   {pdfPageInfo.total}
                   <span className="max-lg:hidden portrait:hidden">
                     <span className="text-zinc-500 mx-1">•</span>
-                    全体: {currentIndex >= 0 ? `${currentIndex + 1} / ${totalCount || filesLength}` : ''}
+                    {t('lightbox.overallRange', {
+                      range: currentIndex >= 0 ? `${currentIndex + 1} / ${totalCount || filesLength}` : '',
+                    })}
                   </span>
                 </>
               ) : isStackExpanded && stackSiblingsLength > 1 && stackCurrentIndex >= 0 ? (
@@ -141,13 +151,15 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
                   {stackSiblingsLength}
                   <span className="max-lg:hidden portrait:hidden">
                     <span className="text-zinc-500 mx-1">•</span>
-                    全体: {currentIndex >= 0 ? `${currentIndex + 1} / ${totalCount || filesLength}` : ''}
+                    {t('lightbox.overallRange', {
+                      range: currentIndex >= 0 ? `${currentIndex + 1} / ${totalCount || filesLength}` : '',
+                    })}
                   </span>
                 </>
               ) : currentIndex >= 0 ? (
                 `${currentIndex + 1} / ${totalCount || filesLength}`
               ) : (
-                '選択項目'
+                t('lightbox.selectedItem')
               )}
               <span className="max-lg:hidden portrait:hidden">
                 {' '}
@@ -159,10 +171,14 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
                 type="button"
                 onClick={() => onOpenStackManager?.(file)}
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/25 hover:bg-indigo-500/40 text-indigo-300 hover:text-white border border-indigo-500/40 text-[10px] font-bold cursor-pointer transition-colors shrink-0 max-lg:hidden portrait:hidden"
-                title="このメディアのスタック順序・差分管理を開く"
+                title={t('lightbox.openStackManagerTitle')}
               >
                 <Layers className="w-3 h-3 text-indigo-400" />
-                <span>差分スタック ({file.stack_count || stackSiblingsLength || '複数'})</span>
+                <span>
+                  {t('lightbox.diffStackLabel', {
+                    count: file.stack_count || stackSiblingsLength || t('lightbox.diffStackMultiple'),
+                  })}
+                </span>
               </button>
             )}
           </div>
@@ -180,30 +196,30 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
                   ? 'bg-indigo-600 text-white font-bold ring-1 ring-indigo-400'
                   : 'bg-white/10 hover:bg-white/20 text-indigo-300'
               }`}
-              title="スタック全画像を上から下へスクロール表示 (Webtoon/縦読みモード)"
+              title={t('lightbox.verticalScrollTitle')}
             >
               <ChevronsUpDown className="w-4 h-4" />
-              <span>{isVerticalScrollMode ? '縦スクロール中' : '縦スクロール'}</span>
+              <span>{isVerticalScrollMode ? t('lightbox.verticalScrollActive') : t('lightbox.verticalScroll')}</span>
             </button>
 
             <button
               type="button"
               onClick={onReverseStackOrder}
               className="p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white max-lg:hidden portrait:hidden"
-              title="スタック全画像の順番を反転 (1→N を N→1 に)"
+              title={t('lightbox.reverseStackTitle')}
             >
               <ArrowUpDown className="w-3.5 h-3.5 text-emerald-400" />
-              <span>反転</span>
+              <span>{t('lightbox.reverse')}</span>
             </button>
 
             <button
               type="button"
               onClick={onRemoveCurrentFromStack}
               className="p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow bg-white/10 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 border border-transparent hover:border-rose-500/30 max-lg:hidden portrait:hidden"
-              title="表示中の画像をスタックから外す（単独メディアに戻す）"
+              title={t('lightbox.removeFromStackTitle')}
             >
               <Unlink className="w-3.5 h-3.5 text-rose-400" />
-              <span>スタックから外す</span>
+              <span>{t('lightbox.removeFromStack')}</span>
             </button>
           </>
         )}
@@ -212,8 +228,9 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
           <button
             type="button"
             onClick={onResetZoom}
-            className="px-2.5 py-1 rounded-lg bg-blue-600/80 hover:bg-blue-600 active:scale-95 text-white text-xs font-semibold flex items-center gap-1 shadow transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]"
-            title="ズームをリセット (100%)"
+            aria-label={t('lightbox.resetZoomTitle')}
+            className="px-2.5 py-1 rounded-lg bg-blue-600/80 hover:bg-blue-600 active:scale-95 text-white text-xs font-semibold tabular-nums-ui flex items-center gap-1 shadow transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
+            title={t('lightbox.resetZoomTitle')}
           >
             <span>{Math.round(scale * 100)}%</span>
             <X className="w-3.5 h-3.5" />
@@ -224,11 +241,12 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
           <button
             type="button"
             onClick={() => onOpenAiSimilar(file)}
+            aria-label={t('lightbox.aiSimilarTitle')}
             className="p-2 lg:px-3 lg:py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/45 border border-violet-400/40 active:scale-95 text-violet-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] flex items-center gap-1.5 shadow cursor-pointer"
-            title="AI類似検索（構図・絵柄・雰囲気）"
+            title={t('lightbox.aiSimilarTitle')}
           >
             <Sparkles className="w-4 h-4 text-violet-300" />
-            <span className="max-lg:hidden portrait:hidden text-xs font-semibold">AI類似検索</span>
+            <span className="max-lg:hidden portrait:hidden text-xs font-semibold">{t('lightbox.aiSimilar')}</span>
           </button>
         )}
 
@@ -237,11 +255,12 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
             type="button"
             onClick={onRotate}
             disabled={isRotating}
-            className="p-2 lg:px-3 lg:py-1.5 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-white transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] flex items-center gap-1.5 shadow"
-            title="右に90°回転 (R)"
+            aria-label={t('lightbox.rotateTitle')}
+            className="p-2 lg:px-3 lg:py-1.5 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-white transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] flex items-center gap-1.5 shadow cursor-pointer"
+            title={t('lightbox.rotateTitle')}
           >
             <RotateCw className={`w-4 h-4 ${isRotating ? 'animate-spin' : ''}`} />
-            <span className="max-lg:hidden portrait:hidden text-xs font-medium">90°回転</span>
+            <span className="max-lg:hidden portrait:hidden text-xs font-medium">{t('lightbox.rotate90')}</span>
           </button>
         )}
 
@@ -249,22 +268,23 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
           type="button"
           onClick={() => {
             downloadSingleMedia(file);
-            onShowToast?.(`「${file.filename}」のダウンロードを開始しました`);
+            onShowToast?.(t('lightbox.downloadStarted', { filename: file.filename }));
           }}
           className="p-2 lg:px-3 lg:py-1.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/45 border border-sky-400/40 active:scale-95 text-sky-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] flex items-center gap-1.5 shadow cursor-pointer"
-          title="元ファイルを直接ダウンロード"
-          aria-label="元ファイルを直接ダウンロード"
+          title={t('lightbox.downloadOriginalTitle')}
+          aria-label={t('lightbox.downloadOriginalTitle')}
         >
           <Download className="w-4 h-4 text-sky-300" />
-          <span className="max-lg:hidden portrait:hidden text-xs font-semibold">ダウンロード</span>
+          <span className="max-lg:hidden portrait:hidden text-xs font-semibold">{t('lightbox.download')}</span>
         </button>
 
         {onOpenViewerSettings && (
           <button
             type="button"
             onClick={onOpenViewerSettings}
+            aria-label={t('lightbox.viewerSettingsTitle')}
             className="p-2 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-zinc-200 transition-colors cursor-pointer shrink-0"
-            title="ビューア操作・ショートカット設定"
+            title={t('lightbox.viewerSettingsTitle')}
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
@@ -273,21 +293,22 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
         <button
           type="button"
           onClick={onToggleDesktopInspector}
-          className={`hidden lg:flex px-3 py-1.5 rounded-lg text-xs font-medium items-center gap-1.5 transition-colors ${
+          className={`hidden lg:flex px-3 py-1.5 rounded-lg text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer ${
             showInspector
               ? 'bg-blue-600 text-white shadow'
               : 'bg-white/10 hover:bg-white/20 text-zinc-200'
           }`}
         >
           <Info className="w-4 h-4" />
-          <span>タグ・詳細パネル</span>
+          <span>{t('lightbox.inspectorPanel')}</span>
         </button>
 
         <button
           type="button"
           onClick={onTrashCurrent}
-          className="p-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 active:scale-95 text-rose-300 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]"
-          title="ゴミ箱へ移動"
+          aria-label={t('lightbox.moveToTrashTitle')}
+          className="p-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 active:scale-95 text-rose-300 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
+          title={t('lightbox.moveToTrashTitle')}
         >
           <Trash2 className="w-4 h-4" />
         </button>

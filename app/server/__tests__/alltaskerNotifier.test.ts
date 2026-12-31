@@ -153,7 +153,12 @@ describe('AllTasker AI Notification Feed Integration', () => {
     expect(receivedMessages[0].agent).toBe('Archivolt');
     expect(receivedMessages[0].requiresAction).toBe(false);
     expect(receivedMessages[0].url).toBe('http://127.0.0.1:3000');
+    expect(receivedMessages[0].title).toBe('Archivolt サーバーを起動しました');
+    expect(receivedMessages[1].title).toBe('フォルダスキャン完了 (+42 件処理)');
+    expect(receivedMessages[2].title).toBe('SigLIP 2 AI解析完了 (150 件)');
     expect(receivedMessages[2].body).toContain('38.4 img/s');
+    expect(receivedMessages[3].title).toBe('DB 定期バックアップ完了 (periodic-backup.sqlite)');
+    expect(receivedMessages[4].title).toBe('Archivolt サーバーを停止します');
   });
 
   it('throttles repeated error notifications for the same context using errorCooldownMs', async () => {
@@ -245,5 +250,21 @@ describe('AllTasker AI Notification Feed Integration', () => {
     expect(receivedMessages).toHaveLength(1);
     expect(receivedMessages[0].title).toBe('疎通テスト');
     expect(receivedMessages[0].meta?.event).toBe('test');
+
+    // Default test notification stays in Japanese even when x-archivolt-lang is en
+    const defaultTestRes = await fetch(`${archivoltBaseUrl}/api/system/alltasker/test`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-archivolt-lang': 'en',
+      },
+      body: JSON.stringify({}),
+    });
+    expect(defaultTestRes.status).toBe(200);
+    expect(receivedMessages).toHaveLength(2);
+    expect(receivedMessages[1].title).toBe('Archivolt 接続テスト');
+    expect(receivedMessages[1].body).toBe(
+      'Archivolt からの AllTasker AI フィード疎通テスト通知です。'
+    );
   });
 });

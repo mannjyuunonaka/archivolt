@@ -1,6 +1,6 @@
 ---
 name: Archivolt Design System
-description: Extracted design system and UI specification for Archivolt (Media Manager Web App for Desktop, Smartphones & Tablets).
+description: Extracted design system and UI specification for Archivolt (Media Manager Web App for Desktop & iPad Safari).
 version: 1.0.0
 ---
 
@@ -8,12 +8,12 @@ version: 1.0.0
 
 ## Overview
 
-**Archivolt** is a local-first, privacy-focused media vault manager built for **Desktop PC, Smartphones, and Tablets (LAN / Tailscale)**, handling 40,000+ images, videos, and PDFs via virtualized scrolling and a distraction-free lightbox.
+**Archivolt** is a local-first, privacy-focused media vault manager built for both **Desktop PC** and **iPad Safari (LAN / Tailscale)**, handling 40,000+ images, videos, and PDFs via virtualized scrolling and a distraction-free lightbox.
 
 - **Visual Direction**: High-density, content-first **60-30-10 Dark Neutral UI** so photos, illustrations, and videos stand out without chrome glare.
 - **Core Priorities**:
   1. **60fps Scroll & Touch Fluidity**: Virtualized grids and lightweight card borders instead of expensive per-card blurs.
-  2. **Thumb-First Mobile & Tablet Ergonomics**: Responsive toolbars (`overflow-x-auto`, `shrink-0`), `100dvh` full-bleed viewport, safe focus outlines, and touch-friendly action targets.
+  2. **Thumb-First iPad Ergonomics**: Responsive toolbars (`overflow-x-auto`, `shrink-0`), `100dvh` full-bleed viewport, safe focus outlines, and touch-friendly action targets.
   3. **Accessible Dark Contrast**: Semantic neutral surfaces paired with WCAG AA-compliant text hierarchy (`>= 4.5:1`).
 
 ---
@@ -70,7 +70,7 @@ colors:
 
 ## Typography
 
-System-native font stack tuned for crisp Japanese + Latin rendering on Windows, macOS, and mobile/tablet browsers without web-font latency.
+System-native font stack tuned for crisp Japanese + Latin rendering on Windows and iPadOS without web-font latency.
 
 ```yaml
 typography:
@@ -101,7 +101,7 @@ layout:
 ```
 
 * **App Shell**: Fixed viewport (`100dvh`, `overflow: hidden`) with internal scrollable panes (`VirtualMediaGrid` & sidebar) and thin themed scrollbars (`scrollbar-width: thin`).
-* **Mobile / Tablet / Narrow Viewports**: Header right action buttons must never clip off-screen; hide verbose button labels below `sm`/`md` while keeping touch scrolling smooth via `.scrollbar-none`.
+* **iPad / Narrow Viewports**: Header right action buttons must never clip off-screen; hide verbose button labels below `sm`/`md` while keeping touch scrolling smooth via `.scrollbar-none`.
 
 ---
 
@@ -151,7 +151,9 @@ motion:
 
 ## Voice & Content Strategy
 
-- **Primary UI Language**: Natural, concise Japanese (`タグ管理`, `スマートリスト`, `重複整理`, `お気に入り`), paired with clear keyboard shortcut hints in `title` tooltips (e.g., `お気に入り (F)`).
+- **Bilingual UI (`en` / `ja`)**: Full English and Japanese localization via `src/i18n/` (`useI18n()`, `t()`) on the frontend and `server/i18n.ts` (`resolveRequestLocale()`, `pickLocale()`, `lText()`) on the backend. English is the fallback default; browser locale is auto-detected on first load and persisted via `localStorage` + `archivolt_lang` cookie.
+- **Locale-Aware Formatting**: Format counts, timestamps, and natural sort orders through `formatNumber()`, `formatDateTime()`, and `getIntlLocale()` so EN/JA switches update cleanly without reloading.
+- **Tone & Tooltips**: Keep labels concise and natural in both languages, paired with keyboard shortcut hints in `title` tooltips (e.g., `Favorite (F)` / `お気に入り (F)`).
 - **Feedback Messages**: State exact counts and actions clearly (e.g., skip counts in hierarchical tag toast notifications).
 - **Non-Destructive Clarity**: Trash/delete vs permanent delete actions must be clearly distinguished in labels and confirmation UI.
 
@@ -165,7 +167,7 @@ motion:
    - Must carry `data-media-card="true"` so HTML5 drag-and-drop and rubber-band marquee selection remain mutually exclusive.
    - Support crisp aspect-ratio containment, selection rings, favorite stars, and tag badges.
 3. **Media Lightbox (`src/components/MediaLightbox.tsx`)**:
-   - Full-bleed black stage (`bg-black`), touch/swipe navigation, custom video controls (avoiding mobile Safari controls pause quirks), floating right-edge thumb actions, and single-page/spread PDF stage.
+   - Full-bleed black stage (`bg-black`), iPad touch/swipe navigation, custom video controls (avoiding native Safari controls pause quirks), floating right-edge thumb actions, and single-page/spread PDF stage.
 4. **Native Dialog Modals (`dialog.archivolt-dialog`)**:
    - Use native `<dialog>` with `overscroll-behavior: contain` and centralized backdrop styling from `src/index.css`.
 5. **Focus Visibility**:
@@ -178,10 +180,10 @@ motion:
 ### Do's
 - **Do** use `@theme` semantic variables (`--color-bg-canvas`, `--color-bg-surface`, `--color-border-default`, `--color-accent-solid`, etc.) for all new UI work.
 - **Do** use `.tabular-nums-ui` on counters, sizes, durations, and percentages.
-- **Do** test narrow/mobile/tablet header widths so action buttons scroll cleanly without clipping.
+- **Do** test narrow/iPad header widths so action buttons scroll cleanly without clipping.
 - **Do** keep `:focus-visible` keyboard accessibility and `prefers-reduced-motion` support intact.
 
 ### Don'ts
-- **Don't** put `backdrop-blur` or heavy shadows on individual cards inside the 40k-item `VirtualMediaGrid` (hurts mobile/tablet browser scroll fps).
+- **Don't** put `backdrop-blur` or heavy shadows on individual cards inside the 40k-item `VirtualMediaGrid` (hurts iPad Safari scroll fps).
 - **Don't** add `user-select: none` globally in a way that breaks `<input>`, `<textarea>`, or `<select>` text editing.
 - **Don't** render custom UI toggles for internal DevTools privacy mode (`?__dt_privacy=1`); keep DevTools masking strictly invisible to users.

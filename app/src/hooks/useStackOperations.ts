@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type React from 'react';
 import type { MediaFileItem, SearchQueryState } from '../types.ts';
 import { setStackCache, invalidateStackCache } from '../utils/stackCache.ts';
+import { t } from '../i18n/index.ts';
 
 interface UseStackOperationsOptions {
   files: MediaFileItem[];
@@ -47,7 +48,7 @@ export function useStackOperations({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ fileIds: orderedIds, coverFileId: coverId }),
         });
-        if (!res.ok) throw new Error('スタックの作成に失敗しました');
+        if (!res.ok) throw new Error(t('hook.stackCreateErrMsg'));
         const data = await res.json();
         const stackId = data.stackId;
         const stackFiles: MediaFileItem[] = data.files || [];
@@ -84,12 +85,12 @@ export function useStackOperations({
         setLastSelectedId(null);
 
         setActionToast({
-          message: `⧉ ${orderedIds.length}件のメディアを差分スタックに束ねました`,
+          message: t('hook.stackCreatedCount', { count: orderedIds.length }),
         });
       } catch (err) {
         console.error('[Create Stack] Error:', err);
         setActionToast({
-          message: '⚠️ スタックの作成に失敗しました',
+          message: t('hook.stackCreateErrToast'),
         });
       }
     },
@@ -123,12 +124,12 @@ export function useStackOperations({
         setLastSelectedId(null);
         void fetchFiles(query);
         setActionToast({
-          message: `⧉ ${targetStackIds.size}件のスタックを解散しました`,
+          message: t('hook.stackDissolvedCount', { count: targetStackIds.size }),
         });
       } catch (err) {
         console.error('[Dissolve Stacks] Error:', err);
         setActionToast({
-          message: '⚠️ スタックの解散に失敗しました',
+          message: t('hook.stackDissolveErrToast'),
         });
       }
     },

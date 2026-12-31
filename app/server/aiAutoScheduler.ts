@@ -29,6 +29,7 @@ import {
   finishTrackedTask,
   recordTaskError,
 } from './statusTracker.ts';
+import { lText } from './i18n.ts';
 import { getErrorMessage } from './routes/utils.ts';
 import { notifyAllTaskerAiJobComplete } from './alltaskerNotifier.ts';
 
@@ -73,6 +74,8 @@ let isScanActiveCheck: () => boolean = () => false;
 
 // Tracks missing-thumbnail / undecodable file IDs with a 6h backoff so periodic cycles never spin up GPU workers endlessly
 const skippedFileRetryUntil = new Map<string, number>();
+// Tracks per-model "all unembedded images are currently backed off" timestamp to avoid repeated SQLite scans
+const allSkippedBackoffUntil = new Map<string, number>();
 
 function makeSkippedKey(modelVersion: string, fileId: number): string {
   return `${modelVersion}:${fileId}`;
@@ -109,6 +112,7 @@ function markFileSkipped(modelVersion: string, fileId: number, nowMs = Date.now(
 }
 
 export function clearSkippedAutoEmbedIds(fileId?: number): void {
+  allSkippedBackoffUntil.clear();
   if (fileId === undefined) {
     skippedFileRetryUntil.clear();
     return;
@@ -242,27 +246,69 @@ export function buildAiStatusPayload() {
 
 function hasEligibleUnembeddedCandidate(modelVersion: string): boolean {
   const nowMs = Date.now();
-  const rows = db
-    .prepare(
-      `SELECT f.id
-       FROM files f
-       LEFT JOIN file_embeddings fe ON fe.file_id = f.id AND fe.model_version = ?
-       WHERE f.is_deleted = 0
-         AND f.media_type = 'image'
-         AND fe.file_id IS NULL
-       ORDER BY f.id DESC
-       LIMIT 200`
-    )
-    .all(modelVersion) as Array<{ id: number }>;
-
-  if (rows.length === 0) return false;
-  for (const row of rows) {
-    if (!isFileSkippedInBackoff(modelVersion, row.id, nowMs)) {
-      return true;
+  const cachedAllSkippedUntil = allSkippedBackoffUntil.get(modelVersion);
+  if (cachedAllSkippedUntil !== undefined) {
+    if (cachedAllSkippedUntil > nowMs) {
+      return false;
     }
+    allSkippedBackoffUntil.delete(modelVersion);
   }
-  // If more than 200 unembedded rows exist, allow the batch loop to inspect beyond the first window
-  return rows.length === 200;
+
+  const pageSize = 500;
+  let cursorId: number | null = null;
+  let earliestBackoffUntil = Number.POSITIVE_INFINITY;
+  let seenAny = false;
+
+  const firstPageStmt = db.prepare(
+    `SELECT f.id
+     FROM files f
+     LEFT JOIN file_embeddings fe ON fe.file_id = f.id AND fe.model_version = ?
+     WHERE f.is_deleted = 0
+       AND f.media_type = 'image'
+       AND fe.file_id IS NULL
+     ORDER BY f.id DESC
+     LIMIT ?`
+  );
+  const nextPageStmt = db.prepare(
+    `SELECT f.id
+     FROM files f
+     LEFT JOIN file_embeddings fe ON fe.file_id = f.id AND fe.model_version = ?
+     WHERE f.is_deleted = 0
+       AND f.media_type = 'image'
+       AND fe.file_id IS NULL
+       AND f.id < ?
+     ORDER BY f.id DESC
+     LIMIT ?`
+  );
+
+  while (true) {
+    const rows = (
+      cursorId === null
+        ? firstPageStmt.all(modelVersion, pageSize)
+        : nextPageStmt.all(modelVersion, cursorId, pageSize)
+    ) as Array<{ id: number }>;
+
+    if (rows.length === 0) break;
+    seenAny = true;
+
+    for (const row of rows) {
+      if (!isFileSkippedInBackoff(modelVersion, row.id, nowMs)) {
+        return true;
+      }
+      const untilMs = skippedFileRetryUntil.get(makeSkippedKey(modelVersion, row.id));
+      if (untilMs !== undefined && untilMs < earliestBackoffUntil) {
+        earliestBackoffUntil = untilMs;
+      }
+    }
+
+    if (rows.length < pageSize) break;
+    cursorId = rows[rows.length - 1].id;
+  }
+
+  if (seenAny && Number.isFinite(earliestBackoffUntil) && earliestBackoffUntil > nowMs) {
+    allSkippedBackoffUntil.set(modelVersion, earliestBackoffUntil);
+  }
+  return false;
 }
 
 async function runContinuousEmbedJob(options: {
@@ -289,7 +335,8 @@ async function runContinuousEmbedJob(options: {
       return;
     }
 
-    const modeBadge = mode === 'auto' ? '[自動・省負荷]' : '';
+    const modeBadgeJa = mode === 'auto' ? ' [自動・省負荷]' : '';
+    const modeBadgeEn = mode === 'auto' ? ' [Auto / Low-load]' : '';
 
     // Phase 1: Prioritize tagged images so tag visual prototypes become accurate immediately
     // Phase 2: Process remaining untagged unembedded images
@@ -368,10 +415,16 @@ async function runContinuousEmbedJob(options: {
           startTrackedTask({
             id: taskId,
             type: 'ai',
-            label: `${engineLabel} AIベクトル解析中 (${activeProviderLabel}) ${modeBadge}`.trim(),
+            label: lText(
+              `${engineLabel} AIベクトル解析中 (${activeProviderLabel})${modeBadgeJa}`.trim(),
+              `Indexing ${engineLabel} embeddings (${activeProviderLabel})${modeBadgeEn}`.trim()
+            ),
             processed: startCounts.embeddedCount,
             total: startCounts.totalImages,
-            detail: `${startCounts.embeddedCount} / ${startCounts.totalImages} 件`,
+            detail: lText(
+              `${startCounts.embeddedCount} / ${startCounts.totalImages} 件`,
+              `${startCounts.embeddedCount} / ${startCounts.totalImages} items`
+            ),
           });
           taskStarted = true;
         }
@@ -409,10 +462,16 @@ async function runContinuousEmbedJob(options: {
         const latestCounts = getEmbeddingCounts(spec.id);
         const latestProvider = getProviderSummaryForModel(spec.id);
         updateTrackedTask(taskId, {
-          label: `${engineLabel} AIベクトル解析中 (${latestProvider.provider})${mode === 'auto' ? ' [自動・省負荷]' : ''}${taggedOnlyPass ? ' [タグ付優先]' : ''}`,
+          label: lText(
+            `${engineLabel} AIベクトル解析中 (${latestProvider.provider})${modeBadgeJa}${taggedOnlyPass ? ' [タグ付優先]' : ''}`,
+            `Indexing ${engineLabel} embeddings (${latestProvider.provider})${modeBadgeEn}${taggedOnlyPass ? ' [Tagged first]' : ''}`
+          ),
           processed: latestCounts.embeddedCount,
           total: latestCounts.totalImages,
-          detail: `${latestCounts.embeddedCount} / ${latestCounts.totalImages} 件`,
+          detail: lText(
+            `${latestCounts.embeddedCount} / ${latestCounts.totalImages} 件`,
+            `${latestCounts.embeddedCount} / ${latestCounts.totalImages} items`
+          ),
         });
 
         await new Promise((resolve) => setTimeout(resolve, chunkDelayMs));
@@ -534,6 +593,9 @@ export function scheduleAutoAiIndexing(
   if (!config.enabled) return;
 
   const isEventTrigger = reason !== 'periodic' && reason !== 'startup';
+  if (isEventTrigger) {
+    allSkippedBackoffUntil.clear();
+  }
   if (isEventTrigger && !config.triggerOnIngest) return;
   if (reason === 'periodic' && !config.periodicEnabled) return;
 

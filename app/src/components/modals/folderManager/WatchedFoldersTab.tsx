@@ -12,6 +12,7 @@ import type {
   UploadDefaultFolders,
   SystemStats,
 } from '../../../types.ts';
+import { useI18n } from '../../../i18n/index.ts';
 
 interface HierarchyConversionPreview {
   dryRun: boolean;
@@ -50,6 +51,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
   onTriggerScan,
   onRefreshAll,
 }) => {
+  const { t } = useI18n();
   const [name, setName] = useState('');
   const [folderPath, setFolderPath] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -86,9 +88,9 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
     setDefaultsStatusMsg('');
     try {
       await onSaveUploadDefaults(draftDefaults);
-      setDefaultsStatusMsg('✅ アップロード保存先のデフォルト設定を保存しました');
+      setDefaultsStatusMsg(t('folders.defaultsSaved'));
     } catch (err) {
-      setDefaultsStatusMsg(`❌ 保存エラー: ${String(err)}`);
+      setDefaultsStatusMsg(t('folders.saveError', { error: String(err) }));
     } finally {
       setIsSavingDefaults(false);
     }
@@ -131,7 +133,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || '変換に失敗しました');
+        throw new Error(data.error || t('folders.convertFailed'));
       }
       setConversionResult(data);
       if (!dryRun) {
@@ -152,7 +154,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
           <Smartphone className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
           <div className="text-xs space-y-1">
             <div className="font-bold text-blue-200">
-              iPad (Safari / PWA) からのWi-Fi接続アドレス
+              {t('folders.lanTitle')}
             </div>
             <div className="text-zinc-300 flex flex-wrap gap-3 font-mono">
               {stats.localIps.map((ip) => (
@@ -162,7 +164,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
               ))}
             </div>
             <div className="text-[11px] text-zinc-400">
-              iPadのSafariで上記URLを開き、「共有」→「ホーム画面に追加」でフルスクリーンアプリ(PWA)として動作します。
+              {t('folders.lanDesc')}
             </div>
           </div>
         </div>
@@ -173,44 +175,44 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs font-bold text-purple-200 flex items-center gap-1.5">
-              <span>📂 フォルダ階層 → 階層タグツリー自動生成＆一括タグ付け</span>
+              <span>{t('folders.hierarchyHeading')}</span>
             </div>
             <p className="text-[11px] text-zinc-400 mt-0.5">
-              監視フォルダ内のサブフォルダ構造（例:{' '}
-              <code className="text-purple-300">親フォルダ/子フォルダ/孫フォルダ/ファイル</code>
-              ）を読み取り、親子関係を維持した階層タグツリーを自動生成して各ファイルに一括付与します。
+              {t('folders.hierarchyDescPrefix')}{' '}
+              <code className="text-purple-300">{t('folders.hierarchyExample')}</code>
+              {t('folders.hierarchyDescSuffix')}
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">対象の監視フォルダ</label>
+            <label className="text-[11px] text-zinc-400">{t('folders.targetFolderLabel')}</label>
             <select
               value={targetFolderId}
               onChange={(e) => setTargetFolderId(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-lg bg-[#18181b] border border-[#2e2e34] text-white text-xs"
             >
-              <option value="">すべての監視フォルダ</option>
+              <option value="">{t('folders.allFolders')}</option>
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.name} ({f.file_count}件)
+                  {f.name} {t('folders.itemCountSuffix', { count: f.file_count })}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">作成先の親タグ (任意)</label>
+            <label className="text-[11px] text-zinc-400">{t('folders.rootParentLabel')}</label>
             <select
               value={rootParentTagId}
               onChange={(e) => setRootParentTagId(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-lg bg-[#18181b] border border-[#2e2e34] text-white text-xs"
             >
-              <option value="">(ルート階層に直接作成)</option>
-              {tags.map((t) => (
-                <option key={t.id} value={t.id}>
-                  #{t.name} の配下に作成
+              <option value="">{t('folders.rootParentNone')}</option>
+              {tags.map((tagItem) => (
+                <option key={tagItem.id} value={tagItem.id}>
+                  {t('folders.underTagOption', { name: tagItem.name })}
                 </option>
               ))}
             </select>
@@ -226,9 +228,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                 onChange={(e) => setAttachMode(e.target.checked ? 'all_levels' : 'leaf_only')}
                 className="rounded border-zinc-600 accent-purple-500"
               />
-              <span>
-                親・中間フォルダのタグもすべてファイルに直接付与する（未チェック時は最下層タグのみ付与し、階層継承検索でヒット）
-              </span>
+              <span>{t('folders.attachAllLevels')}</span>
             </label>
 
             <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
@@ -238,7 +238,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                 onChange={(e) => setIncludeRootFolderName(e.target.checked)}
                 className="rounded border-zinc-600 accent-purple-500"
               />
-              <span>ベースフォルダ名（例: Photos 等）も最上位の親タグに含める</span>
+              <span>{t('folders.includeRootName')}</span>
             </label>
           </div>
         </div>
@@ -250,7 +250,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             onClick={() => void handleRunHierarchyConversion(true)}
             className="px-3 py-1.5 rounded-lg bg-[#28282e] hover:bg-[#32323a] text-zinc-200 text-xs font-medium border border-[#3f3f46]"
           >
-            プレビュー確認
+            {t('folders.previewBtn')}
           </button>
           <button
             type="button"
@@ -258,7 +258,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             onClick={() => void handleRunHierarchyConversion(false)}
             className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow"
           >
-            {isConverting ? '処理中…' : '階層タグ自動生成＆一括タグ付けを実行'}
+            {isConverting ? t('folders.processing') : t('folders.runConvertBtn')}
           </button>
         </div>
 
@@ -267,29 +267,31 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             <div className="flex items-center justify-between font-semibold">
               <span className={conversionResult.dryRun ? 'text-amber-300' : 'text-emerald-400'}>
                 {conversionResult.dryRun
-                  ? '🔍 プレビュー結果（未保存）'
-                  : '✅ フォルダ階層からの階層タグ生成・一括付与が完了しました！'}
+                  ? t('folders.previewResult')
+                  : t('folders.convertDone')}
               </span>
               <span className="text-[11px] text-zinc-400 font-mono">
-                対象ファイル: {conversionResult.filesWithSubfoldersCount} /{' '}
-                {conversionResult.scannedFilesCount} 件
+                {t('folders.targetFilesStat', {
+                  matched: conversionResult.filesWithSubfoldersCount,
+                  total: conversionResult.scannedFilesCount,
+                })}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="p-2 rounded-lg bg-[#202024]">
-                <div className="text-[10px] text-zinc-400">新規階層タグ数</div>
+                <div className="text-[10px] text-zinc-400">{t('folders.newTagsStat')}</div>
                 <div className="text-sm font-bold text-purple-300 font-mono">
                   +{conversionResult.createdTagsCount}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-[#202024]">
-                <div className="text-[10px] text-zinc-400">タグ付け対象ファイル</div>
+                <div className="text-[10px] text-zinc-400">{t('folders.taggedFilesStat')}</div>
                 <div className="text-sm font-bold text-blue-300 font-mono">
                   {conversionResult.taggedFilesCount}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-[#202024]">
-                <div className="text-[10px] text-zinc-400">新規タグ紐付け数</div>
+                <div className="text-[10px] text-zinc-400">{t('folders.newLinksStat')}</div>
                 <div className="text-sm font-bold text-emerald-300 font-mono">
                   +{conversionResult.tagLinksCreated}
                 </div>
@@ -304,13 +306,13 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                     className="flex items-center justify-between text-[11px] px-2 py-1 rounded bg-[#202024] text-zinc-300"
                   >
                     <span className="font-mono truncate">{hp.pathString}</span>
-                    <span className="text-zinc-400 shrink-0 ml-2">{hp.fileCount} 件</span>
+                    <span className="text-zinc-400 shrink-0 ml-2">{t('folders.fileCount', { count: hp.fileCount })}</span>
                   </div>
                 ))}
               </div>
             ) : (
               <div className="text-[11px] text-zinc-400">
-                ※ サブフォルダ階層を持つファイルが見つかりませんでした（ベースフォルダ直下のファイルも含める場合は「ベースフォルダ名も最上位の親タグに含める」にチェックを入れてください）。
+                {t('folders.noSubfoldersNote')}
               </div>
             )}
           </div>
@@ -324,10 +326,10 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             <div>
               <div className="text-xs font-bold text-sky-200 flex items-center gap-1.5">
                 <Upload className="w-3.5 h-3.5 text-sky-400" />
-                <span>アップロード時のデフォルト保存先（共通 ＆ ファイル形式別）</span>
+                <span>{t('folders.uploadDefaultsHeading')}</span>
               </div>
               <p className="text-[11px] text-zinc-400 mt-0.5">
-                iPad・PCからアップロードした際の既定保存先を指定します。画像・動画・PDFごとに別フォルダへ自動振り分けすることも可能です。
+                {t('folders.uploadDefaultsDesc')}
               </p>
             </div>
             <button
@@ -336,14 +338,14 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
               onClick={() => void handleSaveDefaultsClick()}
               className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold shrink-0 cursor-pointer"
             >
-              {isSavingDefaults ? '保存中…' : '保存先設定を保存'}
+              {isSavingDefaults ? t('folders.saving') : t('folders.saveDefaultsBtn')}
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div className="space-y-1">
               <label className="text-[11px] font-semibold text-zinc-300">
-                ★ 共通デフォルト保存先（基本）
+                {t('folders.defaultCommonLabel')}
               </label>
               <select
                 value={draftDefaults.defaultFolderId ?? ''}
@@ -365,7 +367,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
 
             <div className="space-y-1">
               <label className="text-[11px] font-semibold text-zinc-300">
-                📄 PDF (.pdf) の保存先
+                {t('folders.defaultPdfLabel')}
               </label>
               <select
                 value={draftDefaults.pdfFolderId ?? ''}
@@ -377,7 +379,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                 }
                 className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-white text-xs"
               >
-                <option value="">(共通デフォルトに従う)</option>
+                <option value="">{t('folders.followCommonOption')}</option>
                 {enabledFoldersForUpload.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name} ({f.path})
@@ -388,7 +390,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
 
             <div className="space-y-1">
               <label className="text-[11px] font-semibold text-zinc-300">
-                🖼️ 画像 (JPG/PNG/WebP/HEIC等) の保存先
+                {t('folders.defaultImageLabel')}
               </label>
               <select
                 value={draftDefaults.imageFolderId ?? ''}
@@ -400,7 +402,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                 }
                 className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-white text-xs"
               >
-                <option value="">(共通デフォルトに従う)</option>
+                <option value="">{t('folders.followCommonOption')}</option>
                 {enabledFoldersForUpload.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name} ({f.path})
@@ -411,7 +413,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
 
             <div className="space-y-1">
               <label className="text-[11px] font-semibold text-zinc-300">
-                🎬 動画 (MP4/MOV/MKV等) の保存先
+                {t('folders.defaultVideoLabel')}
               </label>
               <select
                 value={draftDefaults.videoFolderId ?? ''}
@@ -423,7 +425,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                 }
                 className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-white text-xs"
               >
-                <option value="">(共通デフォルトに従う)</option>
+                <option value="">{t('folders.followCommonOption')}</option>
                 {enabledFoldersForUpload.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name} ({f.path})
@@ -443,7 +445,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold text-zinc-300">
-            登録済みの監視フォルダ (既存フォルダ構造・ファイル名は一切変更しません)
+            {t('folders.registeredHeading')}
           </span>
           <button
             type="button"
@@ -454,8 +456,11 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
               className={`w-3.5 h-3.5 ${stats?.scanState.isScanning ? 'animate-spin' : ''}`}
             />
             {stats?.scanState.isScanning
-              ? `スキャン中 (${stats.scanState.processedFiles}/${stats.scanState.totalFiles})`
-              : '今すぐ全フォルダを再スキャン'}
+              ? t('folders.scanningProgress', {
+                  done: stats.scanState.processedFiles,
+                  total: stats.scanState.totalFiles,
+                })
+              : t('folders.rescanNow')}
           </button>
         </div>
 
@@ -469,32 +474,32 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                 <div className="font-semibold text-zinc-200 flex items-center gap-2 flex-wrap">
                   <span>{f.name}</span>
                   <span className="px-2 py-0.5 rounded-full bg-[#28282e] text-[10px] text-emerald-400 font-mono">
-                    {f.file_count} 件
+                    {t('folders.fileCount', { count: f.file_count })}
                   </span>
                   {(uploadDefaults?.defaultFolderId === f.id ||
                     (!uploadDefaults && f.is_default_inbox === 1)) && (
                     <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] font-semibold">
-                      ★ 共通既定
+                      {t('folders.badgeCommonDefault')}
                     </span>
                   )}
                   {uploadDefaults?.imageFolderId === f.id && (
                     <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold">
-                      画像既定
+                      {t('folders.badgeImageDefault')}
                     </span>
                   )}
                   {uploadDefaults?.videoFolderId === f.id && (
                     <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[10px] font-semibold">
-                      動画既定
+                      {t('folders.badgeVideoDefault')}
                     </span>
                   )}
                   {uploadDefaults?.pdfFolderId === f.id && (
                     <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-semibold">
-                      PDF既定
+                      {t('folders.badgePdfDefault')}
                     </span>
                   )}
                 </div>
                 <div className="text-[11px] text-zinc-500 font-mono truncate mt-0.5">
-                  保存パス: {f.path} → 実パス: {f.absPath}
+                  {t('folders.pathMapping', { rel: f.path, abs: f.absPath })}
                 </div>
               </div>
               {f.is_default_inbox === 0 && (
@@ -502,7 +507,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                   type="button"
                   onClick={() => void onRemoveFolder(f.id)}
                   className="p-1.5 text-zinc-500 hover:text-rose-400"
-                  title="監視リストから解除 (実ファイルは削除されません)"
+                  title={t('folders.removeWatchTitle')}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -520,7 +525,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
             <FolderPlus className="w-4 h-4 text-emerald-400" />
-            監視フォルダを追加 (外部ドライブや既存メディアフォルダも直接参照可能)
+            {t('folders.addHeading')}
           </span>
         </div>
 
@@ -529,14 +534,14 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="表示名 (例: イラスト資料・写真ライブラリ)"
+            placeholder={t('folders.displayNamePlaceholder')}
             className="px-3 py-1.5 text-xs rounded-lg bg-[#202024] border border-[#2e2e34] text-white"
           />
           <input
             type="text"
             value={folderPath}
             onChange={(e) => setFolderPath(e.target.value)}
-            placeholder="フォルダパス (例: D:\MediaLibrary または /mnt/media)"
+            placeholder={t('folders.pathPlaceholder')}
             className="px-3 py-1.5 text-xs rounded-lg bg-[#202024] border border-[#2e2e34] text-white font-mono"
           />
         </div>
@@ -548,7 +553,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             type="submit"
             className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
           >
-            フォルダを登録してスキャン開始
+            {t('folders.addAndScanBtn')}
           </button>
         </div>
       </form>

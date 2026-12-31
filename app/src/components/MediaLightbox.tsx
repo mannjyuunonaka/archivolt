@@ -4,15 +4,24 @@ import type {
   MediaFileItem,
   TagItem,
   TagTreeNode,
+  TagUpdatePayload,
   FileTagBadge,
   TagPresetItem,
   BookMetaSuggestions,
 } from '../types.ts';
-import { buildTagTree } from '../utils/tagTree.ts';
+import {
+  buildTagTree,
+  getTagSortCount,
+  syncFrozenTagSortCounts,
+  hasPendingCountSortDifference,
+} from '../utils/tagTree.ts';
 import type { PdfSavedPayload } from './PdfLightboxStage.tsx';
 import { useTagTreeExpandedState } from '../hooks/useTagTreeExpandedState.ts';
 import { flushStackReorder } from '../utils/stackCache.ts';
-import { releaseVideoElement } from '../utils/lightboxMedia.ts';
+import {
+  releaseVideoElement,
+  isRecentTagToggleAutoAdvance,
+} from '../utils/lightboxMedia.ts';
 import { useLightboxVideoPlayback } from '../hooks/useLightboxVideoPlayback.ts';
 import { useLightboxStack } from '../hooks/useLightboxStack.ts';
 import {
@@ -33,6 +42,7 @@ import {
 } from './lightbox/LightboxInspectorPanel.tsx';
 import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
 import { useViewerPreferences, matchesShortcutKey } from '../hooks/useViewerPreferences.ts';
+import { useI18n } from '../i18n/index.ts';
 
 const PdfLightboxStage = lazyWithRetry(() =>
   import('./PdfLightboxStage.tsx').then((m) => ({ default: m.PdfLightboxStage }))
@@ -56,7 +66,7 @@ interface MediaLightboxProps {
     tagId: number,
     hasTag: boolean,
     options?: { expandStacks?: boolean }
-  ) => Promise<void>;
+  ) => Promise<unknown>;
   onDismissMedia?: (mediaId: number) => void;
   onShowToast?: (message: string) => void;
   onTrashSingle: (fileId: number) => Promise<void>;
@@ -67,6 +77,8 @@ interface MediaLightboxProps {
   onToggleExcludeTag?: (tagId: number) => void;
   onOpenTagEditModal?: (tag: TagItem) => void;
   onOpenTagCropModal?: (tag: TagItem, imageUrl: string, fileId?: number) => void;
+  onUpdateTag?: (id: number, payload: TagUpdatePayload) => Promise<void>;
+  onRefreshTags?: () => Promise<void> | void;
   onOpenStackManager?: (file: MediaFileItem) => void;
   onStackUpdated?: (stackId: number, updatedFiles: MediaFileItem[]) => void;
   onStackDissolved?: (stackId: number) => void;
@@ -115,6 +127,8 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
   onToggleExcludeTag,
   onOpenTagEditModal,
   onOpenTagCropModal,
+  onUpdateTag,
+  onRefreshTags,
   onOpenStackManager,
   onStackUpdated,
   onStackDissolved,
@@ -132,9 +146,28 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
   onBookMetaUpdated,
   onOpenAiSimilar,
 }) => {
+  const { t, locale } = useI18n();
   const { prefs } = useViewerPreferences();
   const [isViewerSettingsOpen, setIsViewerSettingsOpen] = useState(false);
   const [showInspector, setShowInspector] = useState(true);
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (e: MediaQueryListEvent) => setIsDesktopViewport(e.matches);
+    setIsDesktopViewport(mql.matches);
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleChange);
+      return () => mql.removeEventListener('change', handleChange);
+    }
+    mql.addListener(handleChange);
+    return () => mql.removeListener(handleChange);
+  }, []);
   const [pdfPageInfo, setPdfPageInfo] = useState<{ current: number; total: number } | null>(null);
   const tagTreeSearchInputRef = useRef<HTMLInputElement | null>(null);
   const fallbackExpanded = useTagTreeExpandedState();
@@ -154,8 +187,35 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
       ? optimisticRotation.rotation
       : file?.rotation || 0;
   const [isRotating, setIsRotating] = useState(false);
+  const lastTagToggleAtRef = useRef<number>(0);
+  const frozenSortCountsRef = useRef<Map<number, number>>(new Map());
+  const [sortSnapshotVersion, setSortSnapshotVersion] = useState(0);
+
+  const frozenTagSortCounts = useMemo<ReadonlyMap<number, number>>(() => {
+    void sortSnapshotVersion;
+    const synced = syncFrozenTagSortCounts(frozenSortCountsRef.current, tags || []);
+    frozenSortCountsRef.current = synced;
+    return synced;
+  }, [tags, sortSnapshotVersion]);
+
+  const handleRefreshTagSortOrder = useCallback(() => {
+    const next = new Map<number, number>();
+    for (const tag of tags || []) {
+      next.set(tag.id, getTagSortCount(tag));
+    }
+    frozenSortCountsRef.current = next;
+    setSortSnapshotVersion((v) => v + 1);
+  }, [tags]);
+
+  const hasPendingTagSortOrderChange = useMemo(
+    () => hasPendingCountSortDifference(tags || [], frozenTagSortCounts),
+    [tags, frozenTagSortCounts]
+  );
 
   useEffect(() => {
+    if (isRecentTagToggleAutoAdvance(lastTagToggleAtRef.current, Date.now())) {
+      return;
+    }
     setIsBottomSheetOpen(false);
   }, [file?.id]);
 
@@ -223,7 +283,10 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
     };
   }, [tagContextMenu]);
 
-  const tagTree = useMemo(() => buildTagTree(tags || []), [tags]);
+  const tagTree = useMemo(
+    () => buildTagTree(tags || [], { sortCountOverrides: frozenTagSortCounts, locale }),
+    [tags, frozenTagSortCounts, locale]
+  );
 
   const tagWeightMap = useMemo(() => {
     const map = new Map<number, number>();
@@ -403,7 +466,7 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
     if (!wasInFilesRef.current) return;
 
     if (files.length === 0) {
-      onShowToast?.('✨ 仕分けが完了しました');
+      onShowToast?.(t('lightbox.triageComplete'));
       handleCloseWithClear();
       return;
     }
@@ -415,11 +478,11 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
       if (nextMedia) {
         handleNavigateWithClear(nextMedia);
       } else {
-        onShowToast?.('✨ 仕分けが完了しました');
+        onShowToast?.(t('lightbox.triageComplete'));
         handleCloseWithClear();
       }
     }
-  }, [files, file, handleCloseWithClear, handleNavigateWithClear, onShowToast]);
+  }, [files, file, handleCloseWithClear, handleNavigateWithClear, onShowToast, t]);
 
   const {
     stackSiblings,
@@ -456,6 +519,7 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
     scale,
     position,
     isTouching,
+    isZoomPanning,
     resetZoom,
     mediaStageRef,
     imageStageRef,
@@ -469,8 +533,6 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
     handleTouchEnd,
     handleTouchCancel,
     handleMouseDownCarousel,
-    handleMouseMoveCarousel,
-    handleMouseUpCarousel,
     handleDoubleClick,
     handleVideoAreaClick,
     handleWheelNavigation,
@@ -629,6 +691,7 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
   const handleToggleTagWithAutoAdvance = useCallback(
     (tagId: number, isCurrentlyActive: boolean) => {
       if (!file) return;
+      lastTagToggleAtRef.current = Date.now();
       void onToggleFileTag(file.id, tagId, isCurrentlyActive, {
         expandStacks: isStackExpanded ? false : undefined,
       });
@@ -662,7 +725,7 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
   useEffect(() => {
     if (!file || isViewerSettingsOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) {
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) {
         return;
       }
       const targetEl = e.target as HTMLElement | null;
@@ -885,7 +948,7 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
               <React.Suspense
                 fallback={
                   <div className="flex-1 flex items-center justify-center text-xs text-zinc-400">
-                    PDF ビューアを読み込み中…
+                    {t('lightbox.loadingPdfViewer')}
                   </div>
                 }
               >
@@ -930,9 +993,6 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
                 onWheel={handleWheelNavigation}
                 onDoubleClick={handleDoubleClick}
                 onMouseDown={handleMouseDownCarousel}
-                onMouseMove={handleMouseMoveCarousel}
-                onMouseUp={handleMouseUpCarousel}
-                onMouseLeave={handleMouseUpCarousel}
                 className={`flex-1 w-full h-full relative flex items-center justify-center ${
                   isVideoPlayback ? 'p-0' : 'p-2 sm:p-4 pb-16 lg:pb-4'
                 } overflow-hidden select-none ${
@@ -940,9 +1000,10 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
                 } ${
                   !isVideoPlayback &&
                   file.media_type === 'image' &&
-                  !(isStackExpanded && isVerticalScrollMode) &&
-                  scale <= 1.05
-                    ? 'cursor-grab active:cursor-grabbing'
+                  !(isStackExpanded && isVerticalScrollMode)
+                    ? isZoomPanning
+                      ? 'cursor-grabbing'
+                      : 'cursor-grab active:cursor-grabbing'
                     : ''
                 }`}
                 style={{ touchAction: isStackExpanded && isVerticalScrollMode ? 'pan-y' : 'none' }}
@@ -954,10 +1015,12 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
                     onTouchStart={stopTouchPropagation}
                     onTouchMove={stopTouchPropagation}
                     onTouchEnd={stopTouchPropagation}
+                    onMouseDown={stopTouchPropagation}
+                    onDoubleClick={stopTouchPropagation}
                     className={`${
                       isVideoPlayback ? 'hidden lg:flex' : 'flex'
                     } absolute left-1 sm:left-2 z-20 p-1.5 text-white/30 hover:text-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer`}
-                    title="前のメディア (←)"
+                    title={t('lightbox.prevMediaTitle')}
                   >
                     <ChevronLeft className="w-7 h-7 sm:w-8 sm:h-8" strokeWidth={1.25} />
                   </button>
@@ -1028,7 +1091,7 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
                     scale={scale}
                     position={position}
                     localRotation={localRotation}
-                    isTouching={isTouching}
+                    isTouching={isTouching || isZoomPanning}
                     getSlideMediaSrc={getSlideMediaSrc}
                     onSetIsStackExpanded={setIsStackExpanded}
                     onNavigate={onNavigate}
@@ -1049,10 +1112,12 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
                     onTouchStart={stopTouchPropagation}
                     onTouchMove={stopTouchPropagation}
                     onTouchEnd={stopTouchPropagation}
+                    onMouseDown={stopTouchPropagation}
+                    onDoubleClick={stopTouchPropagation}
                     className={`${
                       isVideoPlayback ? 'hidden lg:flex' : 'flex'
                     } absolute right-1 sm:right-2 z-20 p-1.5 text-white/30 hover:text-white/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer`}
-                    title="次のメディア (→)"
+                    title={t('lightbox.nextMediaTitle')}
                   >
                     <ChevronRight className="w-7 h-7 sm:w-8 sm:h-8" strokeWidth={1.25} />
                   </button>
@@ -1070,7 +1135,44 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
           )}
         </div>
 
-        <LightboxMobileBottomSheet
+        {!isDesktopViewport && (
+          <LightboxMobileBottomSheet
+            file={file}
+            tags={tags}
+            sortedFileTags={sortedFileTags}
+            pinnedTags={pinnedTags}
+            attachedTagIds={attachedTagIds}
+            tagPresets={tagPresets}
+            activePresetId={activePresetId}
+            onApplyTagPreset={onApplyTagPreset}
+            onToggleTag={handleToggleTagWithAutoAdvance}
+            onJumpToTag={onJumpToTag}
+            onOpenTagContextMenu={handleOpenTagContextMenu}
+            onTouchStartTagBadge={handleTouchStartTagBadge}
+            onTouchEndTagBadge={handleTouchEndTagBadge}
+            effectiveExpandedIds={effectiveExpandedIds}
+            onToggleExpandTag={handleToggleExpandTag}
+            onExpandAllTags={handleExpandAllTags}
+            onCollapseAllTags={handleCollapseAllTags}
+            onCreateTag={onCreateTag}
+            bookMetaSuggestions={bookMetaSuggestions}
+            onBookMetaUpdated={onBookMetaUpdated}
+            onShowToast={onShowToast}
+            onOpenAiSimilar={onOpenAiSimilar}
+            onThumbnailUpdated={onThumbnailUpdated}
+            sortCountOverrides={frozenTagSortCounts}
+            hasPendingTagSortOrderChange={hasPendingTagSortOrderChange}
+            onRefreshTagSortOrder={handleRefreshTagSortOrder}
+            isBottomSheetOpen={isBottomSheetOpen}
+            onSetIsBottomSheetOpen={setIsBottomSheetOpen}
+            showTagPicker={showTagPicker}
+            onSetShowTagPicker={setShowTagPicker}
+          />
+        )}
+      </div>
+
+      {isDesktopViewport && (
+        <LightboxDesktopInspector
           file={file}
           tags={tags}
           sortedFileTags={sortedFileTags}
@@ -1094,41 +1196,14 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
           onShowToast={onShowToast}
           onOpenAiSimilar={onOpenAiSimilar}
           onThumbnailUpdated={onThumbnailUpdated}
-          isBottomSheetOpen={isBottomSheetOpen}
-          onSetIsBottomSheetOpen={setIsBottomSheetOpen}
-          showTagPicker={showTagPicker}
-          onSetShowTagPicker={setShowTagPicker}
+          sortCountOverrides={frozenTagSortCounts}
+          hasPendingTagSortOrderChange={hasPendingTagSortOrderChange}
+          onRefreshTagSortOrder={handleRefreshTagSortOrder}
+          showInspector={showInspector}
+          onCloseInspector={() => setShowInspector(false)}
+          tagTreeSearchInputRef={tagTreeSearchInputRef}
         />
-      </div>
-
-      <LightboxDesktopInspector
-        file={file}
-        tags={tags}
-        sortedFileTags={sortedFileTags}
-        pinnedTags={pinnedTags}
-        attachedTagIds={attachedTagIds}
-        tagPresets={tagPresets}
-        activePresetId={activePresetId}
-        onApplyTagPreset={onApplyTagPreset}
-        onToggleTag={handleToggleTagWithAutoAdvance}
-        onJumpToTag={onJumpToTag}
-        onOpenTagContextMenu={handleOpenTagContextMenu}
-        onTouchStartTagBadge={handleTouchStartTagBadge}
-        onTouchEndTagBadge={handleTouchEndTagBadge}
-        effectiveExpandedIds={effectiveExpandedIds}
-        onToggleExpandTag={handleToggleExpandTag}
-        onExpandAllTags={handleExpandAllTags}
-        onCollapseAllTags={handleCollapseAllTags}
-        onCreateTag={onCreateTag}
-        bookMetaSuggestions={bookMetaSuggestions}
-        onBookMetaUpdated={onBookMetaUpdated}
-        onShowToast={onShowToast}
-        onOpenAiSimilar={onOpenAiSimilar}
-        onThumbnailUpdated={onThumbnailUpdated}
-        showInspector={showInspector}
-        onCloseInspector={() => setShowInspector(false)}
-        tagTreeSearchInputRef={tagTreeSearchInputRef}
-      />
+      )}
 
       {tagContextMenu && (
         <LightboxTagContextMenu
@@ -1152,6 +1227,8 @@ export const MediaLightbox: React.FC<MediaLightboxProps> = ({
             isOpen={isViewerSettingsOpen}
             onClose={() => setIsViewerSettingsOpen(false)}
             tags={tags}
+            onUpdateTag={onUpdateTag}
+            onRefreshTags={onRefreshTags}
             onNotify={onShowToast}
           />
         </React.Suspense>
