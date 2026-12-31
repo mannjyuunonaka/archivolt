@@ -316,7 +316,7 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                       key={val}
                       type="button"
                       onClick={() => updatePrefs({ doubleTapZoomScale: val })}
-                      className={`px-2.5 py-2 rounded-lg text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                      className={`px-2.5 py-2 rounded-lg text-xs font-mono tabular-nums-ui font-semibold border transition-colors cursor-pointer ${
                         prefs.doubleTapZoomScale === val
                           ? 'bg-accent-subtle border-accent-border text-accent-text'
                           : 'bg-bg-sunken border-border-default text-text-secondary hover:text-text-primary'
@@ -364,7 +364,7 @@ export const ViewerSettingsModal: React.FC<ViewerSettingsModalProps> = React.mem
                       key={val}
                       type="button"
                       onClick={() => updatePrefs({ videoSkipSeconds: val })}
-                      className={`px-2.5 py-2 rounded-lg text-xs font-mono font-semibold border transition-colors cursor-pointer ${
+                      className={`px-2.5 py-2 rounded-lg text-xs font-mono tabular-nums-ui font-semibold border transition-colors cursor-pointer ${
                         prefs.videoSkipSeconds === val
                           ? 'bg-accent-subtle border-accent-border text-accent-text'
                           : 'bg-bg-sunken border-border-default text-text-secondary hover:text-text-primary'

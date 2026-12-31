@@ -231,7 +231,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
             key={seekFeedback.id}
             className="absolute inset-0 flex items-center justify-center pointer-events-none z-30"
           >
-            <div className="px-4 py-2 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white text-sm font-mono font-bold shadow-2xl animate-scale-fade">
+            <div className="px-4 py-2 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white text-sm font-mono tabular-nums-ui font-bold shadow-2xl animate-scale-fade">
               {seekFeedback.delta > 0 ? `+${seekFeedback.delta}s ⏩` : `⏪ ${seekFeedback.delta}s`}
             </div>
           </div>
@@ -247,6 +247,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
         >
           <button
             type="button"
+            aria-pressed={Boolean(file.is_favorite)}
             onClick={() => onToggleFavorite?.(file.id, !Boolean(file.is_favorite))}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
             title={t('lightbox.favoriteTitle')}
@@ -276,7 +277,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
             <div className="w-11 h-11 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white/90 flex items-center justify-center hover:bg-black/65 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-lg relative">
               <TagIcon className="w-5 h-5" />
               {sortedFileTags.length > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-[10px] font-bold text-white flex items-center justify-center shadow">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-accent-solid text-[10px] font-bold tabular-nums-ui text-white flex items-center justify-center shadow">
                   {sortedFileTags.length}
                 </span>
               )}
@@ -298,6 +299,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
 
           <button
             type="button"
+            aria-pressed={isBottomSheetOpen || showInspector}
             onClick={onToggleInspector}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
             title={t('lightbox.detailsMetaTitle')}
@@ -336,6 +338,7 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
 
           <button
             type="button"
+            aria-pressed={isMuted}
             onClick={onToggleMute}
             className="flex flex-col items-center gap-1 group cursor-pointer active:scale-90 transition-transform"
             title={isMuted ? t('lightbox.unmuteTitle') : t('lightbox.muteTitle')}
@@ -356,8 +359,8 @@ export const LightboxVideoPlayer = React.memo<LightboxVideoPlayerProps>(
         </div>
 
         <div className="absolute left-0 bottom-7 pb-safe right-20 px-4 pb-2 pt-8 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-10 pointer-events-none">
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-300/90 drop-shadow mb-0.5 truncate max-w-md max-lg:hidden portrait:hidden">
-            <Folder className="w-3 h-3 text-zinc-400 shrink-0" />
+          <div className="flex items-center gap-1.5 text-[11px] text-text-secondary/90 drop-shadow mb-0.5 truncate max-w-md max-lg:hidden portrait:hidden">
+            <Folder className="w-3 h-3 text-text-muted shrink-0" />
             <span className="truncate">
               {file.folder_name} / {file.relative_path}
             </span>

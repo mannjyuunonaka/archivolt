@@ -30,6 +30,20 @@ export const SaveSmartListModal: React.FC<SaveSmartListModalProps> = ({
   const [name, setName] = useState('');
   const [color, setColor] = useState('#8b5cf6');
   const [icon, setIcon] = useState('Sparkles');
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, isSaving, onClose]);
 
   useEffect(() => {
     if (isOpen) {
@@ -87,33 +101,54 @@ export const SaveSmartListModal: React.FC<SaveSmartListModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    await onSave(name.trim(), color, icon);
-    onClose();
+    if (!name.trim() || isSaving) return;
+    setIsSaving(true);
+    try {
+      await onSave(name.trim(), color, icon);
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isSaving) onClose();
+      }}
+    >
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="save-smart-list-title"
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-2xl bg-[#202024] border border-[#2e2e34] p-5 space-y-4 shadow-2xl"
+        className="w-full max-w-md rounded-2xl bg-bg-surface border border-border-default p-5 space-y-4 shadow-2xl"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Bookmark className="w-5 h-5 text-purple-400" />
-            <h3 className="text-base font-bold text-white">{t('saveSmart.title')}</h3>
+            <h3 id="save-smart-list-title" className="text-base font-bold text-text-primary">
+              {t('saveSmart.title')}
+            </h3>
           </div>
-          <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white">
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={onClose}
+            aria-label={t('common.close')}
+            className="text-text-muted hover:text-text-primary hover:bg-bg-raised p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* 条件サマリー */}
-        <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34] text-xs text-zinc-300 space-y-1.5">
-          <div className="font-semibold text-zinc-400 pb-1 border-b border-zinc-800">
+        <div className="p-3 rounded-xl bg-bg-sunken border border-border-default text-xs text-text-secondary space-y-1.5">
+          <div className="font-semibold text-text-muted pb-1 border-b border-border-subtle">
             {t('saveSmart.summaryHeading')}
           </div>
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
+          <div className="flex flex-wrap gap-1.5 pt-0.5 tabular-nums-ui">
             {query.favoriteOnly && (
               <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
                 {t('saveSmart.badgeFav')}
@@ -151,7 +186,7 @@ export const SaveSmartListModal: React.FC<SaveSmartListModalProps> = ({
               </span>
             )}
             {query.searchText && (
-              <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700">
+              <span className="px-2 py-0.5 rounded bg-bg-raised text-text-primary border border-border-default">
                 {t('saveSmart.badgeSearch', { query: query.searchText })}
               </span>
             )}
@@ -160,7 +195,7 @@ export const SaveSmartListModal: React.FC<SaveSmartListModalProps> = ({
 
         {/* プリセット提案 */}
         <div className="space-y-1.5">
-          <label className="text-[11px] text-zinc-400 font-medium">
+          <label className="text-[11px] text-text-muted font-medium">
             {t('saveSmart.presetsLabel')}
           </label>
           <div className="flex flex-wrap gap-1.5">
@@ -173,7 +208,7 @@ export const SaveSmartListModal: React.FC<SaveSmartListModalProps> = ({
                   setColor(p.color);
                   setIcon(p.icon);
                 }}
-                className="px-2.5 py-1 rounded-md text-[11px] bg-zinc-850 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-750 transition-colors flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 rounded-md text-[11px] bg-bg-sunken hover:bg-bg-raised text-text-secondary hover:text-text-primary border border-border-default transition-colors flex items-center gap-1 cursor-pointer"
               >
                 <span>{p.name}</span>
               </button>
@@ -183,31 +218,36 @@ export const SaveSmartListModal: React.FC<SaveSmartListModalProps> = ({
 
         {/* 名前入力 */}
         <div className="space-y-1.5">
-          <label className="text-xs text-zinc-400">{t('saveSmart.nameLabel')}</label>
+          <label htmlFor="save-smart-list-name" className="text-xs text-text-muted">
+            {t('saveSmart.nameLabel')}
+          </label>
           <input
+            id="save-smart-list-name"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t('saveSmart.namePlaceholder')}
             autoFocus
-            className="w-full px-3 py-2 text-xs rounded-lg bg-[#18181b] border border-[#2e2e34] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-purple-500"
+            className="w-full px-3 py-2 text-xs rounded-lg bg-bg-sunken border border-border-input text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-purple-500"
           />
         </div>
 
         {/* アイコン選択 */}
         <div className="space-y-1.5">
-          <label className="text-xs text-zinc-400">{t('saveSmart.iconLabel')}</label>
+          <label className="text-xs text-text-muted">{t('saveSmart.iconLabel')}</label>
           <div className="flex items-center gap-1.5 flex-wrap">
             {availableIcons.map(({ id, label, Icon: IconComp }) => (
               <button
                 key={id}
                 type="button"
+                aria-label={label}
+                aria-pressed={icon === id}
                 onClick={() => setIcon(id)}
                 title={label}
                 className={`p-2 rounded-lg flex items-center justify-center transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                   icon === id
                     ? 'bg-purple-600/30 border border-purple-500 text-white shadow-sm ring-1 ring-purple-500/50'
-                    : 'bg-[#18181b] border border-[#2e2e34] text-zinc-400 hover:text-white hover:bg-zinc-800'
+                    : 'bg-bg-sunken border border-border-default text-text-muted hover:text-text-primary hover:bg-bg-raised'
                 }`}
               >
                 <IconComp className="w-4 h-4" />
@@ -218,23 +258,25 @@ export const SaveSmartListModal: React.FC<SaveSmartListModalProps> = ({
 
         {/* カラー選択 */}
         <div className="space-y-1.5">
-          <label className="text-xs text-zinc-400">{t('saveSmart.colorLabel')}</label>
+          <label className="text-xs text-text-muted">{t('saveSmart.colorLabel')}</label>
           <div className="pt-0.5">
             <TagColorPicker value={color} onChange={setColor} size="md" />
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-[#2e2e34]">
+        <div className="flex justify-end gap-2 pt-2 border-t border-border-subtle">
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-zinc-800 text-zinc-300 text-xs hover:bg-zinc-700 transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-lg bg-bg-raised text-text-secondary text-xs hover:bg-bg-raised-hover hover:text-text-primary transition-colors cursor-pointer disabled:opacity-50"
           >
             {t('tagMgr.cancel')}
           </button>
           <button
             type="submit"
-            className="px-5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold"
+            disabled={isSaving}
+            className="px-5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
           >
             {t('saveSmart.saveBtn')}
           </button>

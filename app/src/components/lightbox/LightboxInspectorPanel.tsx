@@ -320,7 +320,7 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
     };
 
     return (
-      <div className="p-2.5 rounded-xl bg-[#16161b] border border-rose-500/25 space-y-2 shrink-0">
+      <div className="p-2.5 rounded-xl bg-bg-sunken border border-rose-500/25 space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold text-rose-200 flex items-center gap-1.5">
             <BookOpen className="w-3.5 h-3.5 text-rose-400" />
@@ -342,7 +342,8 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
             value={bookAuthor}
             onChange={(e) => setBookAuthor(e.target.value)}
             placeholder={t('lightbox.authorPlaceholder')}
-            className="px-2 py-1 rounded bg-[#111115] border border-[#2f2f38] text-white text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
+            aria-label={t('lightbox.authorPlaceholder')}
+            className="px-2 py-1 rounded bg-bg-canvas border border-border-input text-text-primary text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
           />
           <input
             type="text"
@@ -350,7 +351,8 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
             value={bookSourceWork}
             onChange={(e) => setBookSourceWork(e.target.value)}
             placeholder={t('lightbox.sourceWorkPlaceholder')}
-            className="px-2 py-1 rounded bg-[#111115] border border-[#2f2f38] text-white text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
+            aria-label={t('lightbox.sourceWorkPlaceholder')}
+            className="px-2 py-1 rounded bg-bg-canvas border border-border-input text-text-primary text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
           />
           <input
             type="text"
@@ -358,20 +360,22 @@ const LightboxBookMetaEditor = React.memo<LightboxBookMetaEditorProps>(
             value={bookSeriesName}
             onChange={(e) => setBookSeriesName(e.target.value)}
             placeholder={t('lightbox.seriesPlaceholder')}
-            className="px-2 py-1 rounded bg-[#111115] border border-[#2f2f38] text-white text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
+            aria-label={t('lightbox.seriesPlaceholder')}
+            className="px-2 py-1 rounded bg-bg-canvas border border-border-input text-text-primary text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-rose-500"
           />
-          <div className="flex items-center gap-1 bg-[#111115] border border-[#2f2f38] rounded px-2 py-1 focus-within:border-rose-500">
-            <span className="text-[10px] text-zinc-400 shrink-0">{t('lightbox.volPrefix')}</span>
+          <div className="flex items-center gap-1 bg-bg-canvas border border-border-input rounded px-2 py-1 focus-within:border-rose-500">
+            <span className="text-[10px] text-text-muted shrink-0">{t('lightbox.volPrefix')}</span>
             <input
               type="number"
               step="any"
               value={bookVolumeNumber}
               onChange={(e) => setBookVolumeNumber(e.target.value)}
               placeholder="-"
-              className="w-full bg-transparent text-white text-[11px] font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 text-center"
+              aria-label={t('lightbox.volPrefix')}
+              className="w-full bg-transparent text-text-primary text-[11px] font-mono tabular-nums-ui focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 text-center"
             />
             {t('lightbox.volSuffix') && (
-              <span className="text-[10px] text-zinc-400 shrink-0">{t('lightbox.volSuffix')}</span>
+              <span className="text-[10px] text-text-muted shrink-0">{t('lightbox.volSuffix')}</span>
             )}
           </div>
         </div>
@@ -542,12 +546,13 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
           >
             <button
               type="button"
+              aria-expanded={false}
               onClick={() => onSetIsBottomSheetOpen(true)}
-              className="px-3.5 py-1.5 rounded-full bg-black/85 hover:bg-black text-zinc-200 hover:text-white border border-white/25 backdrop-blur-md shadow-2xl flex items-center gap-1.5 text-xs font-semibold active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full bg-black/85 hover:bg-black text-text-primary hover:text-white border border-white/25 backdrop-blur-md shadow-2xl flex items-center gap-1.5 text-xs font-semibold active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
               title={t('lightbox.openInspectorTitle')}
             >
               <ChevronUp className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{t('lightbox.tagsShort')} {sortedFileTags.length > 0 ? `(${sortedFileTags.length})` : ''}</span>
+              <span className="tabular-nums-ui">{t('lightbox.tagsShort')} {sortedFileTags.length > 0 ? `(${sortedFileTags.length})` : ''}</span>
             </button>
           </div>
         )}
@@ -561,27 +566,29 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
             />
 
             <div
+              role="region"
+              aria-label={t('lightbox.bottomSheetHeading')}
               onTouchStart={stopTouchPropagation}
               onTouchMove={stopTouchPropagation}
               onTouchEnd={stopTouchPropagation}
               onClick={stopTouchPropagation}
               onWheel={stopTouchPropagation}
-              className="lg:hidden fixed bottom-0 inset-x-0 z-40 max-h-[75vh] bg-[#1c1c20] border-t border-white/20 rounded-t-2xl shadow-2xl flex flex-col transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] duration-300 ease-out animate-in slide-in-from-bottom"
+              className="lg:hidden fixed bottom-0 inset-x-0 z-40 max-h-[75vh] bg-bg-surface border-t border-white/20 rounded-t-2xl shadow-2xl flex flex-col transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] duration-300 ease-out animate-in slide-in-from-bottom"
             >
               <div
                 onClick={() => onSetIsBottomSheetOpen(false)}
-                className="w-full pt-2 pb-2 px-4 flex items-center justify-between border-b border-[#2e2e34] cursor-pointer"
+                className="w-full pt-2 pb-2 px-4 flex items-center justify-between border-b border-border-subtle cursor-pointer"
               >
                 <div className="flex items-center gap-2">
                   <TagIcon className="w-4 h-4 text-blue-400" />
-                  <span className="text-xs font-bold text-white">{t('lightbox.bottomSheetHeading')}</span>
+                  <span className="text-xs font-bold text-text-primary">{t('lightbox.bottomSheetHeading')}</span>
                 </div>
-                <div className="w-10 h-1 bg-zinc-600 rounded-full" />
+                <div className="w-10 h-1 bg-border-strong rounded-full" />
                 <button
                   type="button"
                   onClick={() => onSetIsBottomSheetOpen(false)}
                   aria-label={t('lightbox.closeSheetTitle')}
-                  className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white cursor-pointer"
+                  className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-text-secondary hover:text-white cursor-pointer"
                   title={t('lightbox.closeSheetTitle')}
                 >
                   <ChevronDown className="w-4 h-4" />
@@ -605,13 +612,13 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                   />
 
                   {(pinnedTags.length > 0 || tagPresets.length > 0) && (
-                    <div className="space-y-2 p-2.5 rounded-xl bg-[#16161b] border border-[#2a2a32]">
+                    <div className="space-y-2 p-2.5 rounded-xl bg-bg-sunken border border-border-default">
                       <div className="flex items-center justify-between gap-2">
                         <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
                           <Pin className="w-3.5 h-3.5" />
                           <span>{t('lightbox.pinnedFacetsMobile')}</span>
                         </div>
-                        <span className="text-[10px] text-zinc-500 font-mono tabular-nums-ui">
+                        <span className="text-[10px] text-text-muted font-mono tabular-nums-ui">
                           {t('lightbox.pinnedAttachedRatio', {
                             attached: pinnedTags.filter((tagItem) => attachedTagIds.has(tagItem.id)).length,
                             total: pinnedTags.length,
@@ -620,24 +627,25 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                       </div>
 
                       {tagPresets.length > 0 && (
-                        <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none border-b border-[#25252d]">
+                        <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none border-b border-border-subtle">
                           {tagPresets.map((p) => {
                             const isActive = p.id === activePresetId;
                             return (
                               <button
                                 key={p.id}
                                 type="button"
+                                aria-pressed={isActive}
                                 onClick={() => void onApplyTagPreset?.(p.id)}
                                 title={t('lightbox.switchPresetTitle', { name: p.name })}
                                 className={`px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                                   isActive
-                                    ? 'bg-amber-500 text-zinc-950 shadow-xs'
-                                    : 'bg-[#22222a] text-zinc-300 hover:bg-[#2c2c36] hover:text-white border border-zinc-700/60'
+                                    ? 'bg-amber-500 text-slate-975 shadow-xs'
+                                    : 'bg-bg-raised text-text-secondary hover:bg-bg-raised-hover hover:text-text-primary border border-border-default/80'
                                 }`}
                               >
                                 <Sparkles
                                   className={`w-2.5 h-2.5 ${
-                                    isActive ? 'text-zinc-950' : 'text-amber-400'
+                                    isActive ? 'text-slate-975' : 'text-amber-400'
                                   }`}
                                 />
                                 <span className="truncate max-w-[110px]">{p.name}</span>
@@ -656,6 +664,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                               <button
                                 key={tag.id}
                                 type="button"
+                                aria-pressed={active}
                                 onClick={() => onToggleTag(tag.id, active)}
                                 onContextMenu={(e) => {
                                   e.preventDefault();
@@ -670,7 +679,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                                 className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer ${
                                   active
                                     ? 'border-white/85 shadow-md'
-                                    : 'bg-[#1f1f26] text-zinc-400 hover:text-zinc-100 hover:bg-[#282832] border-dashed border-zinc-700 hover:border-zinc-500'
+                                    : 'bg-bg-surface text-text-muted hover:text-text-primary hover:bg-bg-raised border-dashed border-border-default hover:border-border-strong'
                                 }`}
                                 style={
                                   active
@@ -700,7 +709,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                           })}
                         </div>
                       ) : (
-                        <div className="text-[11px] text-zinc-500 italic py-1">
+                        <div className="text-[11px] text-text-muted italic py-1">
                           {t('lightbox.selectPresetHint')}
                         </div>
                       )}
@@ -709,12 +718,13 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <div className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
+                      <div className="text-xs font-semibold text-text-secondary flex items-center gap-1.5">
                         <TagIcon className="w-3.5 h-3.5 text-blue-400" />
                         <span className="tabular-nums-ui">{t('lightbox.assignedTagsList', { count: file.tags.length })}</span>
                       </div>
                       <button
                         type="button"
+                        aria-expanded={showTagPicker}
                         onClick={() => onSetShowTagPicker((prev) => !prev)}
                         className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 text-xs font-semibold flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
                       >
@@ -725,13 +735,13 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
 
                     <div
                       style={{ overflowAnchor: 'none' }}
-                      className="flex flex-wrap content-start gap-1.5 h-[76px] overflow-y-auto overscroll-y-contain p-2 rounded-xl bg-[#16161a] border border-[#2e2e34]"
+                      className="flex flex-wrap content-start gap-1.5 h-[76px] overflow-y-auto overscroll-y-contain p-2 rounded-xl bg-bg-sunken border border-border-subtle"
                     >
                       {sortedFileTags.length > 0 ? (
                         sortedFileTags.map((tag) => (
                           <div
                             key={tag.id}
-                            className="pl-2 pr-1 py-1 rounded-lg text-xs font-medium flex items-center gap-1 bg-[#22222a] text-zinc-100 border border-[#363642] hover:border-blue-400/60 transition-colors group select-none"
+                            className="pl-2 pr-1 py-1 rounded-lg text-xs font-medium flex items-center gap-1 bg-bg-raised text-text-primary border border-border-default hover:border-blue-400/60 transition-colors group select-none"
                             style={{ borderLeftWidth: '3px', borderLeftColor: tag.color }}
                           >
                             <button
@@ -763,14 +773,14 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                               }}
                               aria-label={`${t('lightbox.tagCtx.removeFromMedia')}: #${tag.name}`}
                               title={t('lightbox.tagCtx.removeFromMedia')}
-                              className="p-0.5 rounded hover:bg-rose-500/40 hover:text-rose-200 text-zinc-400 opacity-70 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
+                              className="p-0.5 rounded hover:bg-rose-500/40 hover:text-rose-200 text-text-muted opacity-70 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
                           </div>
                         ))
                       ) : (
-                        <span className="text-xs text-zinc-500 italic py-1 px-1">
+                        <span className="text-xs text-text-muted italic py-1 px-1">
                           {t('lightbox.noTagsMobile')}
                         </span>
                       )}
@@ -809,7 +819,7 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                         }}
                         onClose={() => onSetShowTagPicker(false)}
                         title={t('lightbox.hierarchicalPickerTitle')}
-                        className="w-full shadow-lg border border-[#3f3f46]"
+                        className="w-full shadow-lg border border-border-strong"
                         expandedIds={effectiveExpandedIds}
                         onToggleExpand={onToggleExpandTag}
                         onExpandAll={onExpandAllTags}
@@ -822,33 +832,33 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                     </div>
                   )}
 
-                  <div className="pt-3 border-t border-[#2e2e34] space-y-2 text-xs text-zinc-400 max-lg:hidden portrait:hidden">
-                    <div className="font-semibold text-zinc-300">
+                  <div className="pt-3 border-t border-border-subtle space-y-2 text-xs text-text-muted max-lg:hidden portrait:hidden">
+                    <div className="font-semibold text-text-secondary">
                       {t('lightbox.fileInfoNonDestructive')}
                     </div>
                     <div className="flex items-center gap-2">
-                      <Folder className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                      <Folder className="w-3.5 h-3.5 text-text-muted shrink-0" />
                       <span className="truncate" title={file.relative_path}>
                         {file.folder_name} / {file.relative_path}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Maximize2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                      <span>
+                      <Maximize2 className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                      <span className="tabular-nums-ui">
                         {file.width} × {file.height} px ({t('inspector.aspectRatio', { ratio: file.aspect_ratio })})
                         {file.media_type === 'video' ? ` • ${formatDuration(file.duration)}` : ''}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Fingerprint className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                      <span className="font-mono text-[11px] text-zinc-500 truncate">
+                      <Fingerprint className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                      <span className="font-mono text-[11px] text-text-muted truncate">
                         Hash: {file.file_hash}
                       </span>
                     </div>
                   </div>
 
                   {file.media_type === 'image' && onOpenAiSimilar && (
-                    <div className="pt-2 border-t border-[#2e2e34]">
+                    <div className="pt-2 border-t border-border-subtle">
                       <button
                         type="button"
                         onClick={() => onOpenAiSimilar(file)}
@@ -862,18 +872,18 @@ export const LightboxMobileBottomSheet = React.memo<LightboxMobileBottomSheetPro
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-[#2e2e34] max-lg:hidden portrait:hidden">
+                  <div className="pt-2 border-t border-border-subtle max-lg:hidden portrait:hidden">
                     <button
                       type="button"
                       disabled={isRegeneratingThumb}
                       onClick={() => void handleRegenerateThumbnail()}
                       onTouchStart={stopTouchPropagation}
-                      className="w-full py-1.5 px-3 rounded-lg border border-zinc-700 bg-zinc-800/60 hover:bg-zinc-700 text-zinc-300 text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                      className="w-full py-1.5 px-3 rounded-lg border border-border-default bg-bg-raised/80 hover:bg-bg-raised-hover text-text-secondary text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                       title={t('lightbox.regenerateThumbTitle')}
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${
-                          isRegeneratingThumb ? 'animate-spin text-blue-400' : 'text-zinc-400'
+                          isRegeneratingThumb ? 'animate-spin text-blue-400' : 'text-text-muted'
                         }`}
                       />
                       <span>
@@ -970,10 +980,10 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
     return (
       <div
         onWheel={stopTouchPropagation}
-        className="hidden lg:flex w-88 bg-[#202024] border-l border-[#2e2e34] flex-col overflow-hidden p-3.5 gap-2.5 shrink-0 z-20"
+        className="hidden lg:flex w-88 bg-bg-surface border-l border-border-subtle flex-col overflow-hidden p-3.5 gap-2.5 shrink-0 z-20"
       >
-        <div className="flex items-center justify-between pb-2 border-b border-[#2e2e34] shrink-0">
-          <span className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
+        <div className="flex items-center justify-between pb-2 border-b border-border-subtle shrink-0">
+          <span className="text-xs font-bold text-text-secondary flex items-center gap-1.5">
             <TagIcon className="w-3.5 h-3.5 text-blue-400" />
             {t('lightbox.inspectorPanel')}
           </span>
@@ -981,7 +991,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
             type="button"
             onClick={onCloseInspector}
             aria-label={t('lightbox.collapsePanelTitle')}
-            className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+            className="p-1 rounded hover:bg-white/10 text-text-muted hover:text-text-primary cursor-pointer"
             title={t('lightbox.collapsePanelTitle')}
           >
             <X className="w-4 h-4" />
@@ -989,7 +999,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
         </div>
 
         <div className="shrink-0 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-300">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-text-secondary">
             <span className="flex items-center gap-1 tabular-nums-ui">
               <TagIcon className="w-3 h-3 text-blue-400" />
               {t('inspector.attachedTagsHeading', { count: file.tags.length })}
@@ -997,13 +1007,13 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
           </div>
           <div
             style={{ overflowAnchor: 'none' }}
-            className="flex flex-wrap content-start gap-1.5 h-[76px] overflow-y-auto overscroll-y-contain p-2 rounded-xl bg-[#16161a] border border-[#2e2e34]"
+            className="flex flex-wrap content-start gap-1.5 h-[76px] overflow-y-auto overscroll-y-contain p-2 rounded-xl bg-bg-sunken border border-border-subtle"
           >
             {sortedFileTags.length > 0 ? (
               sortedFileTags.map((tag) => (
                 <div
                   key={tag.id}
-                  className="pl-2 pr-1 py-0.5 rounded-md text-[11px] font-medium flex items-center gap-1 bg-[#22222a] text-zinc-100 border border-[#363642] hover:border-blue-400/60 transition-colors group select-none"
+                  className="pl-2 pr-1 py-0.5 rounded-md text-[11px] font-medium flex items-center gap-1 bg-bg-raised text-text-primary border border-border-default hover:border-blue-400/60 transition-colors group select-none"
                   style={{ borderLeftWidth: '3px', borderLeftColor: tag.color }}
                 >
                   <button
@@ -1029,14 +1039,14 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                     }}
                     aria-label={`${t('lightbox.removeTagFromMediaTitle')}: #${tag.name}`}
                     title={t('lightbox.removeTagFromMediaTitle')}
-                    className="p-0.5 rounded hover:bg-rose-500/40 hover:text-rose-200 text-zinc-400 opacity-70 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
+                    className="p-0.5 rounded hover:bg-rose-500/40 hover:text-rose-200 text-text-muted opacity-70 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
                 </div>
               ))
             ) : (
-              <span className="text-[11px] text-zinc-500 italic py-0.5">
+              <span className="text-[11px] text-text-muted italic py-0.5">
                 {t('lightbox.emptyTagsDesktop')}
               </span>
             )}
@@ -1044,34 +1054,35 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
         </div>
 
         {(pinnedTags.length > 0 || tagPresets.length > 0) && (
-          <div className="shrink-0 space-y-1.5 p-2 rounded-xl bg-[#16161b] border border-[#2a2a32]">
+          <div className="shrink-0 space-y-1.5 p-2 rounded-xl bg-bg-sunken border border-border-default">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-semibold text-amber-400 flex items-center gap-1">
                 <Pin className="w-3 h-3" />
                 <span>{t('lightbox.pinnedFacetsShort')}</span>
               </div>
-              <span className="text-[10px] text-zinc-500 font-mono tabular-nums-ui">
+              <span className="text-[10px] text-text-muted font-mono tabular-nums-ui">
                 {pinnedTags.filter((t) => attachedTagIds.has(t.id)).length}/{pinnedTags.length}
               </span>
             </div>
             {tagPresets.length > 0 && (
-              <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none border-b border-[#25252d]">
+              <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none border-b border-border-subtle">
                 {tagPresets.map((p) => {
                   const isActive = p.id === activePresetId;
                   return (
                     <button
                       key={p.id}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => void onApplyTagPreset?.(p.id)}
                       title={t('lightbox.switchPresetTitle', { name: p.name })}
                       className={`px-2 py-0.5 rounded-md text-[10px] font-semibold flex items-center gap-1 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                         isActive
-                          ? 'bg-amber-500 text-zinc-950 shadow-xs'
-                          : 'bg-[#22222a] text-zinc-300 hover:bg-[#2c2c36] hover:text-white border border-zinc-700/60'
+                          ? 'bg-amber-500 text-slate-975 shadow-xs'
+                          : 'bg-bg-raised text-text-secondary hover:bg-bg-raised-hover hover:text-text-primary border border-border-default/80'
                       }`}
                     >
                       <Sparkles
-                        className={`w-2.5 h-2.5 ${isActive ? 'text-zinc-950' : 'text-amber-400'}`}
+                        className={`w-2.5 h-2.5 ${isActive ? 'text-slate-975' : 'text-amber-400'}`}
                       />
                       <span className="truncate max-w-[96px]">{p.name}</span>
                     </button>
@@ -1088,6 +1099,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                     <button
                       key={tag.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => onToggleTag(tag.id, active)}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -1102,7 +1114,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                       className={`px-2 py-1 rounded-md text-[11px] font-semibold border flex items-center gap-1 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer ${
                         active
                           ? 'border-white/80 shadow-sm'
-                          : 'bg-[#1f1f26] text-zinc-400 hover:text-zinc-100 hover:bg-[#282832] border-dashed border-zinc-700 hover:border-zinc-500'
+                          : 'bg-bg-surface text-text-muted hover:text-text-primary hover:bg-bg-raised border-dashed border-border-default hover:border-border-strong'
                       }`}
                       style={
                         active
@@ -1118,9 +1130,9 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                           className={`text-[9px] font-mono tabular-nums-ui px-1 rounded ${
                             active
                               ? lightBg
-                                ? 'bg-black/15 text-zinc-900'
+                                ? 'bg-black/15 text-slate-975'
                                 : 'bg-white/20 text-white'
-                              : 'bg-zinc-800 text-zinc-400'
+                              : 'bg-bg-raised text-text-muted'
                           }`}
                         >
                           {idx + 1}
@@ -1196,7 +1208,7 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
         />
 
         {onOpenAiSimilar && (
-          <div className="shrink-0 pt-2 border-t border-[#2e2e34]">
+          <div className="shrink-0 pt-2 border-t border-border-subtle">
             <button
               type="button"
               disabled={file.media_type !== 'image'}
@@ -1219,14 +1231,15 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
           </div>
         )}
 
-        <div className="shrink-0 pt-2 border-t border-[#2e2e34]">
+        <div className="shrink-0 pt-2 border-t border-border-subtle">
           <button
             type="button"
+            aria-expanded={showDesktopFileDetails}
             onClick={() => setShowDesktopFileDetails((v) => !v)}
-            className="w-full flex items-center justify-between text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 py-1 cursor-pointer"
+            className="w-full flex items-center justify-between text-[11px] font-semibold text-text-muted hover:text-text-primary py-1 cursor-pointer"
           >
             <span className="flex items-center gap-1.5">
-              <Info className="w-3.5 h-3.5 text-zinc-500" />
+              <Info className="w-3.5 h-3.5 text-text-muted" />
               <span>{t('lightbox.fileInfoAndRegen')}</span>
             </span>
             {showDesktopFileDetails ? (
@@ -1236,23 +1249,23 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
             )}
           </button>
           {showDesktopFileDetails && (
-            <div className="mt-2 space-y-2 text-xs text-zinc-400">
+            <div className="mt-2 space-y-2 text-xs text-text-muted">
               <div className="flex items-center gap-2">
-                <Folder className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                <Folder className="w-3.5 h-3.5 text-text-muted shrink-0" />
                 <span className="truncate" title={file.relative_path}>
                   {file.folder_name} / {file.relative_path}
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <Maximize2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                <span>
+                <Maximize2 className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                <span className="tabular-nums-ui">
                   {file.width} × {file.height} px {t('lightbox.aspectRatioLabel', { ratio: file.aspect_ratio })}
                   {file.media_type === 'video' ? ` • ${formatDuration(file.duration)}` : ''}
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <Fingerprint className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                <span className="font-mono text-[11px] text-zinc-500 truncate">
+                <Fingerprint className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                <span className="font-mono text-[11px] text-text-muted truncate">
                   Hash: {file.file_hash}
                 </span>
               </div>
@@ -1261,12 +1274,12 @@ export const LightboxDesktopInspector = React.memo<LightboxDesktopInspectorProps
                 disabled={isRegeneratingThumb}
                 onClick={() => void handleRegenerateThumbnail()}
                 onTouchStart={stopTouchPropagation}
-                className="w-full py-1.5 px-3 rounded-lg border border-zinc-700 bg-zinc-800/60 hover:bg-zinc-700 text-zinc-300 text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                className="w-full py-1.5 px-3 rounded-lg border border-border-default bg-bg-raised/80 hover:bg-bg-raised-hover text-text-secondary text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 title={t('lightbox.regenerateThumbTitle')}
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${
-                    isRegeneratingThumb ? 'animate-spin text-blue-400' : 'text-zinc-400'
+                    isRegeneratingThumb ? 'animate-spin text-blue-400' : 'text-text-muted'
                   }`}
                 />
                 <span>{isRegeneratingThumb ? t('lightbox.regeneratingThumb') : t('lightbox.regenerateThumb')}</span>

@@ -38,17 +38,18 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
 
   return (
     <div
-      className={`${isCompact ? 'p-2 w-52' : 'p-2.5 w-60'} rounded-xl bg-[#1c1c20] border border-[#2e2e34] shadow-2xl select-none ${className}`}
+      className={`${isCompact ? 'p-2 w-52' : 'p-2.5 w-60'} rounded-xl bg-bg-surface border border-border-default shadow-2xl select-none ${className}`}
     >
       {/* オプションヘッダー（タイトルまたは閉じるボタンがある場合） */}
       {(title || onClose) && (
-        <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#2a2a30] text-[11px] font-semibold text-zinc-300">
+        <div className="flex items-center justify-between pb-2 mb-2 border-b border-border-subtle text-[11px] font-semibold text-text-secondary">
           <span>{title || t('colorPicker.title')}</span>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="text-zinc-500 hover:text-white p-0.5 rounded hover:bg-zinc-800 transition-colors cursor-pointer"
+              aria-label={t('common.close')}
+              className="text-text-muted hover:text-text-primary p-0.5 rounded hover:bg-bg-raised transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -61,13 +62,16 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
         {PRESET_TAG_COLORS.map((c) => {
           const isSelected = normalizedValue === c.hex.toLowerCase();
           const light = isLightColor(c.hex);
+          const colorLabel = `${getTagColorName(c, locale)} (${c.hex})`;
 
           return (
             <button
               key={c.hex}
               type="button"
               onClick={() => onChange(c.hex)}
-              title={`${getTagColorName(c, locale)} (${c.hex})`}
+              title={colorLabel}
+              aria-label={colorLabel}
+              aria-pressed={isSelected}
               className={`relative ${swatchSizeClass} rounded-full transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] flex items-center justify-center shrink-0 cursor-pointer ${getColorVisibilityClass(
                 c.hex
               )} ${
@@ -91,7 +95,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
         {/* 21番目: 自由色ピッカー (🎨 Palette) */}
         <label
           title={t('colorPicker.customColorTitle')}
-          className={`relative ${swatchSizeClass} rounded-full border border-dashed border-zinc-500 hover:border-zinc-300 flex items-center justify-center cursor-pointer transition-transform hover:scale-110 bg-[#242429] shrink-0 ${
+          className={`relative ${swatchSizeClass} rounded-full border border-dashed border-border-input hover:border-text-secondary flex items-center justify-center cursor-pointer transition-transform hover:scale-110 bg-bg-raised shrink-0 ${
             isCustomColor
               ? 'ring-2 ring-purple-400 border-purple-400 shadow-md'
               : ''
@@ -99,13 +103,14 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
         >
           <Palette
             className={`${isCompact ? 'w-3 h-3' : 'w-3.5 h-3.5'} ${
-              isCustomColor ? 'text-purple-300' : 'text-zinc-400'
+              isCustomColor ? 'text-purple-300' : 'text-text-muted'
             }`}
           />
           <input
             type="color"
             value={normalizedValue}
             onChange={(e) => onChange(e.target.value)}
+            aria-label={t('colorPicker.customColorTitle')}
             className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
           />
           {isCustomColor && (
@@ -119,7 +124,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
 
       {/* 現在選択中のHEX値と名称プレビュー（下部ミニフッター） */}
       {!hideFooter && (
-        <div className="mt-2.5 pt-2 border-t border-[#2a2a30] flex items-center justify-between text-[10px] text-zinc-400 font-sans">
+        <div className="mt-2.5 pt-2 border-t border-border-subtle flex items-center justify-between text-[10px] text-text-muted font-sans">
           <span className="truncate max-w-[110px]">
             {selectedPreset ? getTagColorName(selectedPreset, locale) : t('colorPicker.customLabel')}
           </span>
@@ -128,7 +133,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
               className="w-2.5 h-2.5 rounded-full inline-block border border-white/20 shadow-xs"
               style={{ backgroundColor: normalizedValue }}
             />
-            <span className="font-mono text-zinc-200 uppercase font-semibold">
+            <span className="font-mono text-text-primary uppercase font-semibold tabular-nums-ui">
               {normalizedValue}
             </span>
           </div>

@@ -108,7 +108,7 @@ const SHORTCUT_KEYS: ViewerShortcutAction[] = [
 
 export function normalizeViewerPreferences(raw: unknown): ViewerPreferences {
   const defaults = DEFAULT_VIEWER_PREFERENCES;
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
       ...defaults,
       shortcuts: { ...defaults.shortcuts },
@@ -171,15 +171,20 @@ export function normalizeViewerPreferences(raw: unknown): ViewerPreferences {
       : defaults.gridHoverPreviewDelayMs;
 
   const rawShortcuts =
-    obj.shortcuts && typeof obj.shortcuts === 'object'
+    obj.shortcuts && typeof obj.shortcuts === 'object' && !Array.isArray(obj.shortcuts)
       ? (obj.shortcuts as Record<string, unknown>)
       : {};
 
   const shortcuts: ViewerShortcuts = { ...defaults.shortcuts };
   for (const key of SHORTCUT_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(rawShortcuts, key)) continue;
     const val = rawShortcuts[key];
     if (typeof val === 'string' && val.length > 0 && val.length <= 20) {
-      shortcuts[key] = val === 'Space' ? ' ' : val;
+      if (val === ' ' || val.toLowerCase() === 'space') {
+        shortcuts[key] = ' ';
+      } else if (val.trim().length > 0) {
+        shortcuts[key] = val;
+      }
     }
   }
 
@@ -212,20 +217,31 @@ export function readStoredViewerPreferences(): ViewerPreferences {
 
 export function writeStoredViewerPreferences(prefs: ViewerPreferences): void {
   if (typeof window === 'undefined') return;
+  const normalized = normalizeViewerPreferences(prefs);
   try {
-    window.localStorage.setItem(VIEWER_PREFS_STORAGE_KEY, JSON.stringify(prefs));
-    window.dispatchEvent(new CustomEvent(VIEWER_PREFS_CHANGED_EVENT, { detail: prefs }));
+    window.localStorage.setItem(VIEWER_PREFS_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
     // ignore storage quota errors
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(VIEWER_PREFS_CHANGED_EVENT, { detail: normalized }));
+  } catch {
+    // ignore event dispatch errors in restricted environments
   }
 }
 
 export function matchesShortcutKey(
-  e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey'>,
+  e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey'> & {
+    isComposing?: boolean;
+    keyCode?: number;
+  },
   binding: string
 ): boolean {
   if (!binding) return false;
+  if (binding !== ' ' && !binding.trim()) return false;
+  if (e.isComposing || e.key === 'Process' || e.keyCode === 229) return false;
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (typeof e.key !== 'string') return false;
 
   if (binding === ' ' || binding.toLowerCase() === 'space') {
     return e.key === ' ' || e.code === 'Space';
@@ -233,22 +249,24 @@ export function matchesShortcutKey(
   if (binding.length === 1) {
     return e.key.toLowerCase() === binding.toLowerCase();
   }
-  return e.key === binding;
+  return e.key.toLowerCase() === binding.toLowerCase();
 }
 
 export function formatShortcutLabel(binding: string, locale?: AppLocale): string {
-  if (!binding) return t('common.unset', undefined, locale);
+  if (!binding || (binding !== ' ' && !binding.trim())) {
+    return t('common.unset', undefined, locale);
+  }
   if (binding === ' ' || binding.toLowerCase() === 'space') return 'Space';
-  switch (binding) {
-    case 'ArrowLeft':
+  switch (binding.toLowerCase()) {
+    case 'arrowleft':
       return '←';
-    case 'ArrowRight':
+    case 'arrowright':
       return '→';
-    case 'ArrowUp':
+    case 'arrowup':
       return '↑';
-    case 'ArrowDown':
+    case 'arrowdown':
       return '↓';
-    case 'Enter':
+    case 'enter':
       return 'Enter';
     default:
       return binding.length === 1 ? binding.toUpperCase() : binding;
@@ -259,8 +277,9 @@ export function findShortcutConflicts(shortcuts: ViewerShortcuts): Set<ViewerSho
   const counts = new Map<string, ViewerShortcutAction[]>();
   for (const action of SHORTCUT_KEYS) {
     const raw = shortcuts[action];
-    if (!raw) continue;
-    const norm = raw === ' ' ? 'space' : raw.toLowerCase();
+    if (typeof raw !== 'string' || !raw) continue;
+    const norm = raw === ' ' ? 'space' : raw.trim().toLowerCase();
+    if (!norm) continue;
     const list = counts.get(norm);
     if (list) list.push(action);
     else counts.set(norm, [action]);

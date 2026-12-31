@@ -84,6 +84,19 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
     }
   }, [isOpen, initialSourceTagIds, initialTargetTagId]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, isSubmitting, onClose]);
+
   if (!isOpen) return null;
 
   const targetTag = targetTagId ? tagMap.get(targetTagId) : null;
@@ -179,19 +192,30 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="bg-[#18181b] border border-[#2e2e34] rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tag-merge-modal-title"
+        onClick={(e) => e.stopPropagation()}
+        className="bg-bg-surface border border-border-default rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+      >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-[#2e2e34] flex items-center justify-between bg-[#141417]">
+        <div className="px-5 py-4 border-b border-border-default flex items-center justify-between bg-bg-sunken">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-purple-600/20 border border-purple-500/30 flex items-center justify-center text-purple-400">
               <Merge className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <h2 id="tag-merge-modal-title" className="text-sm sm:text-base font-bold text-text-primary flex items-center gap-2">
                 {t('tagMerge.title')}
               </h2>
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-[11px] text-text-muted">
                 {t('tagMerge.subtitle')}
               </p>
             </div>
@@ -200,7 +224,8 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+            aria-label={t('common.close')}
+            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-raised transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -220,12 +245,12 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             {/* 1. 統合元タグ (Source Tags - Multi-select) */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center text-[10px] font-bold">
+                <label className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center text-[10px] font-bold tabular-nums-ui">
                     1
                   </span>
                   <span>{t('tagMerge.sourceLabel')}</span>
-                  <span className="text-[11px] font-normal text-rose-400 font-mono">
+                  <span className="text-[11px] font-normal text-rose-400 font-mono tabular-nums-ui">
                     {t('tagMerge.sourceCount', { count: selectedSourceIds.size })}
                   </span>
                 </label>
@@ -233,7 +258,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedSourceIds(new Set())}
-                    className="text-[10px] text-zinc-400 hover:text-white underline"
+                    className="text-[10px] text-text-muted hover:text-text-primary underline cursor-pointer"
                   >
                     {t('tagMerge.clear')}
                   </button>
@@ -242,7 +267,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
 
               {/* Selected Source Tag Badges */}
               {sourceTags.length > 0 ? (
-                <div className="p-2.5 rounded-xl bg-[#121214] border border-[#2e2e34] flex flex-wrap gap-1.5 max-h-24 overflow-y-auto overscroll-y-contain">
+                <div className="p-2.5 rounded-xl bg-bg-canvas border border-border-default flex flex-wrap gap-1.5 max-h-24 overflow-y-auto overscroll-y-contain">
                   {sourceTags.map((tagItem) => (
                     <span
                       key={tagItem.id}
@@ -251,13 +276,14 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                     >
                       <Tag className="w-3 h-3" />
                       <span>#{tagItem.name}</span>
-                      <span className="text-[10px] opacity-80 font-mono">
+                      <span className="text-[10px] opacity-80 font-mono tabular-nums-ui">
                         ({t('tagRow.itemCount', { count: tagItem.recursive_count ?? 0 })})
                       </span>
                       <button
                         type="button"
                         onClick={() => toggleSourceTag(tagItem.id)}
-                        className="hover:bg-black/30 rounded-full p-0.5 ml-0.5 transition-colors"
+                        aria-label={t('tagMerge.clear')}
+                        className="hover:bg-black/30 rounded-full p-0.5 ml-0.5 transition-colors cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -265,27 +291,29 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="p-2.5 rounded-xl bg-[#121214] border border-dashed border-[#2e2e34] text-xs text-zinc-500 text-center">
+                <div className="p-2.5 rounded-xl bg-bg-canvas border border-dashed border-border-default text-xs text-text-muted text-center">
                   {t('tagMerge.sourceEmpty')}
                 </div>
               )}
 
               {/* Source Tag Search & Selection List */}
-              <div className="border border-[#2e2e34] rounded-xl overflow-hidden bg-[#141417]">
-                <div className="p-2 border-b border-[#2e2e34] flex items-center gap-2 bg-[#121214]">
-                  <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <div className="border border-border-default rounded-xl overflow-hidden bg-bg-sunken">
+                <div className="p-2 border-b border-border-default flex items-center gap-2 bg-bg-canvas">
+                  <Search className="w-3.5 h-3.5 text-text-muted shrink-0" />
                   <input
                     type="text"
                     value={sourceSearch}
                     onChange={(e) => setSourceSearch(e.target.value)}
                     placeholder={t('tagMerge.sourceSearch')}
-                    className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                    aria-label={t('tagMerge.sourceSearch')}
+                    className="w-full bg-transparent text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                   />
                   {sourceSearch && (
                     <button
                       type="button"
                       onClick={() => setSourceSearch('')}
-                      className="text-zinc-500 hover:text-white"
+                      aria-label={t('common.clear')}
+                      className="text-text-muted hover:text-text-primary cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -300,10 +328,11 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => toggleSourceTag(t.id)}
-                        className={`px-2 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-1.5 transition-colors ${
+                        aria-pressed={isSelected}
+                        className={`px-2 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-rose-500/20 text-rose-200 border border-rose-500/40 font-medium'
-                            : 'hover:bg-white/5 text-zinc-300'
+                            : 'hover:bg-bg-surface-hover text-text-secondary'
                         }`}
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -313,7 +342,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                           />
                           <span className="truncate">{tagPathMap.get(t.id) || t.name}</span>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0 font-mono text-[10px] text-zinc-400">
+                        <div className="flex items-center gap-1 shrink-0 font-mono text-[10px] text-text-muted tabular-nums-ui">
                           <span>{t.recursive_count ?? 0}</span>
                           {isSelected && <Check className="w-3 h-3 text-rose-400 stroke-[3]" />}
                         </div>
@@ -321,7 +350,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                     );
                   })}
                   {filteredAvailableSources.length === 0 && (
-                    <div className="col-span-full py-4 text-center text-xs text-zinc-500">
+                    <div className="col-span-full py-4 text-center text-xs text-text-muted">
                       {t('tagMerge.noMatch')}
                     </div>
                   )}
@@ -331,8 +360,8 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
 
             {/* 2. 統合先タグ (Target Tag - Single selection) */}
             <div className="space-y-2">
-              <label className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded-full bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center justify-center text-[10px] font-bold">
+              <label className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                <span className="w-5 h-5 rounded-full bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center justify-center text-[10px] font-bold tabular-nums-ui">
                   2
                 </span>
                 <span>{t('tagMerge.targetLabel')}</span>
@@ -344,21 +373,23 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
               </label>
 
               {/* Target Search & Selection List */}
-              <div className="border border-[#2e2e34] rounded-xl overflow-hidden bg-[#141417]">
-                <div className="p-2 border-b border-[#2e2e34] flex items-center gap-2 bg-[#121214]">
-                  <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <div className="border border-border-default rounded-xl overflow-hidden bg-bg-sunken">
+                <div className="p-2 border-b border-border-default flex items-center gap-2 bg-bg-canvas">
+                  <Search className="w-3.5 h-3.5 text-text-muted shrink-0" />
                   <input
                     type="text"
                     value={targetSearch}
                     onChange={(e) => setTargetSearch(e.target.value)}
                     placeholder={t('tagMerge.targetSearch')}
-                    className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                    aria-label={t('tagMerge.targetSearch')}
+                    className="w-full bg-transparent text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                   />
                   {targetSearch && (
                     <button
                       type="button"
                       onClick={() => setTargetSearch('')}
-                      className="text-zinc-500 hover:text-white"
+                      aria-label={t('common.clear')}
+                      className="text-text-muted hover:text-text-primary cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -373,10 +404,11 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => handleSelectTarget(t.id)}
-                        className={`px-2 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-1.5 transition-colors ${
+                        aria-pressed={isSelected}
+                        className={`px-2 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-purple-600/30 text-purple-100 border border-purple-500 font-bold'
-                            : 'hover:bg-white/5 text-zinc-300'
+                            : 'hover:bg-bg-surface-hover text-text-secondary'
                         }`}
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -386,7 +418,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                           />
                           <span className="truncate">{tagPathMap.get(t.id) || t.name}</span>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0 font-mono text-[10px] text-zinc-400">
+                        <div className="flex items-center gap-1 shrink-0 font-mono text-[10px] text-text-muted tabular-nums-ui">
                           <span>{t.recursive_count ?? 0}</span>
                           {isSelected && <Check className="w-3.5 h-3.5 text-purple-300 stroke-[3]" />}
                         </div>
@@ -394,7 +426,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                     );
                   })}
                   {filteredAvailableTargets.length === 0 && (
-                    <div className="col-span-full py-4 text-center text-xs text-zinc-500">
+                    <div className="col-span-full py-4 text-center text-xs text-text-muted">
                       {t('tagMerge.noMatch')}
                     </div>
                   )}
@@ -403,12 +435,12 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             </div>
 
             {/* Explanation / Notes Box */}
-            <div className="p-3.5 rounded-xl bg-purple-950/20 border border-purple-800/30 space-y-1.5 text-xs text-zinc-300">
+            <div className="p-3.5 rounded-xl bg-purple-950/20 border border-purple-800/30 space-y-1.5 text-xs text-text-secondary">
               <div className="flex items-center gap-1.5 font-bold text-purple-300">
                 <Info className="w-4 h-4 text-purple-400 shrink-0" />
                 <span>{t('tagMerge.infoTitle')}</span>
               </div>
-              <ul className="list-disc list-inside space-y-0.5 text-[11px] text-zinc-400 pl-1 leading-relaxed">
+              <ul className="list-disc list-inside space-y-0.5 text-[11px] text-text-muted pl-1 leading-relaxed">
                 <li>{t('tagMerge.info1')}</li>
                 <li>{t('tagMerge.info2')}</li>
                 <li>{t('tagMerge.info3')}</li>
@@ -423,8 +455,8 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             </div>
 
             <div className="space-y-1.5 max-w-lg">
-              <h3 className="text-base font-bold text-white">{t('tagMerge.confirmHeading')}</h3>
-              <p className="text-xs text-zinc-300 leading-relaxed">
+              <h3 className="text-base font-bold text-text-primary">{t('tagMerge.confirmHeading')}</h3>
+              <p className="text-xs text-text-secondary leading-relaxed tabular-nums-ui">
                 {t('tagMerge.confirmBody', {
                   count: selectedSourceIds.size,
                   target: targetTag?.name || '',
@@ -433,9 +465,9 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
             </div>
 
             {/* Summary preview badge flow */}
-            <div className="w-full max-w-md p-3.5 rounded-xl bg-[#121214] border border-[#2e2e34] flex items-center justify-center gap-3">
+            <div className="w-full max-w-md p-3.5 rounded-xl bg-bg-canvas border border-border-default flex items-center justify-center gap-3">
               <div className="flex flex-col items-end gap-1 max-w-[40%]">
-                <span className="text-[10px] text-zinc-500">{t('tagMerge.sourcesSummary', { count: selectedSourceIds.size })}</span>
+                <span className="text-[10px] text-text-muted tabular-nums-ui">{t('tagMerge.sourcesSummary', { count: selectedSourceIds.size })}</span>
                 <div className="flex flex-wrap justify-end gap-1 max-h-16 overflow-y-auto overscroll-y-contain">
                   {sourceTags.slice(0, 4).map((tagItem) => (
                     <span
@@ -447,15 +479,15 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                     </span>
                   ))}
                   {sourceTags.length > 4 && (
-                    <span className="text-[10px] text-zinc-400">{t('tagMerge.moreCount', { count: sourceTags.length - 4 })}</span>
+                    <span className="text-[10px] text-text-muted tabular-nums-ui">{t('tagMerge.moreCount', { count: sourceTags.length - 4 })}</span>
                   )}
                 </div>
               </div>
 
-              <ArrowRight className="w-5 h-5 text-zinc-500 shrink-0" />
+              <ArrowRight className="w-5 h-5 text-text-muted shrink-0" />
 
               <div className="flex flex-col items-start gap-1 max-w-[40%]">
-                <span className="text-[10px] text-zinc-500">{t('tagMerge.targetSummary')}</span>
+                <span className="text-[10px] text-text-muted">{t('tagMerge.targetSummary')}</span>
                 {targetTag && (
                   <span
                     className="px-2 py-1 rounded-lg text-xs font-bold text-white truncate shadow-sm"
@@ -474,13 +506,13 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
         )}
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-[#2e2e34] flex items-center justify-between bg-[#141417]">
+        <div className="px-5 py-3.5 border-t border-border-default flex items-center justify-between bg-bg-sunken">
           {!isConfirmStep ? (
             <>
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-bg-raised transition-colors cursor-pointer"
               >
                 {t('tagMgr.cancel')}
               </button>
@@ -488,7 +520,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 type="button"
                 disabled={selectedSourceIds.size === 0 || !targetTagId}
                 onClick={() => setIsConfirmStep(true)}
-                className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-purple-900/30 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] hover:scale-[1.02] active:scale-[0.98]"
+                className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-purple-900/30 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 <Merge className="w-3.5 h-3.5" />
                 <span>{t('tagMerge.reviewBtn')}</span>
@@ -500,7 +532,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setIsConfirmStep(false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-bg-raised transition-colors cursor-pointer"
               >
                 {t('tagMerge.back')}
               </button>
@@ -508,7 +540,7 @@ export const TagMergeModal: React.FC<TagMergeModalProps> = ({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => void handleExecuteMerge()}
-                className="px-6 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-rose-900/40 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] hover:scale-[1.02] active:scale-[0.98]"
+                className="px-6 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-rose-900/40 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
               >
                 {isSubmitting ? (
                   <>

@@ -246,14 +246,14 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div className="text-xs text-zinc-300">
+        <div className="text-xs text-text-secondary">
           {t('maint.intro')}
         </div>
         <button
           type="button"
           disabled={isCheckingHealth}
           onClick={() => void fetchHealthReport()}
-          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0"
+          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isCheckingHealth ? 'animate-spin' : ''}`} />
           <span>{isCheckingHealth ? t('maint.checking') : t('maint.recheckBtn')}</span>
@@ -286,8 +286,8 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
       {healthReport && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {/* SQLite DB Card */}
-          <div className="p-3.5 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
+          <div className="p-3.5 rounded-xl bg-bg-sunken border border-border-default space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-text-muted">
               <span className="font-semibold flex items-center gap-1.5 text-amber-300">
                 <Database className="w-3.5 h-3.5" />
                 {t('maint.sqliteDb')}
@@ -296,10 +296,10 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                 WAL Mode
               </span>
             </div>
-            <div className="text-lg font-bold text-white font-mono">
+            <div className="text-lg font-bold text-text-primary font-mono tabular-nums-ui">
               {formatDownloadBytes(healthReport.storage.sqlite.totalBytes)}
             </div>
-            <div className="text-[11px] text-zinc-400 font-mono space-y-0.5">
+            <div className="text-[11px] text-text-muted font-mono tabular-nums-ui space-y-0.5">
               <div>{t('maint.dbBody', { bytes: formatDownloadBytes(healthReport.storage.sqlite.dbBytes) })}</div>
               <div>.sqlite-wal: {formatDownloadBytes(healthReport.storage.sqlite.walBytes)}</div>
               {healthReport.dbIntegrity && (
@@ -323,20 +323,20 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
           </div>
 
           {/* WebP Thumbnail Cache Card */}
-          <div className="p-3.5 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
-              <span className="font-semibold flex items-center gap-1.5 text-blue-300">
+          <div className="p-3.5 rounded-xl bg-bg-sunken border border-border-default space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-text-muted">
+              <span className="font-semibold flex items-center gap-1.5 text-accent-text">
                 <Sparkles className="w-3.5 h-3.5" />
                 {t('maint.webpCache')}
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 font-mono">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent-subtle text-accent-text font-mono tabular-nums-ui">
                 {t('maint.sheetCount', { count: formatNumber(healthReport.storage.thumbnails.totalCount, locale) })}
               </span>
             </div>
-            <div className="text-lg font-bold text-white font-mono">
+            <div className="text-lg font-bold text-text-primary font-mono tabular-nums-ui">
               {formatDownloadBytes(healthReport.storage.thumbnails.totalBytes)}
             </div>
-            <div className="text-[11px] text-zinc-400 font-mono space-y-0.5">
+            <div className="text-[11px] text-text-muted font-mono tabular-nums-ui space-y-0.5">
               <div>
                 {t('maint.thumbsLine', {
                   count: formatNumber(healthReport.storage.thumbnails.thumbnailsCount, locale),
@@ -353,20 +353,20 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
           </div>
 
           {/* Managed Media Total Card */}
-          <div className="p-3.5 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-zinc-400">
+          <div className="p-3.5 rounded-xl bg-bg-sunken border border-border-default space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-text-muted">
               <span className="font-semibold flex items-center gap-1.5 text-emerald-300">
                 <HardDrive className="w-3.5 h-3.5" />
                 {t('maint.managedMedia')}
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono tabular-nums-ui">
                 {t('folders.fileCount', { count: formatNumber(healthReport.storage.media.totalCount, locale) })}
               </span>
             </div>
-            <div className="text-lg font-bold text-white font-mono">
+            <div className="text-lg font-bold text-text-primary font-mono tabular-nums-ui">
               {formatDownloadBytes(healthReport.storage.media.totalBytes)}
             </div>
-            <div className="text-[11px] text-zinc-400 font-mono space-y-0.5">
+            <div className="text-[11px] text-text-muted font-mono tabular-nums-ui space-y-0.5">
               <div>
                 {t('maint.imagesLine', {
                   count: formatNumber(healthReport.storage.media.imageCount, locale),
@@ -392,14 +392,14 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
 
       {/* Missing Files */}
       {healthReport && (
-        <div className="p-4 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-3">
+        <div className="p-4 rounded-xl bg-bg-sunken border border-border-default space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <div className="text-xs font-bold text-white flex items-center gap-2">
+              <div className="text-xs font-bold text-text-primary flex items-center gap-2">
                 <Link2 className="w-4 h-4 text-amber-400" />
                 <span>{t('maint.missingHeading')}</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono tabular-nums-ui ${
                     healthReport.missingFiles.count === 0
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : 'bg-amber-500/20 text-amber-300'
@@ -408,7 +408,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                   {t('folders.fileCount', { count: healthReport.missingFiles.count })}
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
+              <p className="text-[11px] text-text-muted mt-0.5">
                 {t('maint.missingDesc')}
               </p>
             </div>
@@ -419,7 +419,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                   type="button"
                   disabled={isRelinking || isCleaningMissing}
                   onClick={() => void handleRelinkMissing()}
-                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow"
+                  className="px-3.5 py-1.5 rounded-lg bg-accent-solid hover:bg-accent-solid-hover disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isRelinking ? 'animate-spin' : ''}`} />
                   <span>{isRelinking ? t('maint.relinking') : t('maint.relinkBtn')}</span>
@@ -428,7 +428,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                   type="button"
                   disabled={isCleaningMissing || isRelinking || selectedMissingIds.size === 0}
                   onClick={() => void handleCleanupMissing(true)}
-                  className="px-3 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1 cursor-pointer tabular-nums-ui"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>{t('maint.deleteSelectedMissing', { count: selectedMissingIds.size })}</span>
@@ -448,7 +448,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
             </div>
           ) : (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400 px-1">
+              <div className="flex items-center justify-between text-[11px] text-text-muted px-1">
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="checkbox"
@@ -465,7 +465,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                         setSelectedMissingIds(new Set());
                       }
                     }}
-                    className="rounded border-zinc-600 accent-blue-500"
+                    className="rounded border-border-strong accent-blue-500"
                   />
                   <span>{t('maint.toggleAll')}</span>
                 </label>
@@ -473,28 +473,28 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                   type="button"
                   disabled={isCleaningMissing}
                   onClick={() => void handleCleanupMissing(false)}
-                  className="text-rose-400 hover:underline font-medium"
+                  className="text-rose-400 hover:underline font-medium cursor-pointer tabular-nums-ui"
                 >
                   {t('maint.deleteAllMissing', { count: healthReport.missingFiles.count })}
                 </button>
               </div>
 
-              <div className="max-h-52 overflow-y-auto overscroll-y-contain space-y-1.5 pr-1">
+              <div className="max-h-52 overflow-y-auto overscroll-y-contain space-y-1.5 pr-1 custom-scrollbar">
                 {healthReport.missingFiles.items.map((item) => (
                   <div
                     key={item.id}
-                    className="p-2.5 rounded-lg bg-[#202024] border border-[#2e2e34] flex items-start gap-2.5 text-xs"
+                    className="p-2.5 rounded-lg bg-bg-surface border border-border-default flex items-start gap-2.5 text-xs"
                   >
                     <input
                       type="checkbox"
                       checked={selectedMissingIds.has(item.id)}
                       onChange={() => toggleSelectMissingId(item.id)}
-                      className="mt-1 rounded border-zinc-600 accent-blue-500"
+                      className="mt-1 rounded border-border-strong accent-blue-500"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-zinc-200 truncate">{item.filename}</span>
-                        <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                        <span className="font-bold text-text-primary truncate">{item.filename}</span>
+                        <span className="text-[10px] font-mono tabular-nums-ui text-text-muted shrink-0">
                           {formatDownloadBytes(item.file_size)} • hash:{item.file_hash.slice(0, 10)}
                         </span>
                       </div>
@@ -530,14 +530,14 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
 
       {/* Orphan Thumbnails */}
       {healthReport && (
-        <div className="p-4 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-3">
+        <div className="p-4 rounded-xl bg-bg-sunken border border-border-default space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <div className="text-xs font-bold text-white flex items-center gap-2">
+              <div className="text-xs font-bold text-text-primary flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-purple-400" />
                 <span>{t('maint.orphanHeading')}</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-mono tabular-nums-ui ${
                     healthReport.orphanThumbnails.count === 0
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : 'bg-purple-500/20 text-purple-300'
@@ -547,10 +547,10 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                   {formatDownloadBytes(healthReport.orphanThumbnails.totalBytes)})
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
-                <code className="text-zinc-300">data/thumbnails/</code>{' '}
+              <p className="text-[11px] text-text-muted mt-0.5">
+                <code className="text-text-secondary">data/thumbnails/</code>{' '}
                 {t('maint.orphanDescPrefix')}
-                <code className="text-zinc-300">.webp</code>
+                <code className="text-text-secondary">.webp</code>
                 {t('maint.orphanDescSuffix')}
               </p>
             </div>
@@ -560,7 +560,7 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
                 type="button"
                 disabled={isPurgingOrphans}
                 onClick={() => void handlePurgeOrphans()}
-                className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 shadow"
+                className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 shadow cursor-pointer tabular-nums-ui"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>
@@ -580,9 +580,9 @@ export const MaintenanceHealthTab: React.FC<MaintenanceHealthTabProps> = ({ onRe
               <span>{t('maint.orphanZero')}</span>
             </div>
           ) : (
-            <div className="text-[11px] text-zinc-400 font-mono bg-[#202024] p-2.5 rounded-lg border border-[#2e2e34] space-y-1">
+            <div className="text-[11px] text-text-muted font-mono tabular-nums-ui bg-bg-surface p-2.5 rounded-lg border border-border-default space-y-1">
               {typeof healthReport.orphanThumbnails.thumbnailsCount === 'number' && (
-                <div className="text-zinc-300">
+                <div className="text-text-secondary">
                   {t('maint.orphanBreakdown', {
                     thumbsCount: formatNumber(healthReport.orphanThumbnails.thumbnailsCount, locale),
                     thumbsBytes: formatDownloadBytes(healthReport.orphanThumbnails.thumbnailsBytes || 0),

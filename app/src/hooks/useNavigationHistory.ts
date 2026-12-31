@@ -11,6 +11,152 @@ import {
 
 export type AppActivePage = 'gallery' | 'tag-manager' | 'smart-list-manager' | 'sandbox';
 
+export const MAX_NAV_HISTORY_LENGTH = 60;
+
+export interface NavHistoryState {
+  stack: NavStateSnapshot[];
+  index: number;
+}
+
+export type NavSnapshotTransition = 'noop' | 'replace' | 'push';
+
+export function clampNavHistoryIndex(index: number, length: number): number {
+  if (length <= 0 || !Number.isFinite(index)) return 0;
+  return Math.min(length - 1, Math.max(0, Math.trunc(index)));
+}
+
+export function classifyNavSnapshotTransition(
+  currentSnap: NavStateSnapshot,
+  nextSnap: NavStateSnapshot
+): NavSnapshotTransition {
+  const samePage = currentSnap.activePage === nextSnap.activePage;
+  const sameSmartList = currentSnap.activeSmartListId === nextSnap.activeSmartListId;
+  const sameModal = currentSnap.isFolderModalOpen === nextSnap.isFolderModalOpen;
+  const samePreview = currentSnap.previewFileId === nextSnap.previewFileId;
+  const sameQueryCore = isSameQueryExceptSearch(currentSnap.query, nextSnap.query);
+  const sameSearch = currentSnap.query.searchText === nextSnap.query.searchText;
+
+  if (samePage && sameSmartList && sameModal && samePreview && sameQueryCore && sameSearch) {
+    return 'noop';
+  }
+
+  const isLightboxFlipping =
+    samePage &&
+    sameSmartList &&
+    sameModal &&
+    sameQueryCore &&
+    currentSnap.previewFileId !== null &&
+    nextSnap.previewFileId !== null;
+  const isOnlySearchTyping =
+    samePage && sameSmartList && sameModal && samePreview && sameQueryCore && !sameSearch;
+
+  if (isLightboxFlipping || isOnlySearchTyping) {
+    return 'replace';
+  }
+
+  return 'push';
+}
+
+export function pushNavHistorySnapshot(
+  state: NavHistoryState,
+  nextSnap: NavStateSnapshot,
+  maxLength: number = MAX_NAV_HISTORY_LENGTH
+): { state: NavHistoryState; action: NavSnapshotTransition } {
+  const safeMax = Number.isFinite(maxLength) && maxLength >= 1 ? Math.floor(maxLength) : MAX_NAV_HISTORY_LENGTH;
+
+  if (state.stack.length === 0) {
+    return {
+      state: { stack: [nextSnap], index: 0 },
+      action: 'push',
+    };
+  }
+
+  const clampedIdx = clampNavHistoryIndex(state.index, state.stack.length);
+  const currentSnap = state.stack[clampedIdx];
+  const action = classifyNavSnapshotTransition(currentSnap, nextSnap);
+
+  if (action === 'noop') {
+    return {
+      state: clampedIdx === state.index ? state : { stack: state.stack, index: clampedIdx },
+      action: 'noop',
+    };
+  }
+
+  if (action === 'replace') {
+    const nextStack = state.stack.slice();
+    nextStack[clampedIdx] = nextSnap;
+    return {
+      state: { stack: nextStack, index: clampedIdx },
+      action: 'replace',
+    };
+  }
+
+  const truncated = state.stack.slice(0, clampedIdx + 1);
+  truncated.push(nextSnap);
+  const bounded = truncated.length > safeMax ? truncated.slice(truncated.length - safeMax) : truncated;
+  return {
+    state: { stack: bounded, index: bounded.length - 1 },
+    action: 'push',
+  };
+}
+
+export function stepNavHistoryBack(state: NavHistoryState): {
+  state: NavHistoryState;
+  snapshot: NavStateSnapshot | null;
+  moved: boolean;
+} {
+  if (state.stack.length === 0) {
+    return { state: { stack: [], index: 0 }, snapshot: null, moved: false };
+  }
+  const clampedIdx = clampNavHistoryIndex(state.index, state.stack.length);
+  if (clampedIdx <= 0) {
+    return {
+      state: clampedIdx === state.index ? state : { stack: state.stack, index: clampedIdx },
+      snapshot: null,
+      moved: false,
+    };
+  }
+  const nextIdx = clampedIdx - 1;
+  return {
+    state: { stack: state.stack, index: nextIdx },
+    snapshot: state.stack[nextIdx],
+    moved: true,
+  };
+}
+
+export function stepNavHistoryForward(state: NavHistoryState): {
+  state: NavHistoryState;
+  snapshot: NavStateSnapshot | null;
+  moved: boolean;
+} {
+  if (state.stack.length === 0) {
+    return { state: { stack: [], index: 0 }, snapshot: null, moved: false };
+  }
+  const clampedIdx = clampNavHistoryIndex(state.index, state.stack.length);
+  if (clampedIdx >= state.stack.length - 1) {
+    return {
+      state: clampedIdx === state.index ? state : { stack: state.stack, index: clampedIdx },
+      snapshot: null,
+      moved: false,
+    };
+  }
+  const nextIdx = clampedIdx + 1;
+  return {
+    state: { stack: state.stack, index: nextIdx },
+    snapshot: state.stack[nextIdx],
+    moved: true,
+  };
+}
+
+export function resolvePopStateTargetIndex(state: unknown, stackLength: number): number | null {
+  if (stackLength <= 0 || !state || typeof state !== 'object') return null;
+  const idx = (state as { idx?: unknown }).idx;
+  if (typeof idx === 'number' && Number.isInteger(idx) && idx >= 0 && idx < stackLength) {
+    return idx;
+  }
+  return null;
+}
+
 interface UseNavigationHistoryOptions {
   authChecked: boolean;
   authEnabled: boolean;
@@ -119,15 +265,17 @@ export function useNavigationHistory({
     }
 
     // 2. Step back in our navigation stack if possible
-    if (historyIdxRef.current > 0) {
-      const nextIdx = historyIdxRef.current - 1;
-      historyIdxRef.current = nextIdx;
-      const targetSnap = historyStackRef.current[nextIdx];
-      setNavHistoryMeta({ index: nextIdx, length: historyStackRef.current.length });
-      applyNavSnapshot(targetSnap);
+    const backStep = stepNavHistoryBack({
+      stack: historyStackRef.current,
+      index: historyIdxRef.current,
+    });
+    if (backStep.moved && backStep.snapshot) {
+      historyIdxRef.current = backStep.state.index;
+      setNavHistoryMeta({ index: backStep.state.index, length: historyStackRef.current.length });
+      applyNavSnapshot(backStep.snapshot);
       try {
-        const nextUrl = buildCurrentUrl(targetSnap.activePage, targetSnap.query);
-        window.history.replaceState({ allusionNav: true, idx: nextIdx }, '', nextUrl);
+        const nextUrl = buildCurrentUrl(backStep.snapshot.activePage, backStep.snapshot.query);
+        window.history.replaceState({ allusionNav: true, idx: backStep.state.index }, '', nextUrl);
       } catch {
         // ignore
       }
@@ -166,15 +314,17 @@ export function useNavigationHistory({
     if (now - lastNavActionTimeRef.current < 120) return;
     lastNavActionTimeRef.current = now;
 
-    if (historyIdxRef.current < historyStackRef.current.length - 1) {
-      const nextIdx = historyIdxRef.current + 1;
-      historyIdxRef.current = nextIdx;
-      const targetSnap = historyStackRef.current[nextIdx];
-      setNavHistoryMeta({ index: nextIdx, length: historyStackRef.current.length });
-      applyNavSnapshot(targetSnap);
+    const forwardStep = stepNavHistoryForward({
+      stack: historyStackRef.current,
+      index: historyIdxRef.current,
+    });
+    if (forwardStep.moved && forwardStep.snapshot) {
+      historyIdxRef.current = forwardStep.state.index;
+      setNavHistoryMeta({ index: forwardStep.state.index, length: historyStackRef.current.length });
+      applyNavSnapshot(forwardStep.snapshot);
       try {
-        const nextUrl = buildCurrentUrl(targetSnap.activePage, targetSnap.query);
-        window.history.replaceState({ allusionNav: true, idx: nextIdx }, '', nextUrl);
+        const nextUrl = buildCurrentUrl(forwardStep.snapshot.activePage, forwardStep.snapshot.query);
+        window.history.replaceState({ allusionNav: true, idx: forwardStep.state.index }, '', nextUrl);
       } catch {
         // ignore
       }
@@ -212,20 +362,25 @@ export function useNavigationHistory({
       lastNavActionTimeRef.current = now;
 
       const state = e.state;
-      if (state && typeof state.idx === 'number' && state.idx >= 0) {
-        if (state.idx < historyStackRef.current.length) {
-          historyIdxRef.current = state.idx;
-          setNavHistoryMeta({ index: state.idx, length: historyStackRef.current.length });
-          applyNavSnapshot(historyStackRef.current[state.idx]);
-        }
+      const targetIdx = resolvePopStateTargetIndex(state, historyStackRef.current.length);
+      if (targetIdx !== null) {
+        historyIdxRef.current = targetIdx;
+        setNavHistoryMeta({ index: targetIdx, length: historyStackRef.current.length });
+        applyNavSnapshot(historyStackRef.current[targetIdx]);
+        return;
+      }
+      if (state && typeof state === 'object' && typeof (state as { idx?: unknown }).idx === 'number' && (state as { idx: number }).idx >= 0) {
         return;
       }
 
-      if (historyIdxRef.current > 0) {
-        const nextIdx = historyIdxRef.current - 1;
-        historyIdxRef.current = nextIdx;
-        setNavHistoryMeta({ index: nextIdx, length: historyStackRef.current.length });
-        applyNavSnapshot(historyStackRef.current[nextIdx]);
+      const backStep = stepNavHistoryBack({
+        stack: historyStackRef.current,
+        index: historyIdxRef.current,
+      });
+      if (backStep.moved && backStep.snapshot) {
+        historyIdxRef.current = backStep.state.index;
+        setNavHistoryMeta({ index: backStep.state.index, length: historyStackRef.current.length });
+        applyNavSnapshot(backStep.snapshot);
       } else {
         const parsed = parseUrlState();
         isApplyingHistoryRef.current = true;
@@ -297,7 +452,6 @@ export function useNavigationHistory({
       return;
     }
 
-    const currentSnap = historyStackRef.current[historyIdxRef.current];
     const nextSnap: NavStateSnapshot = {
       activePage,
       query,
@@ -306,53 +460,40 @@ export function useNavigationHistory({
       isFolderModalOpen,
     };
 
-    if (!currentSnap) return;
+    if (historyStackRef.current.length === 0) return;
 
-    const samePage = currentSnap.activePage === nextSnap.activePage;
-    const sameSmartList = currentSnap.activeSmartListId === nextSnap.activeSmartListId;
-    const sameModal = currentSnap.isFolderModalOpen === nextSnap.isFolderModalOpen;
-    const samePreview = currentSnap.previewFileId === nextSnap.previewFileId;
-    const sameQueryCore = isSameQueryExceptSearch(currentSnap.query, nextSnap.query);
-    const sameSearch = currentSnap.query.searchText === nextSnap.query.searchText;
+    const transition = pushNavHistorySnapshot(
+      { stack: historyStackRef.current, index: historyIdxRef.current },
+      nextSnap,
+      MAX_NAV_HISTORY_LENGTH
+    );
 
-    if (samePage && sameSmartList && sameModal && samePreview && sameQueryCore && sameSearch) {
+    if (transition.action === 'noop') {
+      historyIdxRef.current = transition.state.index;
       return;
     }
 
-    const isLightboxFlipping =
-      samePage &&
-      sameSmartList &&
-      sameModal &&
-      sameQueryCore &&
-      currentSnap.previewFileId !== null &&
-      nextSnap.previewFileId !== null;
-    const isOnlySearchTyping =
-      samePage && sameSmartList && sameModal && samePreview && sameQueryCore && !sameSearch;
+    historyStackRef.current = transition.state.stack;
+    historyIdxRef.current = transition.state.index;
 
-    if (isLightboxFlipping || isOnlySearchTyping) {
-      historyStackRef.current[historyIdxRef.current] = nextSnap;
+    if (transition.action === 'replace') {
       try {
         const nextUrl = buildCurrentUrl(nextSnap.activePage, nextSnap.query);
-        window.history.replaceState({ allusionNav: true, idx: historyIdxRef.current }, '', nextUrl);
+        window.history.replaceState({ allusionNav: true, idx: transition.state.index }, '', nextUrl);
       } catch {
         // ignore
       }
       return;
     }
 
-    const truncated = historyStackRef.current.slice(0, historyIdxRef.current + 1);
-    truncated.push(nextSnap);
-    if (truncated.length > 60) {
-      truncated.shift();
-    }
-    const nextIdx = truncated.length - 1;
-    historyStackRef.current = truncated;
-    historyIdxRef.current = nextIdx;
-    setNavHistoryMeta({ index: nextIdx, length: truncated.length });
+    setNavHistoryMeta({
+      index: transition.state.index,
+      length: transition.state.stack.length,
+    });
 
     try {
       const nextUrl = buildCurrentUrl(nextSnap.activePage, nextSnap.query);
-      window.history.pushState({ allusionNav: true, idx: nextIdx }, '', nextUrl);
+      window.history.pushState({ allusionNav: true, idx: transition.state.index }, '', nextUrl);
     } catch {
       // ignore
     }

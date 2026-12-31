@@ -1,112 +1,61 @@
-import React, { useState, useMemo } from 'react';
-import { VirtualMediaGrid } from '../components/VirtualMediaGrid.tsx';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Columns,
-  LayoutGrid,
+  BookOpen,
   CheckSquare,
+  Columns,
+  Film,
+  Globe,
+  Image as ImageIcon,
+  LayoutGrid,
+  Palette,
   RotateCcw,
   ShieldCheck,
-  Film,
-  Image as ImageIcon,
+  Sparkles,
 } from 'lucide-react';
-import type { MediaFileItem, FileTagBadge } from '../types.ts';
+import { VirtualMediaGrid } from '../components/VirtualMediaGrid.tsx';
 import { useI18n } from '../i18n/index.ts';
+import type { BookshelfAxis, MediaFileItem } from '../types.ts';
+import { buildBookshelfSections } from '../utils/bookshelf.ts';
+import { SandboxAiFeaturesPanel } from './sandbox/SandboxAiFeaturesPanel.tsx';
+import { SandboxTokensAndA11yPanel } from './sandbox/SandboxTokensAndA11yPanel.tsx';
+import { sandboxText } from './sandbox/sandboxCopy.ts';
+import { generateDummyItems } from './sandbox/sandboxMockData.ts';
 
-// 目に優しいパステル・くすみカラーパレット（Dark UIに馴染むトーン）
-const MUTED_PALETTES = [
-  { bg: '#2d3748', text: '#cbd5e1', name: 'Slate Gray' },
-  { bg: '#2b3945', text: '#93c5fd', name: 'Muted Blue' },
-  { bg: '#2a3d36', text: '#86efac', name: 'Sage Green' },
-  { bg: '#3e3444', text: '#f472b6', name: 'Dusty Rose' },
-  { bg: '#40382c', text: '#fde047', name: 'Warm Ochre' },
-  { bg: '#363445', text: '#c4b5fd', name: 'Lavender Gray' },
-  { bg: '#263b38', text: '#5eead4', name: 'Teal Shadow' },
-];
+type SandboxTabId = 'grid' | 'ai' | 'tokens';
 
-// ネットワーク不要の軽量SVGプレースホルダー生成関数
-function createGentlePlaceholder(id: number, width: number, height: number, label: string): string {
-  const palette = MUTED_PALETTES[id % MUTED_PALETTES.length];
-  const aspectText = `${width} × ${height}`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    <rect width="100%" height="100%" fill="${palette.bg}"/>
-    <circle cx="${width / 2}" cy="${height / 2 - 16}" r="32" fill="none" stroke="${palette.text}" stroke-width="2" opacity="0.3"/>
-    <text x="50%" y="${height / 2 + 16}" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="${palette.text}" opacity="0.85" text-anchor="middle" dominant-baseline="middle">#${id} ${label}</text>
-    <text x="50%" y="${height / 2 + 38}" font-family="monospace" font-size="11" fill="${palette.text}" opacity="0.5" text-anchor="middle" dominant-baseline="middle">${aspectText}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-// サンプルタグ定義
-const DUMMY_TAGS: FileTagBadge[] = [
-  { id: 1, name: 'Landscape', color: '#10b981', parent_id: null },
-  { id: 2, name: 'Portrait', color: '#3b82f6', parent_id: null },
-  { id: 3, name: 'Concept Art', color: '#8b5cf6', parent_id: null },
-  { id: 4, name: 'UI / Wireframe', color: '#ec4899', parent_id: null },
-  { id: 5, name: '4K Footage', color: '#f59e0b', parent_id: null },
-];
-
-// 初期モックアイテム生成（縦長・横長・正方形・動画を混在）
-function generateDummyItems(count: number = 36): MediaFileItem[] {
-  const aspectPresets = [
-    { w: 600, h: 800, type: 'image' as const, label: '3:4 Portrait' },
-    { w: 800, h: 450, type: 'video' as const, label: '16:9 Video' },
-    { w: 600, h: 600, type: 'image' as const, label: '1:1 Square' },
-    { w: 900, h: 600, type: 'image' as const, label: '3:2 Photo' },
-    { w: 500, h: 750, type: 'image' as const, label: '2:3 Vertical' },
-    { w: 800, h: 500, type: 'video' as const, label: '16:10 Clip' },
-  ];
-
-  return Array.from({ length: count }, (_, i) => {
-    const id = i + 1;
-    const preset = aspectPresets[i % aspectPresets.length];
-    const dataUri = createGentlePlaceholder(id, preset.w, preset.h, preset.label);
-    const assignedTags: FileTagBadge[] = [DUMMY_TAGS[i % DUMMY_TAGS.length]];
-    if (i % 3 === 0) assignedTags.push(DUMMY_TAGS[(i + 2) % DUMMY_TAGS.length]);
-
-    return {
-      id,
-      folder_id: null,
-      folder_name: 'UI Sandbox (Mock)',
-      relative_path: `mock://sandbox/${id}`,
-      filename: `sandbox_mock_${id}.webp`,
-      original_name: `Sandbox Item #${id} (${preset.label})`,
-      ext: preset.type === 'video' ? '.mp4' : '.webp',
-      media_type: preset.type,
-      file_size: Math.round(1024 * 1024 * (1.5 + (i % 5))),
-      file_hash: `mock_hash_${id}`,
-      content_hash: `mock_${id}`,
-      width: preset.w,
-      height: preset.h,
-      aspect_ratio: Number((preset.w / preset.h).toFixed(2)),
-      duration: preset.type === 'video' ? 12 + i * 7 : 0,
-      thumbnail_path: dataUri,
-      preview_path: dataUri,
-      taken_at: new Date(Date.now() - i * 3600000).toISOString(),
-      mtime: Date.now() - i * 3600000,
-      is_deleted: 0,
-      deleted_at: null,
-      rating: i % 4 === 0 ? 5 : i % 3 === 0 ? 4 : 0,
-      notes: 'Sandbox Mock File',
-      rotation: 0,
-      custom_order: id * 1000.0,
-      tags: assignedTags,
-      _mockThumbUrl: dataUri,
-    };
-  });
-}
+const SANDBOX_TABS: readonly SandboxTabId[] = ['grid', 'ai', 'tokens'] as const;
 
 export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp }) => {
-  const { t } = useI18n();
+  const { locale, setLocale, t } = useI18n();
+  const [activeTab, setActiveTab] = useState<SandboxTabId>('grid');
+
+  // Tab 1: VirtualMediaGrid & Bookshelf playground state
   const [items, setItems] = useState<MediaFileItem[]>(() => generateDummyItems(40));
   const [gridMode, setGridMode] = useState<'square' | 'aspect'>('aspect');
   const [columns, setColumns] = useState<number>(4);
   const [selectionMode, setSelectionMode] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isCustomOrder, setIsCustomOrder] = useState<boolean>(false);
+  const [bookshelfEnabled, setBookshelfEnabled] = useState<boolean>(false);
+  const [bookshelfAxis, setBookshelfAxis] = useState<BookshelfAxis>('series');
   const [previewItem, setPreviewItem] = useState<MediaFileItem | null>(null);
 
-  // 選択切り替え
+  const previewTitleId = useId();
+
+  // Close mock preview modal with Escape key
+  useEffect(() => {
+    if (!previewItem) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPreviewItem(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewItem]);
+
   const handleToggleSelect = (id: number) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -116,7 +65,6 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
     });
   };
 
-  // サンドボックス内での並び替えDnDのシミュレーション
   const handleReorder = (movedIds: number[], targetId: number, dropPos: 'before' | 'after') => {
     setItems((prev) => {
       const moving = prev.filter((item) => movedIds.includes(item.id));
@@ -130,7 +78,6 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
     });
   };
 
-  // ダミー画像の表示用オーバライド（VirtualMediaGrid側がローカルプロパティを受け入れるように対応）
   const displayItems = useMemo(() => {
     return items.map((item) => ({
       ...item,
@@ -138,186 +85,441 @@ export const UiSandbox: React.FC<{ onBackToApp?: () => void }> = ({ onBackToApp 
     }));
   }, [items]);
 
+  const bookshelfResult = useMemo(() => {
+    if (!bookshelfEnabled) return null;
+    return buildBookshelfSections(displayItems, bookshelfAxis, 'count_desc', false, locale);
+  }, [bookshelfEnabled, displayItems, bookshelfAxis, locale]);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setActiveTab(SANDBOX_TABS[(idx + 1) % SANDBOX_TABS.length]);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setActiveTab(SANDBOX_TABS[(idx - 1 + SANDBOX_TABS.length) % SANDBOX_TABS.length]);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveTab(SANDBOX_TABS[0]);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveTab(SANDBOX_TABS[SANDBOX_TABS.length - 1]);
+    }
+  };
+
+  const tabMeta: Array<{ id: SandboxTabId; label: string; icon: React.ReactNode }> = [
+    {
+      id: 'grid',
+      label: sandboxText('tabGrid', locale),
+      icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'ai',
+      label: sandboxText('tabAi', locale),
+      icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'tokens',
+      label: sandboxText('tabTokens', locale),
+      icon: <Palette className="w-3.5 h-3.5 shrink-0" />,
+    },
+  ];
+
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#121214] text-zinc-100 select-none overflow-hidden font-sans">
-      {/* サンドボックス専用ヘッダー */}
-      <header className="h-13 bg-[#18181b] border-b border-[#2e2e34] px-4 flex items-center justify-between shrink-0 z-20">
-        <div className="flex items-center gap-3">
+    <div className="flex flex-col h-dvh w-screen max-w-full bg-bg-canvas text-text-primary select-none overflow-hidden font-sans">
+      {/* Sandbox Header (60-30-10 Surface + Responsive Scroll Strip + Live EN/JA Switcher) */}
+      <header className="min-h-14 bg-bg-surface border-b border-border-default px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 z-20 w-full max-w-full overflow-hidden">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
           {onBackToApp && (
             <button
               type="button"
               onClick={onBackToApp}
-              className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-xs font-semibold text-text-primary flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              {t('sandbox.backToApp')}
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{t('sandbox.backToApp')}</span>
             </button>
           )}
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-600/50 text-emerald-400 text-[11px] font-bold flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center gap-1 shrink-0">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               {t('sandbox.badge')}
             </span>
-            <span className="text-xs text-zinc-400 hidden sm:inline">
+            <span className="text-xs text-text-muted hidden xl:inline truncate">
               {t('sandbox.subtitle')}
             </span>
           </div>
         </div>
 
-        {/* コントロールツールバー */}
-        <div className="flex items-center gap-2">
-          {/* グリッドモード切替 */}
-          <div className="flex items-center bg-[#202024] p-0.5 rounded-lg border border-[#2e2e34]">
+        {/* Showcase Tablist + Live Locale Switcher */}
+        <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-none min-w-0 shrink">
+          <div
+            role="tablist"
+            aria-label={sandboxText('tabsAria', locale)}
+            className="flex items-center bg-bg-sunken p-0.5 rounded-lg border border-border-default shrink-0"
+          >
+            {tabMeta.map((tab, idx) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  id={`sandbox-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`sandbox-panel-${tab.id}`}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => setActiveTab(tab.id)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                    selected
+                      ? 'bg-accent-solid text-text-primary shadow-xs'
+                      : 'text-text-muted hover:text-text-primary hover:bg-bg-surface-hover'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Instant EN / 日本語 live locale toggle */}
+          <div
+            role="group"
+            aria-label={sandboxText('localeSwitcherAria', locale)}
+            className="flex items-center bg-bg-sunken p-0.5 rounded-lg border border-border-default shrink-0"
+          >
+            <span className="px-1.5 text-text-muted flex items-center" aria-hidden="true">
+              <Globe className="w-3.5 h-3.5" />
+            </span>
             <button
               type="button"
-              onClick={() => setGridMode('aspect')}
-              className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
-                gridMode === 'aspect' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-zinc-200'
+              aria-pressed={locale === 'en'}
+              onClick={() => setLocale('en')}
+              className={`px-2 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                locale === 'en'
+                  ? 'bg-accent-solid text-text-primary'
+                  : 'text-text-muted hover:text-text-primary'
               }`}
             >
-              {t('sandbox.aspect')}
+              EN
             </button>
             <button
               type="button"
-              onClick={() => setGridMode('square')}
-              className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
-                gridMode === 'square' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-zinc-200'
+              aria-pressed={locale === 'ja'}
+              onClick={() => setLocale('ja')}
+              className={`px-2 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                locale === 'ja'
+                  ? 'bg-accent-solid text-text-primary'
+                  : 'text-text-muted hover:text-text-primary'
               }`}
             >
-              {t('sandbox.square')}
+              {t('common.languageShortJa')}
             </button>
           </div>
-
-          {/* カラム数調整 */}
-          <div className="flex items-center gap-1 bg-[#202024] px-2 py-1 rounded-lg border border-[#2e2e34] text-xs">
-            <Columns className="w-3.5 h-3.5 text-zinc-400" />
-            <select
-              value={columns}
-              onChange={(e) => setColumns(Number(e.target.value))}
-              className="bg-transparent text-zinc-200 border-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer text-xs"
-            >
-              {[2, 3, 4, 5, 6, 8].map((c) => (
-                <option key={c} value={c} className="bg-[#202024]">
-                  {t('sandbox.colsOption', { count: c })}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* 並び替えDnDトグル */}
-          <button
-            type="button"
-            onClick={() => setIsCustomOrder(!isCustomOrder)}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer ${
-              isCustomOrder
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            {isCustomOrder ? t('sandbox.reordering') : t('sandbox.reorder')}
-          </button>
-
-          {/* 選択モード */}
-          <button
-            type="button"
-            onClick={() => {
-              setSelectionMode(!selectionMode);
-              if (selectionMode) setSelectedIds(new Set());
-            }}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer ${
-              selectionMode
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-            }`}
-          >
-            <CheckSquare className="w-3.5 h-3.5" />
-            {t('sandbox.selectCount', { count: selectedIds.size })}
-          </button>
-
-          {/* リセット */}
-          <button
-            type="button"
-            onClick={() => setItems(generateDummyItems(40))}
-            title={t('sandbox.regenerateTitle')}
-            className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
         </div>
       </header>
 
-      {/* メイン検証領域 */}
-      <main className="flex-1 flex overflow-hidden relative">
-        <VirtualMediaGrid
-          files={displayItems}
-          gridMode={gridMode}
-          columns={columns}
-          onColumnsChange={setColumns}
-          selectionMode={selectionMode}
-          selectedIds={selectedIds}
-          onToggleSelect={handleToggleSelect}
-          onSetSelectedIds={setSelectedIds}
-          onOpenPreview={(file) => setPreviewItem(file)}
-          isCustomOrder={isCustomOrder}
-          onReorderMedia={handleReorder}
-          totalCount={displayItems.length}
-        />
+      {/* Tab 1: VirtualMediaGrid & Bookshelf Playground */}
+      {activeTab === 'grid' && (
+        <section
+          id="sandbox-panel-grid"
+          role="tabpanel"
+          aria-labelledby="sandbox-tab-grid"
+          className="flex-1 flex flex-col overflow-hidden relative"
+        >
+          {/* Grid Controls Sub-Toolbar */}
+          <div
+            role="toolbar"
+            aria-label={sandboxText('gridToolbarAria', locale)}
+            className="bg-bg-surface/90 border-b border-border-subtle px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 w-full max-w-full overflow-hidden"
+          >
+            <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-none min-w-0 shrink">
+              {/* Grid Aspect / Square Switch */}
+              <div className="flex items-center bg-bg-sunken p-0.5 rounded-lg border border-border-default shrink-0">
+                <button
+                  type="button"
+                  aria-pressed={gridMode === 'aspect'}
+                  onClick={() => setGridMode('aspect')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                    gridMode === 'aspect'
+                      ? 'bg-accent-solid text-text-primary'
+                      : 'text-text-muted hover:text-text-primary'
+                  }`}
+                >
+                  {t('sandbox.aspect')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={gridMode === 'square'}
+                  onClick={() => setGridMode('square')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                    gridMode === 'square'
+                      ? 'bg-accent-solid text-text-primary'
+                      : 'text-text-muted hover:text-text-primary'
+                  }`}
+                >
+                  {t('sandbox.square')}
+                </button>
+              </div>
 
-        {/* サンプル詳細モーダル（iPad検証用） */}
-        {previewItem && (
-          <div className="absolute inset-0 z-50 bg-black/90 backdrop-blur-xs flex flex-col justify-between">
-            <div className="p-3 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/40">
-              <span className="text-xs font-semibold text-zinc-300">{previewItem.original_name}</span>
+              {/* Column Count Select */}
+              <div className="flex items-center gap-1.5 bg-bg-sunken px-2 py-1 rounded-lg border border-border-default text-xs shrink-0">
+                <Columns className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                <select
+                  aria-label={sandboxText('columnsSelectAria', locale)}
+                  value={columns}
+                  onChange={(e) => setColumns(Number(e.target.value))}
+                  className="bg-transparent text-text-primary border-none cursor-pointer text-xs tabular-nums-ui"
+                >
+                  {[2, 3, 4, 5, 6, 8].map((c) => (
+                    <option key={c} value={c} className="bg-bg-surface text-text-primary">
+                      {t('sandbox.colsOption', { count: c })}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Bookshelf Preview Toggle */}
               <button
                 type="button"
-                onClick={() => setPreviewItem(null)}
-                className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-xs rounded-md text-white font-medium cursor-pointer"
+                aria-pressed={bookshelfEnabled}
+                onClick={() => {
+                  const next = !bookshelfEnabled;
+                  setBookshelfEnabled(next);
+                  if (next) setIsCustomOrder(false);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 border ${
+                  bookshelfEnabled
+                    ? 'bg-purple-600 border-purple-400/50 text-text-primary shadow-xs'
+                    : 'bg-bg-raised border-border-default text-text-secondary hover:bg-bg-raised-hover hover:text-text-primary'
+                }`}
               >
-                {t('sandbox.closeEsc')}
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                {bookshelfEnabled
+                  ? sandboxText('bookshelfOn', locale)
+                  : sandboxText('bookshelfOff', locale)}
+              </button>
+
+              {bookshelfEnabled && (
+                <select
+                  aria-label={sandboxText('bookshelfAxisAria', locale)}
+                  value={bookshelfAxis}
+                  onChange={(e) => setBookshelfAxis(e.target.value as BookshelfAxis)}
+                  className="px-2 py-1.5 rounded-lg bg-bg-sunken border border-border-input text-xs text-text-primary cursor-pointer shrink-0"
+                >
+                  <option value="series" className="bg-bg-surface text-text-primary">
+                    {sandboxText('axisSeries', locale)}
+                  </option>
+                  <option value="author" className="bg-bg-surface text-text-primary">
+                    {sandboxText('axisAuthor', locale)}
+                  </option>
+                  <option value="source_work" className="bg-bg-surface text-text-primary">
+                    {sandboxText('axisSourceWork', locale)}
+                  </option>
+                </select>
+              )}
+
+              {/* Custom DnD Reorder Toggle */}
+              <button
+                type="button"
+                aria-pressed={isCustomOrder}
+                onClick={() => {
+                  const next = !isCustomOrder;
+                  setIsCustomOrder(next);
+                  if (next) setBookshelfEnabled(false);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer shrink-0 border ${
+                  isCustomOrder
+                    ? 'bg-amber-600 border-amber-400/50 text-text-primary shadow-xs'
+                    : 'bg-bg-raised border-border-default text-text-secondary hover:bg-bg-raised-hover hover:text-text-primary'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                {isCustomOrder ? t('sandbox.reordering') : t('sandbox.reorder')}
+              </button>
+
+              {/* Selection Mode Toggle */}
+              <button
+                type="button"
+                aria-pressed={selectionMode}
+                onClick={() => {
+                  setSelectionMode(!selectionMode);
+                  if (selectionMode) setSelectedIds(new Set());
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer shrink-0 tabular-nums-ui border ${
+                  selectionMode
+                    ? 'bg-accent-solid border-accent-border text-text-primary shadow-xs'
+                    : 'bg-bg-raised border-border-default text-text-secondary hover:bg-bg-raised-hover hover:text-text-primary'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                {t('sandbox.selectCount', { count: selectedIds.size })}
+              </button>
+
+              {/* Reset / Regenerate Mock Items */}
+              <button
+                type="button"
+                onClick={() => {
+                  setItems(generateDummyItems(40));
+                  setSelectedIds(new Set());
+                }}
+                title={t('sandbox.regenerateTitle')}
+                aria-label={t('sandbox.regenerateTitle')}
+                className="p-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-text-muted hover:text-text-primary transition-colors cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
-              <img
-                src={previewItem._mockThumbUrl || previewItem.thumbnail_path || ''}
-                alt="preview"
-                className="max-h-full max-w-full object-contain rounded shadow-2xl border border-zinc-800"
-              />
-            </div>
-            <div className="p-4 bg-zinc-900 border-t border-zinc-800 flex items-center justify-between text-xs text-zinc-400">
-              <div className="flex items-center gap-2">
-                {previewItem.media_type === 'video' ? (
-                  <Film className="w-4 h-4 text-purple-400" />
-                ) : (
-                  <ImageIcon className="w-4 h-4 text-blue-400" />
-                )}
-                <span>
-                  {previewItem.width} × {previewItem.height}
+
+            {/* Live Tabular-Nums Counter Strip */}
+            <div className="hidden md:flex items-center gap-2 text-[11px] text-text-muted tabular-nums-ui shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-bg-sunken border border-border-subtle text-text-secondary">
+                {sandboxText('gridStatsItems', locale, { count: displayItems.length })}
+              </span>
+              {bookshelfResult && (
+                <span className="px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/35 text-purple-300">
+                  {sandboxText('gridStatsShelves', locale, {
+                    count: bookshelfResult.sections.length,
+                  })}
                 </span>
-                <span>•</span>
-                <span>{previewItem.media_type.toUpperCase()}</span>
-                {previewItem.duration > 0 && (
-                  <>
-                    <span>•</span>
-                    <span>{Math.round(previewItem.duration)}s</span>
-                  </>
-                )}
-              </div>
-              <div className="flex gap-1.5 flex-wrap">
-                {previewItem.tags.map((t) => (
-                  <span
-                    key={t.id}
-                    className="px-2 py-0.5 rounded text-[11px] text-white font-medium"
-                    style={{ backgroundColor: t.color }}
-                  >
-                    #{t.name}
-                  </span>
-                ))}
-              </div>
+              )}
+              {selectedIds.size > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-accent-subtle border border-accent-border text-accent-text">
+                  {sandboxText('gridStatsSelected', locale, { count: selectedIds.size })}
+                </span>
+              )}
             </div>
           </div>
-        )}
-      </main>
+
+          {/* VirtualMediaGrid Container */}
+          <main className="flex-1 flex overflow-hidden relative">
+            <VirtualMediaGrid
+              files={bookshelfResult ? bookshelfResult.orderedFiles : displayItems}
+              bookshelfSections={bookshelfResult ? bookshelfResult.sections : null}
+              gridMode={gridMode}
+              columns={columns}
+              onColumnsChange={setColumns}
+              selectionMode={selectionMode}
+              selectedIds={selectedIds}
+              onToggleSelect={handleToggleSelect}
+              onSetSelectedIds={setSelectedIds}
+              onOpenPreview={(file) => setPreviewItem(file)}
+              isCustomOrder={isCustomOrder && !bookshelfEnabled}
+              onReorderMedia={handleReorder}
+              totalCount={displayItems.length}
+            />
+
+            {/* Accessible Mock Preview Dialog (role="dialog", aria-modal="true", Escape close) */}
+            {previewItem && (
+              <div
+                className="absolute inset-0 z-50 bg-black/85 backdrop-blur-xs flex flex-col justify-between"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={previewTitleId}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setPreviewItem(null);
+                }}
+              >
+                <div className="p-3 flex items-center justify-between gap-2 border-b border-border-default bg-bg-surface/95">
+                  <h2
+                    id={previewTitleId}
+                    className="text-xs sm:text-sm font-semibold text-text-primary truncate"
+                  >
+                    {previewItem.original_name || previewItem.filename}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewItem(null)}
+                    className="px-3 py-1 bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-xs rounded-lg text-text-primary font-medium cursor-pointer shrink-0"
+                  >
+                    {t('sandbox.closeEsc')}
+                  </button>
+                </div>
+
+                <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
+                  <img
+                    src={previewItem._mockThumbUrl || previewItem.thumbnail_path || ''}
+                    alt={previewItem.original_name || sandboxText('previewDialogAria', locale)}
+                    className="max-h-full max-w-full object-contain rounded-xl shadow-2xl border border-border-default"
+                  />
+                </div>
+
+                <div className="p-4 bg-bg-surface border-t border-border-default flex items-center justify-between gap-3 flex-wrap text-xs text-text-muted">
+                  <div className="flex items-center gap-2 tabular-nums-ui flex-wrap">
+                    {previewItem.media_type === 'video' ? (
+                      <Film className="w-4 h-4 text-purple-400 shrink-0" />
+                    ) : (
+                      <ImageIcon className="w-4 h-4 text-accent-text shrink-0" />
+                    )}
+                    <span className="text-text-secondary font-medium">
+                      {previewItem.width} × {previewItem.height}
+                    </span>
+                    <span aria-hidden="true">•</span>
+                    <span>{previewItem.media_type.toUpperCase()}</span>
+                    {previewItem.duration > 0 && (
+                      <>
+                        <span aria-hidden="true">•</span>
+                        <span>{Math.round(previewItem.duration)}s</span>
+                      </>
+                    )}
+                    {previewItem.series_name && (
+                      <>
+                        <span aria-hidden="true">•</span>
+                        <span className="text-text-secondary">
+                          {previewItem.series_name}
+                          {previewItem.volume_number !== null &&
+                          previewItem.volume_number !== undefined
+                            ? ` (${sandboxText('previewVolumeMeta', locale, {
+                                volume: previewItem.volume_number,
+                              })})`
+                            : ''}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex gap-1.5 flex-wrap">
+                    {previewItem.tags.map((tag) => (
+                      <span
+                        key={tag.id}
+                        className="px-2 py-0.5 rounded-full text-[11px] text-text-primary font-medium"
+                        style={{ backgroundColor: tag.color }}
+                      >
+                        #{tag.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </main>
+        </section>
+      )}
+
+      {/* Tab 2: Safe 100%-Mock AI UX Showcase */}
+      {activeTab === 'ai' && (
+        <section
+          id="sandbox-panel-ai"
+          role="tabpanel"
+          aria-labelledby="sandbox-tab-ai"
+          className="flex-1 flex flex-col overflow-hidden"
+        >
+          <SandboxAiFeaturesPanel />
+        </section>
+      )}
+
+      {/* Tab 3: Interactive Design System & WCAG 2.2 A11y Matrix */}
+      {activeTab === 'tokens' && (
+        <section
+          id="sandbox-panel-tokens"
+          role="tabpanel"
+          aria-labelledby="sandbox-tab-tokens"
+          className="flex-1 flex flex-col overflow-hidden"
+        >
+          <SandboxTokensAndA11yPanel />
+        </section>
+      )}
     </div>
   );
 };

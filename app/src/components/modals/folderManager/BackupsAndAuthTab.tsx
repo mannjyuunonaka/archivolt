@@ -66,18 +66,18 @@ const PasswordAuthSettingsCard: React.FC = () => {
   return (
     <form
       onSubmit={handleSaveAuth}
-      className="p-3.5 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-3"
+      className="p-3.5 rounded-xl bg-bg-sunken border border-border-default space-y-3"
     >
       <div className="flex items-center justify-between">
-        <div className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+        <div className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
           <span>{t('backup.authCardTitle')}</span>
         </div>
-        <label className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+        <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
           <input
             type="checkbox"
             checked={authEnabled}
             onChange={(e) => setAuthEnabled(e.target.checked)}
-            className="rounded border-zinc-600 accent-blue-500"
+            className="rounded border-border-strong accent-blue-500"
           />
           <span>{t('backup.authEnable')}</span>
         </label>
@@ -89,14 +89,14 @@ const PasswordAuthSettingsCard: React.FC = () => {
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           placeholder={t('backup.authNewPasswordPlaceholder')}
-          className="px-3 py-1.5 text-xs rounded-lg bg-[#202024] border border-[#2e2e34] text-white"
+          className="px-3 py-1.5 text-xs rounded-lg bg-bg-surface border border-border-input text-text-primary placeholder:text-text-muted"
         />
         <input
           type="text"
           value={hint}
           onChange={(e) => setHint(e.target.value)}
           placeholder={t('backup.authHintPlaceholder')}
-          className="px-3 py-1.5 text-xs rounded-lg bg-[#202024] border border-[#2e2e34] text-white"
+          className="px-3 py-1.5 text-xs rounded-lg bg-bg-surface border border-border-input text-text-primary placeholder:text-text-muted"
         />
       </div>
 
@@ -104,7 +104,7 @@ const PasswordAuthSettingsCard: React.FC = () => {
         <span className="text-[11px] text-emerald-400">{msg}</span>
         <button
           type="submit"
-          className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+          className="px-4 py-1.5 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-white text-xs font-semibold cursor-pointer"
         >
           {t('backup.authUpdateBtn')}
         </button>
@@ -198,20 +198,20 @@ export const BackupsAndAuthTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="p-4 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-3">
+      <div className="p-4 rounded-xl bg-bg-sunken border border-border-default space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <div className="text-xs font-bold text-white flex items-center gap-2">
+            <div className="text-xs font-bold text-text-primary flex items-center gap-2">
               <Database className="w-4 h-4 text-amber-400" />
               <span>{t('backup.heading', { max: maxGenerations })}</span>
             </div>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
+            <p className="text-[11px] text-text-muted mt-0.5">
               {t('backup.descPre')}
               <code className="text-amber-300">data/backups/library-YYYYMMDD-HHMMSS.sqlite</code>
               {t('backup.descPost', { max: maxGenerations })}
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] text-amber-300 font-mono shrink-0">
+          <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] text-amber-300 font-mono tabular-nums-ui shrink-0">
             {t('backup.retainedBadge', { count: backups.length, max: maxGenerations })}
           </span>
         </div>
@@ -222,13 +222,13 @@ export const BackupsAndAuthTab: React.FC = () => {
             value={backupDest}
             onChange={(e) => setBackupDest(e.target.value)}
             placeholder={t('backup.customDestPlaceholder')}
-            className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-[#202024] border border-[#2e2e34] text-white font-mono"
+            className="flex-1 px-3 py-1.5 text-xs rounded-lg bg-bg-surface border border-border-input text-text-primary placeholder:text-text-muted font-mono"
           />
           <button
             type="button"
             disabled={isCreatingBackup}
             onClick={() => void handleBackup()}
-            className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold shrink-0 flex items-center justify-center gap-1.5 shadow"
+            className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold shrink-0 flex items-center justify-center gap-1.5 shadow cursor-pointer"
           >
             <Database className="w-3.5 h-3.5" />
             <span>{isCreatingBackup ? t('backup.creatingBtn') : t('backup.createBtn')}</span>
@@ -243,15 +243,15 @@ export const BackupsAndAuthTab: React.FC = () => {
 
         {/* Saved Backups List */}
         <div className="space-y-1.5 pt-1">
-          <div className="flex items-center justify-between text-xs font-semibold text-zinc-300">
+          <div className="flex items-center justify-between text-xs font-semibold text-text-secondary">
             <span className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-zinc-400" />
+              <Clock className="w-3.5 h-3.5 text-text-muted" />
               {t('backup.listHeading')}
             </span>
             <button
               type="button"
               onClick={() => void fetchBackups()}
-              className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1"
+              className="text-[11px] text-text-muted hover:text-text-primary flex items-center gap-1 cursor-pointer"
             >
               <RefreshCw className={`w-3 h-3 ${isLoadingBackups ? 'animate-spin' : ''}`} />
               <span>{t('sys.refresh')}</span>
@@ -259,32 +259,32 @@ export const BackupsAndAuthTab: React.FC = () => {
           </div>
 
           {backups.length === 0 ? (
-            <div className="p-3 rounded-lg bg-[#202024] text-xs text-zinc-400 text-center">
+            <div className="p-3 rounded-lg bg-bg-surface border border-border-subtle text-xs text-text-muted text-center">
               {t('backup.emptyList')}
             </div>
           ) : (
-            <div className="max-h-56 overflow-y-auto overscroll-y-contain space-y-1.5 pr-1">
+            <div className="max-h-56 overflow-y-auto overscroll-y-contain space-y-1.5 pr-1 custom-scrollbar">
               {backups.map((b, idx) => (
                 <div
                   key={b.filename}
-                  className="flex items-center justify-between p-2.5 rounded-lg bg-[#202024] border border-[#2e2e34] text-xs"
+                  className="flex items-center justify-between p-2.5 rounded-lg bg-bg-surface border border-border-default text-xs"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums-ui font-bold ${
                           idx === 0
                             ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-zinc-700/60 text-zinc-300'
+                            : 'bg-bg-raised text-text-secondary'
                         }`}
                       >
                         {idx === 0 ? t('backup.latestBadge') : `#${idx + 1}`}
                       </span>
-                      <span className="font-mono font-semibold text-zinc-200 truncate">
+                      <span className="font-mono font-semibold text-text-primary truncate">
                         {b.filename}
                       </span>
                     </div>
-                    <div className="text-[11px] text-zinc-400 font-mono mt-0.5 flex items-center gap-3">
+                    <div className="text-[11px] text-text-muted font-mono tabular-nums-ui mt-0.5 flex items-center gap-3">
                       <span>{t('backup.dateLabel', { date: formatDateTime(b.createdAt, locale) })}</span>
                       <span>{t('backup.sizeLabel', { bytes: formatDownloadBytes(b.size) })}</span>
                     </div>
@@ -292,7 +292,8 @@ export const BackupsAndAuthTab: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void handleDeleteBackup(b.filename)}
-                    className="p-1.5 text-zinc-400 hover:text-rose-400 rounded-lg hover:bg-rose-500/10 transition-colors"
+                    aria-label={t('backup.deleteTitle')}
+                    className="p-1.5 text-text-muted hover:text-rose-400 rounded-lg hover:bg-rose-500/10 transition-colors cursor-pointer"
                     title={t('backup.deleteTitle')}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -304,26 +305,26 @@ export const BackupsAndAuthTab: React.FC = () => {
         </div>
 
         {/* Safe DB Restore Guide */}
-        <div className="p-2.5 rounded-lg bg-[#1c1c21] border border-zinc-700/60 text-[11px] text-zinc-400 space-y-1">
-          <div className="font-semibold text-zinc-200">{t('backup.restoreTitle')}</div>
+        <div className="p-2.5 rounded-lg bg-bg-canvas border border-border-default text-[11px] text-text-muted space-y-1">
+          <div className="font-semibold text-text-primary">{t('backup.restoreTitle')}</div>
           <ol className="list-decimal list-inside space-y-0.5 text-[10px] leading-relaxed">
             <li>
               {t('backup.restoreStep1Prefix')}
-              <code className="text-zinc-300">stop-server.bat</code>
+              <code className="text-text-secondary">stop-server.bat</code>
               {t('backup.restoreStep1')}
             </li>
             <li>
-              <code className="text-zinc-300">data/library.sqlite</code>
+              <code className="text-text-secondary">data/library.sqlite</code>
               {locale === 'ja' ? '・' : ', '}
-              <code className="text-zinc-300">-wal</code>
+              <code className="text-text-secondary">-wal</code>
               {locale === 'ja' ? '・' : ', '}
-              <code className="text-zinc-300">-shm</code>
+              <code className="text-text-secondary">-shm</code>
               {t('backup.restoreStep2')}
             </li>
             <li>
-              <code className="text-zinc-300">data/backups/</code>
+              <code className="text-text-secondary">data/backups/</code>
               {t('backup.restoreStep3Mid')}
-              <code className="text-zinc-300">data/library.sqlite</code>
+              <code className="text-text-secondary">data/library.sqlite</code>
               {t('backup.restoreStep3End')}
             </li>
           </ol>
@@ -332,8 +333,8 @@ export const BackupsAndAuthTab: React.FC = () => {
 
       {/* Simple Password Auth Settings Section */}
       <div className="space-y-1.5">
-        <div className="text-xs font-bold text-zinc-300 flex items-center gap-1.5 px-1">
-          <ShieldCheck className="w-4 h-4 text-blue-400" />
+        <div className="text-xs font-bold text-text-secondary flex items-center gap-1.5 px-1">
+          <ShieldCheck className="w-4 h-4 text-accent-text" />
           <span>{t('backup.lanAuthHeading')}</span>
         </div>
         <PasswordAuthSettingsCard />

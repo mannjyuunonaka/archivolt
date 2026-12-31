@@ -103,15 +103,16 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
           <button
             type="button"
             onClick={onToggleStackSidebar}
+            aria-expanded={isStackSidebarOpen}
             aria-label={
               isStackSidebarOpen
                 ? t('lightbox.closePageSidebarTitle')
                 : t('lightbox.openPageSidebarTitle')
             }
-            className={`p-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer shadow shrink-0 ${
+            className={`p-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer shadow shrink-0 tabular-nums-ui ${
               isStackSidebarOpen
                 ? 'bg-indigo-600 text-white font-bold ring-1 ring-indigo-400'
-                : 'bg-white/10 hover:bg-white/20 text-zinc-300'
+                : 'bg-white/10 hover:bg-white/20 text-text-secondary'
             }`}
             title={
               isStackSidebarOpen
@@ -132,14 +133,14 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
           <div className="text-xs sm:text-sm font-semibold text-white truncate">
             {file.original_name || file.filename}
           </div>
-          <div className="text-[11px] text-zinc-400 flex items-center gap-1.5 whitespace-nowrap overflow-hidden tabular-nums-ui">
+          <div className="text-[11px] text-text-muted flex items-center gap-1.5 whitespace-nowrap overflow-hidden tabular-nums-ui">
             <span className="truncate">
               {file.media_type === 'pdf' && pdfPageInfo ? (
                 <>
                   <span className="font-bold text-indigo-300">P.{pdfPageInfo.current}</span> /{' '}
                   {pdfPageInfo.total}
                   <span className="max-lg:hidden portrait:hidden">
-                    <span className="text-zinc-500 mx-1">•</span>
+                    <span className="text-text-muted mx-1">•</span>
                     {t('lightbox.overallRange', {
                       range: currentIndex >= 0 ? `${currentIndex + 1} / ${totalCount || filesLength}` : '',
                     })}
@@ -150,7 +151,7 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
                   <span className="font-bold text-indigo-300">#{stackCurrentIndex + 1}</span> /{' '}
                   {stackSiblingsLength}
                   <span className="max-lg:hidden portrait:hidden">
-                    <span className="text-zinc-500 mx-1">•</span>
+                    <span className="text-text-muted mx-1">•</span>
                     {t('lightbox.overallRange', {
                       range: currentIndex >= 0 ? `${currentIndex + 1} / ${totalCount || filesLength}` : '',
                     })}
@@ -190,6 +191,7 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
           <>
             <button
               type="button"
+              aria-pressed={isVerticalScrollMode}
               onClick={onToggleVerticalScrollMode}
               className={`p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow max-lg:hidden portrait:hidden ${
                 isVerticalScrollMode
@@ -283,7 +285,7 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
             type="button"
             onClick={onOpenViewerSettings}
             aria-label={t('lightbox.viewerSettingsTitle')}
-            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-zinc-200 transition-colors cursor-pointer shrink-0"
+            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 text-text-primary transition-colors cursor-pointer shrink-0"
             title={t('lightbox.viewerSettingsTitle')}
           >
             <SlidersHorizontal className="w-4 h-4" />
@@ -292,11 +294,12 @@ export const LightboxTopBar = React.memo<LightboxTopBarProps>(function LightboxT
 
         <button
           type="button"
+          aria-pressed={showInspector}
           onClick={onToggleDesktopInspector}
           className={`hidden lg:flex px-3 py-1.5 rounded-lg text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer ${
             showInspector
-              ? 'bg-blue-600 text-white shadow'
-              : 'bg-white/10 hover:bg-white/20 text-zinc-200'
+              ? 'bg-accent-solid text-white shadow'
+              : 'bg-white/10 hover:bg-white/20 text-text-primary'
           }`}
         >
           <Info className="w-4 h-4" />

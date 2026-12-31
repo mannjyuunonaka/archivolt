@@ -29,6 +29,7 @@ export function formatDownloadBytes(bytes: number): string {
  * Works cleanly on PC browsers and iPad Safari without leaving the current page.
  */
 export function triggerBrowserDownload(url: string, filename?: string): void {
+  if (!url || typeof document === 'undefined' || !document.body) return;
   const link = document.createElement('a');
   link.href = url;
   if (filename) {
@@ -38,7 +39,7 @@ export function triggerBrowserDownload(url: string, filename?: string): void {
   link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
-  window.setTimeout(() => {
+  globalThis.setTimeout(() => {
     if (link.parentNode) {
       link.parentNode.removeChild(link);
     }
@@ -69,12 +70,13 @@ export async function prepareAndDownloadBatchMedia(
     throw new Error(t('download.noFilesSelected'));
   }
 
+  const trimmedArchiveName = archiveName?.trim();
   const res = await fetch('/api/media/batch-download/prepare', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       fileIds: normalizedIds,
-      ...(archiveName ? { archiveName } : {}),
+      ...(trimmedArchiveName ? { archiveName: trimmedArchiveName } : {}),
     }),
   });
 
@@ -90,6 +92,9 @@ export async function prepareAndDownloadBatchMedia(
   }
 
   const data = (await res.json()) as BatchDownloadPrepareResult;
+  if (!data || typeof data.downloadUrl !== 'string' || !data.downloadUrl.trim()) {
+    throw new Error(t('download.prepareFailed', { status: res.status }));
+  }
   triggerBrowserDownload(data.downloadUrl, data.filename);
   return data;
 }

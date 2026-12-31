@@ -309,24 +309,24 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
       aria-labelledby={titleId}
       onClose={handleDialogClose}
       {...({ closedby: 'any' } as Record<string, unknown>)}
-      className="ai-similar-dialog m-auto w-[96vw] max-w-6xl h-[92dvh] max-h-[92dvh] bg-[#141418] text-zinc-100 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex-col p-0"
+      className="ai-similar-dialog m-auto w-[96vw] max-w-6xl h-[92dvh] max-h-[92dvh] bg-bg-surface text-text-primary border border-border-default rounded-2xl shadow-2xl overflow-hidden flex-col p-0"
     >
       {/* Top Header */}
-      <div className="px-4 py-3 border-b border-zinc-800 bg-[#18181e] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      <div className="px-4 py-3 border-b border-border-subtle bg-bg-sunken flex flex-wrap items-center justify-between gap-2.5 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-violet-500/20 border border-violet-500/40 flex items-center justify-center shrink-0">
             <Sparkles className="w-4 h-4 text-violet-300" />
           </div>
           <div className="min-w-0">
-            <h1 id={titleId} className="text-sm sm:text-base font-bold text-zinc-100 truncate">
+            <h1 id={titleId} className="text-sm sm:text-base font-bold text-text-primary truncate">
               {t('aiSimilar.heading')}
             </h1>
-            <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+            <div className="flex items-center gap-2 text-[11px] text-text-muted tabular-nums-ui">
               <span className="inline-flex items-center gap-1 text-violet-300 font-medium">
                 {aiStatus?.isGpu ? (
                   <Zap className="w-3 h-3 text-amber-400" />
                 ) : (
-                  <Cpu className="w-3 h-3 text-zinc-400" />
+                  <Cpu className="w-3 h-3 text-text-muted" />
                 )}
                 {aiStatus?.provider || 'CLIP ViT-B/32'}
               </span>
@@ -349,7 +349,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
             <button
               type="button"
               onClick={handlePivotBack}
-              className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-text-primary text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer tabular-nums-ui"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{t('aiSimilar.pivotBack', { count: pivotHistory.length })}</span>
@@ -357,46 +357,46 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
           )}
 
           {/* Sensitivity Threshold Selector */}
-          <label className="flex items-center gap-1.5 bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-800 text-xs">
-            <span className="text-zinc-400">{t('aiSimilar.thresholdLabel')}</span>
+          <label className="flex items-center gap-1.5 bg-bg-surface px-2.5 py-1.5 rounded-lg border border-border-default text-xs">
+            <span className="text-text-muted">{t('aiSimilar.thresholdLabel')}</span>
             <select
               value={threshold}
               onChange={(e) => setThreshold(Number(e.target.value))}
-              className="bg-transparent text-zinc-100 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
+              className="bg-transparent text-text-primary font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
             >
-              <option value={0.78} className="bg-zinc-900">
+              <option value={0.78} className="bg-bg-surface">
                 {t('aiSimilar.thHigh')}
               </option>
-              <option value={0.68} className="bg-zinc-900">
+              <option value={0.68} className="bg-bg-surface">
                 {t('aiSimilar.thMedHigh')}
               </option>
-              <option value={0.62} className="bg-zinc-900">
+              <option value={0.62} className="bg-bg-surface">
                 {t('aiSimilar.thStandard')}
               </option>
-              <option value={0.55} className="bg-zinc-900">
+              <option value={0.55} className="bg-bg-surface">
                 {t('aiSimilar.thWide')}
               </option>
-              <option value={0.45} className="bg-zinc-900">
+              <option value={0.45} className="bg-bg-surface">
                 {t('aiSimilar.thBroad')}
               </option>
             </select>
           </label>
 
           {/* Max Count Selector */}
-          <label className="flex items-center gap-1.5 bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-zinc-800 text-xs">
-            <span className="text-zinc-400">{t('aiSimilar.limitLabel')}</span>
+          <label className="flex items-center gap-1.5 bg-bg-surface px-2.5 py-1.5 rounded-lg border border-border-default text-xs">
+            <span className="text-text-muted">{t('aiSimilar.limitLabel')}</span>
             <select
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value))}
-              className="bg-transparent text-zinc-100 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
+              className="bg-transparent text-text-primary font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
             >
-              <option value={40} className="bg-zinc-900">
+              <option value={40} className="bg-bg-surface">
                 {t('aiSimilar.topN', { n: 40 })}
               </option>
-              <option value={80} className="bg-zinc-900">
+              <option value={80} className="bg-bg-surface">
                 {t('aiSimilar.topN', { n: 80 })}
               </option>
-              <option value={120} className="bg-zinc-900">
+              <option value={120} className="bg-bg-surface">
                 {t('aiSimilar.topN', { n: 120 })}
               </option>
             </select>
@@ -406,7 +406,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
             type="button"
             onClick={() => currentTarget && void runSimilarSearch(currentTarget, threshold, limit)}
             disabled={isSearching}
-            className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-text-primary text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSearching ? 'animate-spin' : ''}`} />
             <span>{t('aiSimilar.reSearch')}</span>
@@ -417,7 +417,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
             autoFocus
             aria-label={t('aiSimilar.closeAria')}
             onClick={() => dialogRef.current?.close()}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-raised transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -425,11 +425,11 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
       </div>
 
       {/* Target Image & AI Index Backfill Progress Bar */}
-      <div className="px-4 py-2.5 bg-[#1a1a22] border-b border-zinc-800/90 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
+      <div className="px-4 py-2.5 bg-bg-surface border-b border-border-subtle flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
         {/* Query Target Summary */}
         {currentTarget && (
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-14 h-14 rounded-xl bg-black/70 border border-violet-500/40 overflow-hidden shrink-0 flex items-center justify-center">
+            <div className="w-14 h-14 rounded-xl bg-bg-canvas border border-violet-500/40 overflow-hidden shrink-0 flex items-center justify-center">
               <img
                 src={getThumbUrl(currentTarget)}
                 alt={currentTarget.filename}
@@ -441,12 +441,12 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                 <span className="px-1.5 py-0.5 rounded bg-violet-500/25 border border-violet-500/40 text-violet-200 text-[10px] font-bold shrink-0">
                   {t('aiSimilar.pivotBadge')}
                 </span>
-                <span className="text-xs font-bold text-zinc-100 truncate">
+                <span className="text-xs font-bold text-text-primary truncate tabular-nums-ui">
                   #{currentTarget.id}: {currentTarget.filename}
                 </span>
               </div>
-              <div className="text-[11px] text-zinc-400 mt-0.5 flex flex-wrap items-center gap-1.5">
-                <span>
+              <div className="text-[11px] text-text-muted mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span className="tabular-nums-ui">
                   {currentTarget.width} × {currentTarget.height} px
                 </span>
                 {currentTarget.tags && currentTarget.tags.length > 0 && (
@@ -466,7 +466,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                         </span>
                       ))}
                       {currentTarget.tags.length > 5 && (
-                        <span className="text-[10px] text-zinc-500">
+                        <span className="text-[10px] text-text-muted tabular-nums-ui">
                           +{currentTarget.tags.length - 5}
                         </span>
                       )}
@@ -479,14 +479,14 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
         )}
 
         {/* AI Embedding Index Status & Backfill Control */}
-        <div className="flex flex-wrap items-center gap-3 bg-zinc-900/80 border border-zinc-800 rounded-xl px-3 py-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-3 bg-bg-sunken border border-border-default rounded-xl px-3 py-2 shrink-0">
           <div className="space-y-1 min-w-[190px]">
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center justify-between gap-2 text-[11px]"
+              className="flex items-center justify-between gap-2 text-[11px] tabular-nums-ui"
             >
-              <span className="text-zinc-300 font-medium">
+              <span className="text-text-secondary font-medium">
                 {t('aiSimilar.indexLabel')}{' '}
                 <strong className="text-violet-300 font-mono">
                   {formatNumber(embeddedCount, locale)}
@@ -512,7 +512,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
 
           <label
             title={t('aiSimilar.autoMaintainTitle')}
-            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-zinc-950/80 border border-zinc-700/80 text-[11px] text-zinc-200 cursor-pointer shrink-0 hover:border-violet-500/50 transition-colors"
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-bg-canvas border border-border-default text-[11px] text-text-secondary cursor-pointer shrink-0 hover:border-violet-500/50 transition-colors"
           >
             <input
               type="checkbox"
@@ -529,7 +529,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
               type="button"
               disabled={isAiActionPending || isBatchStopping}
               onClick={() => void handleStartOrStopBatch()}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-60 tabular-nums-ui ${
                 isBatchComputing
                   ? 'bg-amber-600 hover:bg-amber-500 text-white ring-1 ring-amber-400/50'
                   : 'bg-violet-600 hover:bg-violet-500 text-white shadow-sm'
@@ -566,23 +566,23 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
       </div>
 
       {/* Results Grid Area */}
-      <div className="flex-1 overflow-y-auto overscroll-y-contain p-4 min-h-0 custom-scrollbar">
+      <div className="flex-1 overflow-y-auto overscroll-y-contain p-4 min-h-0 custom-scrollbar bg-bg-canvas">
         {searchError ? (
           <div className="h-56 flex flex-col items-center justify-center gap-2 text-rose-300 text-xs text-center px-4">
             <p className="font-semibold">{searchError}</p>
           </div>
         ) : isSearching ? (
-          <div className="h-64 flex flex-col items-center justify-center gap-2.5 text-zinc-400 text-xs">
+          <div className="h-64 flex flex-col items-center justify-center gap-2.5 text-text-muted text-xs">
             <RefreshCw className="w-7 h-7 animate-spin text-violet-400" />
             <span>{t('aiSimilar.searching')}</span>
           </div>
         ) : matches.length === 0 ? (
-          <div className="h-64 flex flex-col items-center justify-center gap-2.5 text-zinc-400 text-sm text-center px-4">
+          <div className="h-64 flex flex-col items-center justify-center gap-2.5 text-text-muted text-sm text-center px-4">
             <Sparkles className="w-8 h-8 text-violet-400/70" />
-            <p className="font-semibold text-zinc-300">
+            <p className="font-semibold text-text-secondary">
               {t('aiSimilar.emptyHeading', { percent: Math.round(threshold * 100) })}
             </p>
-            <p className="text-xs text-zinc-500 max-w-md">
+            <p className="text-xs text-text-muted max-w-md">
               {unembeddedCount > 0
                 ? t('aiSimilar.emptyHintUnembedded', {
                     count: formatNumber(unembeddedCount, locale),
@@ -596,15 +596,15 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
               const simPercent = +(item.similarity * 100).toFixed(1);
               const badgeColor =
                 simPercent >= 84
-                  ? 'bg-emerald-500/90 text-zinc-950 border-emerald-300/60'
+                  ? 'bg-emerald-500/90 text-slate-975 border-emerald-300/60'
                   : simPercent >= 72
                   ? 'bg-violet-500/90 text-white border-violet-300/50'
-                  : 'bg-zinc-900/90 text-violet-200 border-violet-500/40';
+                  : 'bg-bg-surface/90 text-violet-200 border-violet-500/40';
 
               return (
                 <div
                   key={item.id}
-                  className="group bg-[#1b1b22] border border-zinc-800/90 hover:border-violet-500/60 rounded-xl overflow-hidden flex flex-col transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-sm hover:shadow-lg hover:shadow-violet-950/20"
+                  className="group bg-bg-surface border border-border-default hover:border-violet-500/60 rounded-xl overflow-hidden flex flex-col transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-sm hover:shadow-lg hover:shadow-violet-950/20"
                 >
                   {/* Thumbnail Stage */}
                   <button
@@ -626,7 +626,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
 
                     {/* Similarity Score Pill */}
                     <span
-                      className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[11px] font-mono font-extrabold border shadow-sm ${badgeColor}`}
+                      className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums-ui font-extrabold border shadow-sm ${badgeColor}`}
                     >
                       {simPercent.toFixed(1)}%
                     </span>
@@ -639,7 +639,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                     )}
 
                     {/* Resolution Overlay */}
-                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-zinc-300 border border-zinc-700/50">
+                    <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono tabular-nums-ui text-text-secondary border border-border-default/60">
                       {item.width}×{item.height}
                     </span>
 
@@ -652,7 +652,7 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                   {/* Card Footer: Filename, Tags & Pivot Search Button */}
                   <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
                     <div className="space-y-1.5 min-w-0">
-                      <div className="text-[11px] font-medium text-zinc-200 truncate" title={item.filename}>
+                      <div className="text-[11px] font-medium text-text-primary truncate" title={item.filename}>
                         {item.filename}
                       </div>
                       {item.tags && item.tags.length > 0 ? (
@@ -670,18 +670,18 @@ export const AiSimilarModal: React.FC<AiSimilarModalProps> = ({
                             </span>
                           ))}
                           {item.tags.length > 4 && (
-                            <span className="text-[9px] text-zinc-500">+{item.tags.length - 4}</span>
+                            <span className="text-[9px] text-text-muted tabular-nums-ui">+{item.tags.length - 4}</span>
                           )}
                         </div>
                       ) : (
-                        <div className="text-[10px] text-zinc-600 italic">{t('aiSimilar.noTags')}</div>
+                        <div className="text-[10px] text-text-muted italic">{t('aiSimilar.noTags')}</div>
                       )}
                     </div>
 
                     <button
                       type="button"
                       onClick={() => handlePivotToMatch(item)}
-                      className="w-full py-1 px-2 rounded-lg bg-zinc-800/80 hover:bg-violet-600/30 border border-zinc-700/70 hover:border-violet-500/50 text-zinc-300 hover:text-violet-200 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                      className="w-full py-1 px-2 rounded-lg bg-bg-raised hover:bg-violet-600/30 border border-border-default hover:border-violet-500/50 text-text-secondary hover:text-violet-200 text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                       title={t('aiSimilar.pivotBtnTitle')}
                     >
                       <Search className="w-3 h-3 text-violet-400" />

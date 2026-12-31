@@ -196,17 +196,18 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
           }}
           className={`group flex items-center justify-between gap-1 pr-2 py-1 rounded-lg text-xs transition-colors ${
             isCategoryFolder
-              ? 'text-zinc-200 hover:text-white hover:bg-[#28282e]'
+              ? 'text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover'
               : isAssigned
               ? 'bg-blue-600/25 border border-blue-500/45 text-blue-100 font-semibold shadow-xs'
               : isMatch
               ? 'bg-amber-500/15 border border-amber-500/30 text-amber-200'
-              : 'text-zinc-300 hover:text-white hover:bg-[#28282e] border border-transparent'
+              : 'text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-transparent'
           }`}
         >
           {isCategoryFolder ? (
             <button
               type="button"
+              aria-expanded={isExpanded}
               onMouseDown={handlePreventMouseFocusScroll}
               onClick={() => onToggleExpand(node.id)}
               title={t('syncTree.categoryTitle', { name: node.name })}
@@ -225,7 +226,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                   />
                 )}
               </span>
-              <span className="font-bold text-zinc-100 truncate tracking-wide text-xs">
+              <span className="font-bold text-text-primary truncate tracking-wide text-xs">
                 {node.name}
               </span>
               {node.pin_position === 'top' && (
@@ -239,7 +240,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                 </span>
               )}
               {hasChildren && (
-                <span className="text-[10px] text-zinc-400 font-mono px-1.5 rounded-full bg-zinc-800/90 border border-zinc-700/60 ml-auto shrink-0">
+                <span className="text-[10px] text-text-muted font-mono tabular-nums-ui px-1.5 rounded-full bg-bg-raised border border-border-default/80 ml-auto shrink-0">
                   {node.children.length}
                 </span>
               )}
@@ -250,6 +251,8 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                 {hasChildren ? (
                   <button
                     type="button"
+                    aria-expanded={isExpanded}
+                    aria-label={isExpanded ? t('syncTree.collapse') : t('syncTree.expand')}
                     onMouseDown={handlePreventMouseFocusScroll}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -293,7 +296,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                       <img
                         src={node.thumbnail_url}
                         alt={node.name}
-                        className="w-full h-full rounded-full object-cover bg-zinc-900"
+                        className="w-full h-full rounded-full object-cover bg-bg-sunken"
                         loading="lazy"
                       />
                     </span>
@@ -305,7 +308,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                   )}
                   <span className="truncate">#{node.name}</span>
                   {showParentHint && (
-                    <span className="text-[10px] text-zinc-500 truncate max-w-[80px] shrink-0">
+                    <span className="text-[10px] text-text-muted truncate max-w-[80px] shrink-0">
                       ({taxMeta?.immediateParentName})
                     </span>
                   )}
@@ -314,18 +317,19 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
 
               <div className="flex items-center gap-1.5 shrink-0">
                 {typeof displayCount === 'number' && (
-                  <span className="text-[10px] font-mono tabular-nums-ui text-zinc-500">
+                  <span className="text-[10px] font-mono tabular-nums-ui text-text-muted">
                     {displayCount}
                   </span>
                 )}
                 <button
                   type="button"
+                  aria-pressed={isAssigned}
                   onMouseDown={handlePreventMouseFocusScroll}
                   onClick={() => onToggleTag(node.id, isAssigned)}
                   className={`w-4 h-4 rounded flex items-center justify-center transition-colors cursor-pointer ${
                     isAssigned
-                      ? 'bg-blue-500 text-white'
-                      : 'border border-zinc-600/80 text-transparent group-hover:border-zinc-400'
+                      ? 'bg-accent-solid-hover text-white'
+                      : 'border border-border-strong text-transparent group-hover:border-text-muted'
                   }`}
                   aria-label={
                     isAssigned
@@ -348,11 +352,11 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 rounded-xl bg-[#16161b] border border-[#2a2a32] overflow-hidden">
+    <div className="flex flex-col flex-1 min-h-0 rounded-xl bg-bg-sunken border border-border-default overflow-hidden">
       {/* 固定ヘッダー（検索・全開/全閉） */}
-      <div className="px-2.5 py-2 border-b border-[#26262e] space-y-1.5 shrink-0 bg-[#19191f]">
+      <div className="px-2.5 py-2 border-b border-border-subtle space-y-1.5 shrink-0 bg-bg-surface">
         <div className="flex items-center justify-between gap-1.5 min-w-0">
-          <span className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5 min-w-0">
+          <span className="text-[11px] font-semibold text-text-secondary flex items-center gap-1.5 min-w-0">
             <TagIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" />
             <span className="truncate">{t('syncTree.heading')}</span>
           </span>
@@ -371,12 +375,13 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
             {onCreateTag && (
               <button
                 type="button"
+                aria-expanded={showCreateForm}
                 onClick={() => setShowCreateForm((v) => !v)}
                 title={t('syncTree.newTagTitle')}
                 className={`px-1.5 py-0.5 rounded text-[10px] flex items-center gap-0.5 transition-colors border cursor-pointer ${
                   showCreateForm
                     ? 'bg-blue-600/30 border-blue-500/60 text-blue-200'
-                    : 'text-blue-400 hover:text-blue-300 hover:bg-[#28282e] border-zinc-700/60'
+                    : 'text-blue-400 hover:text-blue-300 hover:bg-bg-surface-hover border-border-default/80'
                 }`}
               >
                 <Plus className="w-3 h-3" />
@@ -385,6 +390,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
             )}
             <button
               type="button"
+              aria-expanded={expandedIds.size > 0}
               onClick={() => {
                 if (expandedIds.size > 0) {
                   onCollapseAll();
@@ -397,7 +403,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                   ? t('syncTree.collapseAllTitle')
                   : t('syncTree.expandAllTitle')
               }
-              className="px-1.5 py-0.5 rounded text-[10px] text-zinc-400 hover:text-zinc-100 hover:bg-[#28282e] transition-colors border border-zinc-700/60 cursor-pointer"
+              className="px-1.5 py-0.5 rounded text-[10px] text-text-muted hover:text-text-primary hover:bg-bg-surface-hover transition-colors border border-border-default/80 cursor-pointer"
             >
               {expandedIds.size > 0 ? t('syncTree.collapseAll') : t('syncTree.expandAll')}
             </button>
@@ -423,20 +429,22 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                 setIsCreating(false);
               }
             }}
-            className="p-2 rounded-lg bg-[#141418] border border-blue-500/30 space-y-1.5"
+            className="p-2 rounded-lg bg-bg-canvas border border-blue-500/30 space-y-1.5"
           >
             <input
               type="text"
               value={newTagName}
               onChange={(e) => setNewTagName(e.target.value)}
               placeholder={t('syncTree.newTagPlaceholder')}
+              aria-label={t('syncTree.newTagPlaceholder')}
               autoFocus
-              className="w-full px-2 py-1 text-xs rounded bg-[#222229] border border-[#32323c] text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+              className="w-full px-2 py-1 text-xs rounded bg-bg-raised border border-border-input text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid-hover"
             />
             <select
               value={newTagParentId}
+              aria-label={t('syncTree.noParentRoot')}
               onChange={(e) => setNewTagParentId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full px-2 py-1 text-[11px] rounded bg-[#222229] border border-[#32323c] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+              className="w-full px-2 py-1 text-[11px] rounded bg-bg-raised border border-border-input text-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid-hover"
             >
               <option value="">{t('syncTree.noParentRoot')}</option>
               {tags.map((t) => (
@@ -451,6 +459,8 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                   <button
                     key={c.hex}
                     type="button"
+                    aria-label={getTagColorName(c, locale)}
+                    aria-pressed={newTagColor === c.hex}
                     onClick={() => setNewTagColor(c.hex)}
                     className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
                       newTagColor === c.hex ? 'ring-2 ring-white scale-110' : 'opacity-75 hover:opacity-100'
@@ -464,14 +474,14 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowCreateForm(false)}
-                  className="px-2 py-0.5 rounded text-[10px] bg-zinc-800 text-zinc-300 hover:bg-zinc-700 cursor-pointer"
+                  className="px-2 py-0.5 rounded text-[10px] bg-bg-raised text-text-secondary hover:bg-bg-raised-hover cursor-pointer"
                 >
                   {t('syncTree.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={isCreating || !newTagName.trim()}
-                  className="px-2 py-0.5 rounded text-[10px] bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                  className="px-2 py-0.5 rounded text-[10px] bg-accent-solid hover:bg-accent-solid-hover text-white font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   {t('syncTree.create')}
                 </button>
@@ -481,7 +491,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
         )}
 
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-text-muted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={searchInputRef}
             type="text"
@@ -494,13 +504,15 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
               }
             }}
             placeholder={t('syncTree.searchPlaceholder')}
-            className="w-full pl-7 pr-6 py-1 text-xs rounded-md bg-[#222229] border border-[#32323c] text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+            aria-label={t('syncTree.searchPlaceholder')}
+            className="w-full pl-7 pr-6 py-1 text-xs rounded-md bg-bg-raised border border-border-input text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid-hover"
           />
           {search && (
             <button
               type="button"
+              aria-label={t('syncTree.clearSearch')}
               onClick={() => setSearch('')}
-              className="p-0.5 text-zinc-400 hover:text-white absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+              className="p-0.5 text-text-muted hover:text-text-primary absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
               title={t('syncTree.clearSearch')}
             >
               <X className="w-3 h-3" />
@@ -521,7 +533,7 @@ export const LightboxSyncTagTree: React.FC<LightboxSyncTagTreeProps> = ({
         {tagTree.length > 0 ? (
           tagTree.map((node) => renderNode(node))
         ) : (
-          <div className="text-xs text-zinc-500 text-center py-4">
+          <div className="text-xs text-text-muted text-center py-4">
             {t('syncTree.empty')}
           </div>
         )}

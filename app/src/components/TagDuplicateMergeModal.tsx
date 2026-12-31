@@ -174,8 +174,8 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
             isSelected
               ? 'bg-emerald-600 text-white font-semibold shadow-xs'
               : isSourceTag
-              ? 'opacity-35 cursor-not-allowed text-zinc-500 bg-[#141418]'
-              : 'hover:bg-[#202026] text-zinc-300 cursor-pointer'
+              ? 'opacity-35 cursor-not-allowed text-text-muted bg-bg-sunken'
+              : 'hover:bg-bg-surface-hover text-text-secondary cursor-pointer'
           }`}
           title={isSourceTag ? t('dupMerge.cannotPickSource') : undefined}
         >
@@ -188,7 +188,9 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                   e.stopPropagation();
                   toggleTargetTreeExpand(node.id);
                 }}
-                className="w-4 h-4 flex items-center justify-center rounded hover:bg-white/10 text-zinc-400 hover:text-zinc-200 shrink-0"
+                aria-expanded={isExpanded}
+                aria-label={isExpanded ? t('tagRow.collapseChildren') : t('tagRow.expandChildren')}
+                className="w-4 h-4 flex items-center justify-center rounded hover:bg-white/10 text-text-muted hover:text-text-primary shrink-0 cursor-pointer"
               >
                 {isExpanded ? (
                   <ChevronDown className="w-3.5 h-3.5" />
@@ -220,8 +222,8 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
 
           {/* Media Count Badge */}
           <span
-            className={`text-[10px] font-mono shrink-0 ml-1 ${
-              isSelected ? 'text-emerald-100' : 'text-zinc-500'
+            className={`text-[10px] font-mono tabular-nums-ui shrink-0 ml-1 ${
+              isSelected ? 'text-emerald-100' : 'text-text-muted'
             }`}
           >
             {t('tagRow.itemCount', { count: node.recursive_count ?? node.count ?? 0 })}
@@ -260,6 +262,19 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
       }
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -371,26 +386,31 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-150"
-      onClick={onClose}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
     >
       <div
-        className="w-full max-w-5xl h-[92vh] max-h-[820px] bg-[#16161a] border border-[#2e2e34] rounded-2xl shadow-2xl flex flex-col overflow-hidden text-zinc-200"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tag-duplicate-merge-title"
+        className="w-full max-w-5xl h-[92vh] max-h-[820px] bg-bg-surface border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden text-text-primary"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[#2e2e34] bg-[#1a1a1f] flex items-center justify-between shrink-0">
+        <div className="px-5 py-3.5 border-b border-border-default bg-bg-sunken flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-purple-600/20 text-purple-400 border border-purple-500/30">
               <Merge className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <h3 id="tag-duplicate-merge-title" className="text-sm font-bold text-text-primary flex items-center gap-2">
                 {t('dupMerge.title')}
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums-ui font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
                   {t('dupMerge.detectedBadge', { count: duplicateGroups.length })}
                 </span>
               </h3>
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-[11px] text-text-muted">
                 {t('dupMerge.subtitle')}
               </p>
             </div>
@@ -398,7 +418,8 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+            aria-label={t('common.close')}
+            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-raised transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -415,31 +436,32 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
         {/* Main 2-Pane Body */}
         <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
           {/* LEFT COLUMN: Duplicate Groups & Sub-tag Selection (w-7/12) */}
-          <div className="flex-1 md:w-7/12 flex flex-col border-b md:border-b-0 md:border-r border-[#2e2e34] min-h-0 bg-[#131316]">
+          <div className="flex-1 md:w-7/12 flex flex-col border-b md:border-b-0 md:border-r border-border-default min-h-0 bg-bg-sunken">
             {/* Left Top: Group Selection Tabs */}
-            <div className="p-3 border-b border-[#242429] bg-[#18181d] flex flex-col gap-2 shrink-0">
+            <div className="p-3 border-b border-border-subtle bg-bg-surface flex flex-col gap-2 shrink-0">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
+                <span className="text-xs font-bold text-text-secondary flex items-center gap-1.5 tabular-nums-ui">
                   <Layers className="w-3.5 h-3.5 text-blue-400" />
                   {t('dupMerge.groupsHeading', { count: filteredGroups.length })}
                 </span>
-                <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer select-none ml-auto mr-2">
+                <label className="flex items-center gap-1.5 text-[11px] text-text-secondary cursor-pointer select-none ml-auto mr-2">
                   <input
                     type="checkbox"
                     checked={excludeCategoryHeaders}
                     onChange={(e) => setExcludeCategoryHeaders(e.target.checked)}
-                    className="rounded border-zinc-600 accent-purple-500 cursor-pointer"
+                    className="rounded border-border-strong accent-purple-500 cursor-pointer"
                   />
                   <span>{t('dupMerge.excludeCategories')}</span>
                 </label>
                 <div className="relative w-44">
-                  <Search className="w-3 h-3 text-zinc-400 absolute left-2.5 top-2" />
+                  <Search className="w-3 h-3 text-text-muted absolute left-2.5 top-2" />
                   <input
                     type="text"
                     value={groupSearch}
                     onChange={(e) => setGroupSearch(e.target.value)}
                     placeholder={t('dupMerge.groupSearch')}
-                    className="w-full pl-7 pr-2 py-1 text-xs rounded-lg bg-[#121214] border border-[#2e2e34] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500 placeholder-zinc-500"
+                    aria-label={t('dupMerge.groupSearch')}
+                    className="w-full pl-7 pr-2 py-1 text-xs rounded-lg bg-bg-canvas border border-border-default text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid placeholder:text-text-muted"
                   />
                 </div>
               </div>
@@ -447,7 +469,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               {/* Duplicate Group Chips */}
               <div className="flex items-center gap-1.5 overflow-x-auto py-1 no-scrollbar min-h-[38px]">
                 {filteredGroups.length === 0 ? (
-                  <span className="text-xs text-zinc-500 italic py-1">{t('dupMerge.noDuplicates')}</span>
+                  <span className="text-xs text-text-muted italic py-1">{t('dupMerge.noDuplicates')}</span>
                 ) : (
                   filteredGroups.map((g) => {
                     const isSelected = activeGroup?.name.toLowerCase() === g.name.toLowerCase();
@@ -456,16 +478,17 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                         key={g.name}
                         type="button"
                         onClick={() => setActiveGroupName(g.name)}
+                        aria-pressed={isSelected}
                         className={`px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                           isSelected
                             ? 'bg-purple-600 text-white shadow-md font-bold'
-                            : 'bg-[#202025] hover:bg-[#282830] text-zinc-300 border border-[#2e2e34]'
+                            : 'bg-bg-raised hover:bg-bg-raised-hover text-text-secondary border border-border-default'
                         }`}
                       >
                         <span>#{g.name}</span>
                         <span
-                          className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                            isSelected ? 'bg-purple-800 text-purple-200' : 'bg-black/40 text-zinc-400'
+                          className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums-ui ${
+                            isSelected ? 'bg-purple-800 text-purple-200' : 'bg-black/40 text-text-muted'
                           }`}
                         >
                           {t('dupMerge.dupCountChip', { count: g.tags.length })}
@@ -479,8 +502,8 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
 
             {/* Left Middle: Selected Group Tags with Checkboxes */}
             <div className="flex-1 flex flex-col min-h-0 p-3 space-y-2">
-              <div className="flex items-center justify-between shrink-0 pb-1 border-b border-[#242429]">
-                <div className="text-xs text-zinc-400">
+              <div className="flex items-center justify-between shrink-0 pb-1 border-b border-border-subtle">
+                <div className="text-xs text-text-muted tabular-nums-ui">
                   {t('dupMerge.groupDetailPrefix', {
                     name: activeGroup?.name || '',
                     count: activeGroup?.tags.length || 0,
@@ -490,15 +513,15 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                   <button
                     type="button"
                     onClick={handleSelectAllInGroup}
-                    className="text-[11px] text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
+                    className="text-[11px] text-accent-text hover:text-text-primary font-medium cursor-pointer"
                   >
                     {t('dupMerge.selectAll')}
                   </button>
-                  <span className="text-zinc-600">|</span>
+                  <span className="text-text-muted">|</span>
                   <button
                     type="button"
                     onClick={handleDeselectAllInGroup}
-                    className="text-[11px] text-zinc-400 hover:text-zinc-300 font-medium cursor-pointer"
+                    className="text-[11px] text-text-muted hover:text-text-secondary font-medium cursor-pointer"
                   >
                     {t('dupMerge.deselectAll')}
                   </button>
@@ -518,14 +541,16 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                       onClick={() => handleToggleSourceTag(tagItem.id)}
                       className={`p-2 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
                         isChecked
-                          ? 'bg-purple-950/30 border-purple-500/50 text-white'
-                          : 'bg-[#18181c] border-[#26262c] text-zinc-400 hover:bg-[#202026] hover:text-zinc-200'
+                          ? 'bg-purple-950/30 border-purple-500/50 text-text-primary'
+                          : 'bg-bg-surface border-border-subtle text-text-muted hover:bg-bg-surface-hover hover:text-text-primary'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <button
                           type="button"
-                          className="text-purple-400 shrink-0"
+                          aria-pressed={isChecked}
+                          aria-label={path}
+                          className="text-purple-400 shrink-0 cursor-pointer"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleToggleSourceTag(tagItem.id);
@@ -534,7 +559,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                           {isChecked ? (
                             <CheckSquare className="w-4 h-4 fill-purple-600 text-white" />
                           ) : (
-                            <Square className="w-4 h-4 text-zinc-500" />
+                            <Square className="w-4 h-4 text-text-muted" />
                           )}
                         </button>
                         <span
@@ -542,7 +567,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                           style={{ backgroundColor: tagItem.color || '#3b82f6' }}
                         />
                         <div className="min-w-0 flex-1 truncate">
-                          <div className="text-xs font-semibold truncate text-zinc-100 flex items-center gap-1.5">
+                          <div className="text-xs font-semibold truncate text-text-primary flex items-center gap-1.5">
                             <span className="truncate">#{tagItem.name}</span>
                             {Boolean(tagItem.is_category) && (
                               <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-200 border border-sky-400/35 shrink-0">
@@ -550,14 +575,14 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] text-zinc-400 truncate font-mono">
+                          <div className="text-[10px] text-text-muted truncate font-mono">
                             {path}
                           </div>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[11px] font-mono text-zinc-300 px-2 py-0.5 rounded-md bg-[#121214] border border-[#2e2e34]">
+                        <span className="text-[11px] font-mono tabular-nums-ui text-text-secondary px-2 py-0.5 rounded-md bg-bg-canvas border border-border-default">
                           {t('tagRow.itemCount', { count: mediaCount })}
                         </span>
                       </div>
@@ -569,10 +594,10 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
           </div>
 
           {/* RIGHT COLUMN: Target Tag Selector & Execution Summary (w-5/12) */}
-          <div className="flex-1 md:w-5/12 flex flex-col min-h-0 bg-[#16161a] p-4 space-y-4">
+          <div className="flex-1 md:w-5/12 flex flex-col min-h-0 bg-bg-surface p-4 space-y-4">
             {/* Step 1: Destination Tag Selection */}
             <div className="space-y-2 flex-1 flex flex-col min-h-0">
-              <label className="text-xs font-bold text-zinc-200 flex items-center justify-between">
+              <label className="text-xs font-bold text-text-primary flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-emerald-400" />
                   {t('dupMerge.targetHeading')}
@@ -593,7 +618,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                       style={{ backgroundColor: targetTag.color || '#10b981' }}
                     />
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
+                      <div className="text-xs font-bold text-text-primary truncate">
                         #{targetTag.name}
                       </div>
                       <div className="text-[10px] text-emerald-300/80 truncate font-mono">
@@ -604,14 +629,15 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setTargetTagId(null)}
-                    className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 text-xs shrink-0 cursor-pointer"
+                    aria-label={t('dupMerge.changeTitle')}
+                    className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-raised text-xs shrink-0 cursor-pointer"
                     title={t('dupMerge.changeTitle')}
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
               ) : (
-                <div className="p-2.5 rounded-xl bg-[#1c1c22] border border-dashed border-zinc-700 text-center text-xs text-zinc-400 shrink-0">
+                <div className="p-2.5 rounded-xl bg-bg-sunken border border-dashed border-border-default text-center text-xs text-text-muted shrink-0">
                   {t('dupMerge.targetEmpty')}
                 </div>
               )}
@@ -619,19 +645,21 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               {/* Search target & Tree Controls */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5" />
+                  <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-2.5" />
                   <input
                     type="text"
                     value={targetSearch}
                     onChange={(e) => setTargetSearch(e.target.value)}
                     placeholder={t('dupMerge.targetSearch')}
-                    className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-[#121214] border border-[#2e2e34] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-emerald-500 placeholder-zinc-500"
+                    aria-label={t('dupMerge.targetSearch')}
+                    className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-bg-canvas border border-border-default text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-emerald-500 placeholder:text-text-muted"
                   />
                   {targetSearch && (
                     <button
                       type="button"
                       onClick={() => setTargetSearch('')}
-                      className="absolute right-2 top-2 p-0.5 text-zinc-400 hover:text-white rounded cursor-pointer"
+                      aria-label={t('common.clear')}
+                      className="absolute right-2 top-2 p-0.5 text-text-muted hover:text-text-primary rounded cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -642,7 +670,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                     <button
                       type="button"
                       onClick={expandAllTargetTree}
-                      className="px-2 py-1.5 rounded-lg bg-[#202026] hover:bg-[#282830] text-[10px] text-zinc-300 hover:text-white border border-[#2e2e34] cursor-pointer whitespace-nowrap transition-colors"
+                      className="px-2 py-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-[10px] text-text-secondary hover:text-text-primary border border-border-default cursor-pointer whitespace-nowrap transition-colors"
                       title={t('dupMerge.expandAllTitle')}
                     >
                       {t('dupMerge.expandAll')}
@@ -650,7 +678,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                     <button
                       type="button"
                       onClick={collapseAllTargetTree}
-                      className="px-2 py-1.5 rounded-lg bg-[#202026] hover:bg-[#282830] text-[10px] text-zinc-300 hover:text-white border border-[#2e2e34] cursor-pointer whitespace-nowrap transition-colors"
+                      className="px-2 py-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-[10px] text-text-secondary hover:text-text-primary border border-border-default cursor-pointer whitespace-nowrap transition-colors"
                       title={t('dupMerge.collapseAllTitle')}
                     >
                       {t('dupMerge.collapseAll')}
@@ -660,7 +688,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
               </div>
 
               {/* Target candidates: Tree or Flat Search Results */}
-              <div className="flex-1 overflow-y-auto overscroll-y-contain space-y-0.5 border border-[#242429] rounded-xl p-1.5 bg-[#121214] custom-scrollbar">
+              <div className="flex-1 overflow-y-auto overscroll-y-contain space-y-0.5 border border-border-subtle rounded-xl p-1.5 bg-bg-canvas custom-scrollbar">
                 {targetSearch.trim() ? (
                   filteredTargetTags.length > 0 ? (
                     filteredTargetTags.map((tagItem) => {
@@ -672,10 +700,11 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                           key={tagItem.id}
                           type="button"
                           onClick={() => setTargetTagId(tagItem.id)}
+                          aria-pressed={isSelected}
                           className={`w-full p-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             isSelected
                               ? 'bg-emerald-600 text-white font-semibold shadow-xs'
-                              : 'hover:bg-[#202026] text-zinc-300'
+                              : 'hover:bg-bg-surface-hover text-text-secondary'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -685,19 +714,19 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                             />
                             <div className="truncate">
                               <span className="font-bold">#{tagItem.name}</span>
-                              <span className="text-[10px] text-zinc-500 ml-1.5 font-mono">
+                              <span className="text-[10px] text-text-muted ml-1.5 font-mono">
                                 ({path})
                               </span>
                             </div>
                           </div>
-                          <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                          <span className="text-[10px] font-mono tabular-nums-ui text-text-muted shrink-0">
                             {t('tagRow.itemCount', { count: tagItem.recursive_count ?? tagItem.count ?? 0 })}
                           </span>
                         </button>
                       );
                     })
                   ) : (
-                    <div className="p-4 text-center text-xs text-zinc-500">
+                    <div className="p-4 text-center text-xs text-text-muted">
                       {t('dupMerge.noTargetMatch')}
                     </div>
                   )
@@ -705,7 +734,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                   targetTree.length > 0 ? (
                     targetTree.map((node) => renderTargetTreeNode(node))
                   ) : (
-                    <div className="p-4 text-center text-xs text-zinc-500">
+                    <div className="p-4 text-center text-xs text-text-muted">
                       {t('dupMerge.noTags')}
                     </div>
                   )
@@ -719,7 +748,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                     <Check className="w-3 h-3 text-emerald-400" />
                     {t('dupMerge.confirmedPath')}
                   </div>
-                  <div className="text-zinc-200 font-mono text-[11px] truncate" title={tagPathMap.get(targetTag.id) || targetTag.name}>
+                  <div className="text-text-primary font-mono text-[11px] truncate" title={tagPathMap.get(targetTag.id) || targetTag.name}>
                     {tagPathMap.get(targetTag.id) || targetTag.name}
                   </div>
                 </div>
@@ -727,7 +756,7 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
             </div>
 
             {/* Step 2: Safety Reparenting Option */}
-            <div className="p-3 rounded-xl bg-[#1b1b22] border border-[#2a2a34] space-y-2 shrink-0">
+            <div className="p-3 rounded-xl bg-bg-raised border border-border-subtle space-y-2 shrink-0">
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -736,11 +765,11 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
                   className="mt-0.5 rounded text-emerald-600 focus:ring-0 cursor-pointer"
                 />
                 <div className="text-xs">
-                  <div className="font-bold text-white flex items-center gap-1.5">
+                  <div className="font-bold text-text-primary flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                     {t('dupMerge.promoteTitle')}
                   </div>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                  <p className="text-[11px] text-text-muted mt-0.5">
                     {t('dupMerge.promoteDesc')}
                   </p>
                 </div>
@@ -748,21 +777,21 @@ export const TagDuplicateMergeModal: React.FC<TagDuplicateMergeModalProps> = ({
             </div>
 
             {/* Step 3: Execution Summary & Button */}
-            <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#1a1a24] to-[#14141c] border border-purple-500/30 space-y-3 shrink-0">
+            <div className="p-3.5 rounded-xl bg-gradient-to-br from-bg-raised to-bg-sunken border border-purple-500/30 space-y-3 shrink-0">
               <div className="text-xs space-y-1">
-                <div className="flex items-center justify-between text-zinc-300">
+                <div className="flex items-center justify-between text-text-secondary">
                   <span>{t('dupMerge.summarySources')}</span>
-                  <span className="font-bold text-white font-mono text-sm">
+                  <span className="font-bold text-text-primary font-mono tabular-nums-ui text-sm">
                     {t('dupMerge.summarySourcesVal', { count: selectedSourceTagIds.size })}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-zinc-300">
+                <div className="flex items-center justify-between text-text-secondary">
                   <span>{t('dupMerge.summaryMedia')}</span>
-                  <span className="font-bold text-purple-300 font-mono text-sm">
+                  <span className="font-bold text-purple-300 font-mono tabular-nums-ui text-sm">
                     {t('dupMerge.summaryMediaVal', { count: selectedMediaCount })}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-zinc-300">
+                <div className="flex items-center justify-between text-text-secondary">
                   <span>{t('dupMerge.summaryTarget')}</span>
                   <span className="font-bold text-emerald-400 truncate max-w-[180px]">
                     {targetTag ? `#${targetTag.name}` : t('dupMerge.unselected')}

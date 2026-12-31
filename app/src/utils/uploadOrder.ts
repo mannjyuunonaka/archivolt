@@ -86,13 +86,24 @@ export function writeStoredUploadOrderPrefs(prefs: UploadOrderPreferences): void
 const MIN_VALID_TIMESTAMP_MS = Date.UTC(1975, 0, 1);
 
 export function compareFilenamesNatural(a: string, b: string, locale?: string): number {
-  const primary = a.localeCompare(b, locale || undefined, {
-    numeric: true,
-    sensitivity: 'base',
-  });
-  if (primary !== 0) return primary;
-  const secondary = a.localeCompare(b, locale || undefined, { numeric: true });
-  if (secondary !== 0) return secondary;
+  const safeLocale = locale || undefined;
+  try {
+    const primary = a.localeCompare(b, safeLocale, {
+      numeric: true,
+      sensitivity: 'base',
+    });
+    if (primary !== 0) return primary;
+    const secondary = a.localeCompare(b, safeLocale, { numeric: true });
+    if (secondary !== 0) return secondary;
+  } catch {
+    const primary = a.localeCompare(b, undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    });
+    if (primary !== 0) return primary;
+    const secondary = a.localeCompare(b, undefined, { numeric: true });
+    if (secondary !== 0) return secondary;
+  }
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
@@ -199,19 +210,26 @@ export function prepareUploadBatch<T extends UploadOrderFileLike>(
   }
 
   const rawMs = ordered.map(getValidFileLastModifiedMs);
-  const validMs = rawMs.filter((m): m is number => m !== null);
-  const safeNow = Math.floor(nowMs);
+  let minValidMs: number | null = null;
+  let maxValidMs: number | null = null;
+  for (let i = 0; i < rawMs.length; i++) {
+    const ms = rawMs[i];
+    if (ms === null) continue;
+    if (minValidMs === null || ms < minValidMs) minValidMs = ms;
+    if (maxValidMs === null || ms > maxValidMs) maxValidMs = ms;
+  }
+  const safeNow = Number.isFinite(nowMs) ? Math.floor(nowMs) : Date.now();
   const effective = new Array<number>(ordered.length);
 
-  if (timestampDirection === 'asc') {
+  if (timestampDirection !== 'desc') {
     const fallbackBase =
-      validMs.length > 0 ? Math.min(...validMs) : safeNow - (ordered.length - 1);
+      minValidMs !== null ? minValidMs : safeNow - (ordered.length - 1);
     effective[0] = rawMs[0] ?? fallbackBase;
     for (let i = 1; i < ordered.length; i++) {
       const cand = rawMs[i];
       effective[i] = cand !== null ? Math.max(cand, effective[i - 1] + 1) : effective[i - 1] + 1;
     }
-    const maxRaw = validMs.length > 0 ? Math.max(...validMs) : safeNow;
+    const maxRaw = maxValidMs !== null ? maxValidMs : safeNow;
     const ceiling = Math.max(safeNow, maxRaw);
     const overflow = effective[ordered.length - 1] - ceiling;
     if (overflow > 0) {
@@ -236,7 +254,7 @@ export function prepareUploadBatch<T extends UploadOrderFileLike>(
         effective[i] = Math.min(rawMs[i]!, effective[i - 1] - 1);
       }
     } else {
-      const anchor = validMs.length > 0 ? Math.max(...validMs) : safeNow;
+      const anchor = maxValidMs !== null ? maxValidMs : safeNow;
       for (let i = 0; i < ordered.length; i++) {
         effective[i] = anchor - i;
       }

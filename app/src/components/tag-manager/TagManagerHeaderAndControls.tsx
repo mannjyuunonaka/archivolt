@@ -151,16 +151,16 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
   return (
     <>
       {/* ページタイトル ＆ メディア一覧へ戻る */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-[#242429]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-border-subtle">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-blue-600/20 text-blue-400 border border-blue-500/30">
+          <div className="p-2.5 rounded-xl bg-accent-subtle text-accent-text border border-accent-border">
             <FolderTree className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-text-primary flex items-center gap-2">
               {t('tagMgr.title')}
             </h2>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-text-muted">
               {t('tagMgr.subtitle')}
             </p>
           </div>
@@ -171,12 +171,12 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
             <button
               type="button"
               onClick={() => void onUndo()}
-              className="px-3 py-1.5 rounded-xl bg-[#202024] hover:bg-[#28282e] border border-[#2e2e34] text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1.5 transition-colors"
+              className="px-3 py-1.5 rounded-xl bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-xs font-semibold text-text-secondary hover:text-text-primary flex items-center gap-1.5 transition-colors cursor-pointer"
               title={t('tagMgr.undoTitle')}
             >
-              <RotateCcw className="w-3.5 h-3.5 text-blue-400" />
+              <RotateCcw className="w-3.5 h-3.5 text-accent-text" />
               <span>{t('tagMgr.undo')}</span>
-              <kbd className="hidden sm:inline px-1 py-0.2 rounded bg-black/40 text-[10px] text-zinc-400 border border-zinc-700">
+              <kbd className="hidden sm:inline px-1 py-0.2 rounded bg-black/40 text-[10px] text-text-muted border border-border-default">
                 Ctrl+Z
               </kbd>
             </button>
@@ -195,7 +195,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
           <button
             type="button"
             onClick={onBackToGallery}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow flex items-center gap-1.5"
+            className="px-4 py-2 rounded-xl bg-accent-solid hover:bg-accent-solid-hover text-white text-xs font-bold shadow flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <span>{t('tagMgr.backToGallery')}</span>
           </button>
@@ -206,26 +206,26 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
         {/* サマリー */}
         <div className="lg:col-span-5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
-          <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34]">
-            <div className="text-[11px] text-zinc-400">{t('tagMgr.statTotal')}</div>
-            <div className="text-xl font-bold text-white font-mono mt-0.5">{tags.length}</div>
+          <div className="p-3 rounded-xl bg-bg-surface border border-border-default">
+            <div className="text-[11px] text-text-muted">{t('tagMgr.statTotal')}</div>
+            <div className="text-xl font-bold text-text-primary font-mono tabular-nums-ui mt-0.5">{tags.length}</div>
           </div>
-          <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34]">
-            <div className="text-[11px] text-zinc-400">{t('tagMgr.statRoot')}</div>
-            <div className="text-xl font-bold text-blue-400 font-mono mt-0.5">
+          <div className="p-3 rounded-xl bg-bg-surface border border-border-default">
+            <div className="text-[11px] text-text-muted">{t('tagMgr.statRoot')}</div>
+            <div className="text-xl font-bold text-accent-text font-mono tabular-nums-ui mt-0.5">
               {tags.filter((tagItem) => tagItem.parent_id === null).length}
             </div>
           </div>
-          <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34]">
-            <div className="text-[11px] text-zinc-400">{t('tagMgr.statPinned')}</div>
-            <div className="text-xl font-bold text-amber-400 font-mono mt-0.5">
+          <div className="p-3 rounded-xl bg-bg-surface border border-border-default">
+            <div className="text-[11px] text-text-muted">{t('tagMgr.statPinned')}</div>
+            <div className="text-xl font-bold text-amber-400 font-mono tabular-nums-ui mt-0.5">
               {tags.filter((tagItem) => tagItem.is_pinned === 1).length}
             </div>
           </div>
-          <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34] flex flex-col justify-between">
-            <div className="text-[11px] text-zinc-400">{t('tagMgr.statUnused')}</div>
+          <div className="p-3 rounded-xl bg-bg-surface border border-border-default flex flex-col justify-between">
+            <div className="text-[11px] text-text-muted">{t('tagMgr.statUnused')}</div>
             <div className="flex items-center justify-between mt-0.5">
-              <span className="text-xl font-bold text-zinc-300 font-mono">{unusedTags.length}</span>
+              <span className="text-xl font-bold text-text-secondary font-mono tabular-nums-ui">{unusedTags.length}</span>
               {unusedTags.length > 0 && (
                 <button
                   type="button"
@@ -248,10 +248,10 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
         {/* クイック作成カード（検索付き親選択で1300個のタグでも超高速） */}
         <form
           onSubmit={handleSubmitCreate}
-          className="lg:col-span-7 p-3.5 rounded-xl bg-[#18181b] border border-[#2e2e34] flex flex-col justify-between gap-2.5"
+          className="lg:col-span-7 p-3.5 rounded-xl bg-bg-surface border border-border-default flex flex-col justify-between gap-2.5"
         >
-          <div className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
-            <Plus className="w-4 h-4 text-blue-400" />
+          <div className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+            <Plus className="w-4 h-4 text-accent-text" />
             {t('tagMgr.createHeading')}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -260,7 +260,8 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               value={newTagName}
               onChange={(e) => setNewTagName(e.target.value)}
               placeholder={t('tagMgr.newNamePlaceholder')}
-              className="sm:col-span-5 px-3 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+              aria-label={t('tagMgr.newNamePlaceholder')}
+              className="sm:col-span-5 px-3 py-1.5 rounded-lg bg-bg-sunken border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid"
             />
             <div className="sm:col-span-4 relative">
               <select
@@ -268,7 +269,8 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                 onChange={(e) =>
                   setNewTagParentId(e.target.value === '' ? null : Number(e.target.value))
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-xs text-zinc-200"
+                aria-label={t('tagMgr.noParentRoot')}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-bg-sunken border border-border-default text-xs text-text-primary"
               >
                 <option value="">{t('tagMgr.noParentRoot')}</option>
                 {candidateParentsForNewTag.map((tagItem) => (
@@ -280,23 +282,26 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
             </div>
             <button
               type="submit"
-              className="sm:col-span-3 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow"
+              className="sm:col-span-3 py-1.5 px-3 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-white text-xs font-bold shadow transition-colors cursor-pointer"
             >
               {t('tagMgr.addTagButton')}
             </button>
           </div>
           <div className="flex items-center justify-between flex-wrap gap-2 pt-0.5">
             <div className="flex items-center gap-2 pt-1">
-              <span className="text-[11px] text-zinc-400 shrink-0">{t('tagMgr.colorLabel')}</span>
+              <span className="text-[11px] text-text-muted shrink-0">{t('tagMgr.colorLabel')}</span>
               <div className="flex flex-wrap items-center gap-1.5 max-w-md">
                 {PRESET_TAG_COLORS.map((c) => {
                   const isSelected = newTagColor.toLowerCase() === c.hex.toLowerCase();
+                  const colorLabel = `${getTagColorName(c, locale)} (${c.hex})`;
                   return (
                     <button
                       key={c.hex}
                       type="button"
                       onClick={() => setNewTagColor(c.hex)}
-                      title={`${getTagColorName(c, locale)} (${c.hex})`}
+                      title={colorLabel}
+                      aria-label={colorLabel}
+                      aria-pressed={isSelected}
                       className={`w-4 h-4 rounded-full transition-transform cursor-pointer ${getColorVisibilityClass(
                         c.hex
                       )} ${
@@ -310,7 +315,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                 })}
                 <label
                   title={t('tagMgr.customColorTitle')}
-                  className={`relative w-4 h-4 rounded-full border border-dashed border-zinc-500 flex items-center justify-center cursor-pointer bg-[#242429] hover:border-zinc-300 transition-transform hover:scale-110 shrink-0 ${
+                  className={`relative w-4 h-4 rounded-full border border-dashed border-border-input flex items-center justify-center cursor-pointer bg-bg-raised hover:border-text-secondary transition-transform hover:scale-110 shrink-0 ${
                     !PRESET_TAG_COLORS.some(
                       (c) => c.hex.toLowerCase() === newTagColor.toLowerCase()
                     )
@@ -318,22 +323,23 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                       : ''
                   }`}
                 >
-                  <Palette className="w-2.5 h-2.5 text-zinc-400" />
+                  <Palette className="w-2.5 h-2.5 text-text-muted" />
                   <input
                     type="color"
                     value={newTagColor}
                     onChange={(e) => setNewTagColor(e.target.value)}
+                    aria-label={t('tagMgr.customColorTitle')}
                     className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                   />
                 </label>
               </div>
             </div>
-            <label className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
               <input
                 type="checkbox"
                 checked={newTagPinned}
                 onChange={(e) => setNewTagPinned(e.target.checked)}
-                className="rounded border-zinc-600 accent-blue-500"
+                className="rounded border-border-strong accent-blue-500"
               />
               {t('tagMgr.pinToSidebar')}
             </label>
@@ -343,21 +349,21 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
 
       {/* 一括操作ツールバー */}
       {selectedTagIds.size > 0 && (
-        <div className="p-3 rounded-xl bg-gradient-to-r from-blue-950/60 to-purple-950/60 border border-blue-500/40 flex flex-wrap items-center justify-between gap-3 shadow-lg">
-          <div className="flex items-center gap-2 text-xs font-bold text-blue-200">
-            <Sparkles className="w-4 h-4 text-blue-400" />
-            <span>{t('tagMgr.selectedCount', { count: selectedTagIds.size })}</span>
+        <div className="p-3 rounded-xl bg-gradient-to-r from-blue-950/60 to-purple-950/60 border border-accent-border flex flex-wrap items-center justify-between gap-3 shadow-lg">
+          <div className="flex items-center gap-2 text-xs font-bold text-accent-text">
+            <Sparkles className="w-4 h-4 text-accent-text" />
+            <span className="tabular-nums-ui">{t('tagMgr.selectedCount', { count: selectedTagIds.size })}</span>
             <button
               type="button"
               onClick={onSelectAllVisible}
-              className="text-[11px] text-blue-300 hover:text-white underline ml-1 cursor-pointer"
+              className="text-[11px] text-accent-text hover:text-text-primary underline ml-1 cursor-pointer"
             >
               {t('tagMgr.selectAllVisible')}
             </button>
             <button
               type="button"
               onClick={onClearSelection}
-              className="text-[11px] text-zinc-400 hover:text-white underline ml-1 cursor-pointer"
+              className="text-[11px] text-text-muted hover:text-text-primary underline ml-1 cursor-pointer"
             >
               {t('tagMgr.clearSelection')}
             </button>
@@ -369,10 +375,11 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               <button
                 type="button"
                 onClick={() => setIsBulkColorOpen((prev) => !prev)}
+                aria-expanded={isBulkColorOpen}
                 className={`px-3 py-1 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                   isBulkColorOpen
                     ? 'bg-indigo-600 text-white border-indigo-400'
-                    : 'bg-[#141417] hover:bg-[#22222a] text-zinc-100 border-[#2e2e34]'
+                    : 'bg-bg-sunken hover:bg-bg-surface-hover text-text-primary border-border-default'
                 }`}
               >
                 <span
@@ -386,7 +393,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               </button>
 
               {isBulkColorOpen && (
-                <div className="absolute left-0 sm:left-auto sm:right-0 top-9 z-50 rounded-xl bg-[#1c1c20] border border-[#3a3a44] shadow-2xl p-2 space-y-2">
+                <div className="absolute left-0 sm:left-auto sm:right-0 top-9 z-50 rounded-xl bg-bg-surface border border-border-strong shadow-2xl p-2 space-y-2">
                   <TagColorPicker
                     value={bulkColor}
                     onChange={setBulkColor}
@@ -394,12 +401,12 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                     onClose={() => setIsBulkColorOpen(false)}
                     className="border-0 shadow-none p-1"
                   />
-                  <label className="flex items-center gap-2 px-1.5 py-1 rounded-lg bg-[#141418] border border-[#2a2a32] text-[11px] text-zinc-300 cursor-pointer select-none">
+                  <label className="flex items-center gap-2 px-1.5 py-1 rounded-lg bg-bg-sunken border border-border-subtle text-[11px] text-text-secondary cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={bulkColorIncludeDescendants}
                       onChange={(e) => setBulkColorIncludeDescendants(e.target.checked)}
-                      className="rounded border-zinc-600 accent-indigo-500 cursor-pointer"
+                      className="rounded border-border-strong accent-indigo-500 cursor-pointer"
                     />
                     <span>{t('tagMgr.includeDescendants')}</span>
                   </label>
@@ -407,7 +414,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                     <button
                       type="button"
                       onClick={() => setIsBulkColorOpen(false)}
-                      className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-text-secondary text-xs cursor-pointer"
                     >
                       {t('tagMgr.cancel')}
                     </button>
@@ -422,7 +429,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                           setIsBulkColorOpen(false);
                         }
                       }}
-                      className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                      className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold tabular-nums-ui cursor-pointer"
                     >
                       {t('tagMgr.applyColorCount', { count: selectedTagIds.size })}
                     </button>
@@ -431,12 +438,13 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               )}
             </div>
             {/* 一括階層移動 */}
-            <div className="flex items-center gap-1.5 bg-[#141417] px-2.5 py-1 rounded-lg border border-[#2e2e34]">
-              <span className="text-[11px] text-zinc-300">{t('tagMgr.bulkMoveLabel')}</span>
+            <div className="flex items-center gap-1.5 bg-bg-sunken px-2.5 py-1 rounded-lg border border-border-default">
+              <span className="text-[11px] text-text-secondary">{t('tagMgr.bulkMoveLabel')}</span>
               <select
                 value={bulkParentTarget}
                 onChange={(e) => setBulkParentTarget(e.target.value)}
-                className="px-2 py-1 rounded bg-[#202024] border border-[#2e2e34] text-xs text-white max-w-[180px]"
+                aria-label={t('tagMgr.selectTargetParent')}
+                className="px-2 py-1 rounded bg-bg-raised border border-border-default text-xs text-text-primary max-w-[180px]"
               >
                 <option value="">{t('tagMgr.selectTargetParent')}</option>
                 <option value="root">{t('tagMgr.moveToRootOption')}</option>
@@ -458,7 +466,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                     setBulkParentTarget('');
                   }
                 }}
-                className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-bold"
+                className="px-2.5 py-1 rounded bg-accent-solid hover:bg-accent-solid-hover disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
               >
                 {t('tagMgr.execute')}
               </button>
@@ -469,7 +477,7 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
               <button
                 type="button"
                 onClick={() => onOpenMergeModal(Array.from(selectedTagIds))}
-                className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1"
+                className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
                 <Merge className="w-3.5 h-3.5" />
                 <span>{t('tagMgr.mergeSelected')}</span>
@@ -496,29 +504,31 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
       )}
 
       {/* 検索・フィルターバー ＆ 全開閉ボタン */}
-      <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34] flex flex-wrap items-center justify-between gap-3">
+      <div className="p-3 rounded-xl bg-bg-surface border border-border-default flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-1 min-w-[240px]">
           <div className="relative flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchText}
               onChange={(e) => onSearchTextChange(e.target.value)}
               placeholder={t('tagMgr.searchPlaceholder')}
-              className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-xs text-white placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+              aria-label={t('tagMgr.searchPlaceholder')}
+              className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-bg-sunken border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid"
             />
             {searchText && (
               <button
                 type="button"
                 onClick={() => onSearchTextChange('')}
-                className="absolute right-2.5 top-2 text-zinc-400 hover:text-white"
+                aria-label={t('common.clear')}
+                className="absolute right-2.5 top-2 text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-1 bg-[#121214] p-0.5 rounded-lg border border-[#2e2e34] text-xs">
+          <div className="flex items-center gap-1 bg-bg-sunken p-0.5 rounded-lg border border-border-default text-xs">
             {(
               [
                 ['all', t('tagMgr.filterAll')],
@@ -532,10 +542,11 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
                 key={key}
                 type="button"
                 onClick={() => onFilterModeChange(key)}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                aria-pressed={filterMode === key}
+                className={`px-2.5 py-1 rounded-md font-medium tabular-nums-ui transition-colors cursor-pointer ${
                   filterMode === key
-                    ? 'bg-blue-600 text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-accent-solid text-white'
+                    : 'text-text-muted hover:text-text-primary'
                 }`}
               >
                 {label}
@@ -546,14 +557,14 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
 
         <div className="flex items-center gap-3 flex-wrap text-xs">
           <label
-            className="flex items-center gap-1.5 text-zinc-300 cursor-pointer"
+            className="flex items-center gap-1.5 text-text-secondary cursor-pointer"
             title={t('tagMgr.keepChildrenTitle')}
           >
             <input
               type="checkbox"
               checked={keepChildrenOnDelete}
               onChange={(e) => onKeepChildrenOnDeleteChange(e.target.checked)}
-              className="rounded border-zinc-600 accent-blue-500"
+              className="rounded border-border-strong accent-blue-500"
             />
             <span>{t('tagMgr.keepChildren')}</span>
           </label>
@@ -562,14 +573,14 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
             <button
               type="button"
               onClick={onExpandAll}
-              className="px-2.5 py-1 rounded-lg bg-[#202024] hover:bg-[#28282e] text-zinc-300 border border-[#2e2e34] cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-text-secondary hover:text-text-primary border border-border-default cursor-pointer transition-colors"
             >
               {t('tagMgr.expandAll')}
             </button>
             <button
               type="button"
               onClick={onCollapseAll}
-              className="px-2.5 py-1 rounded-lg bg-[#202024] hover:bg-[#28282e] text-zinc-300 border border-[#2e2e34] cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-text-secondary hover:text-text-primary border border-border-default cursor-pointer transition-colors"
             >
               {t('tagMgr.collapseAll')}
             </button>
@@ -611,13 +622,13 @@ export const TagManagerHeaderAndControls: React.FC<TagManagerHeaderAndControlsPr
         onDrop={onDropOnRootZone}
         className={`px-4 py-2 rounded-xl border-2 border-dashed flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
           isOverRootZone
-            ? 'border-blue-400 bg-blue-600/30 text-white shadow-lg'
+            ? 'border-blue-400 bg-accent-solid/30 text-text-primary shadow-lg'
             : draggingTagId !== null
-            ? 'border-blue-500/50 bg-blue-950/20 text-blue-200'
-            : 'border-[#2e2e34] bg-[#16161a] text-zinc-500'
+            ? 'border-accent-border bg-accent-subtle text-accent-text'
+            : 'border-border-default bg-bg-sunken text-text-muted'
         }`}
       >
-        <CornerLeftUp className="w-4 h-4 text-blue-400 shrink-0" />
+        <CornerLeftUp className="w-4 h-4 text-accent-text shrink-0" />
         <span>
           {t('tagMgr.rootDropHint')}
         </span>

@@ -106,7 +106,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
       <>
         <div
           data-stack-sidebar="true"
-          className={`h-full flex flex-col bg-zinc-950/90 backdrop-blur-md border-r border-white/10 z-30 shrink-0 transition-[width,opacity,transform] duration-300 ease-out select-none ${
+          className={`h-full flex flex-col bg-bg-canvas/90 backdrop-blur-md border-r border-white/10 z-30 shrink-0 transition-[width,opacity,transform] duration-300 ease-out select-none ${
             stackSiblings.length > 1 && isStackSidebarOpen
               ? 'w-28 sm:w-32 md:w-36 opacity-100 translate-x-0'
               : 'w-0 overflow-hidden border-r-0 opacity-0 -translate-x-full pointer-events-none'
@@ -118,14 +118,15 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
           onWheel={(e) => e.stopPropagation()}
         >
           <div className="h-10 px-2 flex items-center justify-between border-b border-white/10 shrink-0">
-            <span className="text-[11px] font-bold text-zinc-300 flex items-center gap-1 truncate">
+            <span className="text-[11px] font-bold text-text-secondary flex items-center gap-1 truncate tabular-nums-ui">
               <Layers className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
               <span>{t('lightbox.stackCount', { count: stackSiblings.length })}</span>
             </span>
             <button
               type="button"
               onClick={() => onSetIsStackSidebarOpen(false)}
-              className="p-1 rounded hover:bg-white/15 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+              aria-label={t('lightbox.closeSidebarTitle')}
+              className="p-1 rounded hover:bg-white/15 text-text-muted hover:text-white transition-colors cursor-pointer"
               title={t('lightbox.closeSidebarTitle')}
             >
               <PanelLeftClose className="w-3.5 h-3.5" />
@@ -206,7 +207,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                     className={`relative w-full aspect-[3/4] rounded-lg overflow-hidden bg-black/60 border cursor-pointer shadow transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
                       isCurrent
                         ? 'border-indigo-400 ring-2 ring-indigo-500 shadow-indigo-500/30 scale-[1.02]'
-                        : 'border-zinc-700/60 hover:border-zinc-400'
+                        : 'border-border-default hover:border-text-muted'
                     }`}
                     title={`#${sIdx + 1} ${sibling.filename}${isCover ? t('lightbox.stackItemCoverSuffix') : ''}`}
                   >
@@ -217,7 +218,7 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                       loading="lazy"
                     />
 
-                    <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-sm text-[10px] font-mono font-bold text-white border border-white/10 shadow">
+                    <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-sm text-[10px] font-mono tabular-nums-ui font-bold text-white border border-white/10 shadow">
                       {sIdx + 1}
                     </div>
 
@@ -240,14 +241,15 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                       <button
                         type="button"
                         disabled={sIdx === 0}
+                        aria-label={t('lightbox.moveOneUpTitle')}
                         onClick={(e) => {
                           e.stopPropagation();
                           onMoveStackItem(sibling.id, 'up', stackSidebarScrollRef.current);
                         }}
                         className={`w-7 h-7 sm:w-8 sm:h-7 flex items-center justify-center transition-colors active:scale-95 border-r border-white/15 ${
                           sIdx === 0
-                            ? 'opacity-20 cursor-not-allowed text-zinc-600'
-                            : 'text-zinc-200 hover:text-white hover:bg-white/20 active:bg-indigo-600 cursor-pointer'
+                            ? 'opacity-20 cursor-not-allowed text-text-muted'
+                            : 'text-text-primary hover:text-white hover:bg-white/20 active:bg-indigo-600 cursor-pointer'
                         }`}
                         title={t('lightbox.moveOneUpTitle')}
                       >
@@ -256,14 +258,15 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                       <button
                         type="button"
                         disabled={sIdx === stackSiblings.length - 1}
+                        aria-label={t('lightbox.moveOneDownTitle')}
                         onClick={(e) => {
                           e.stopPropagation();
                           onMoveStackItem(sibling.id, 'down', stackSidebarScrollRef.current);
                         }}
                         className={`w-7 h-7 sm:w-8 sm:h-7 flex items-center justify-center transition-colors active:scale-95 ${
                           sIdx === stackSiblings.length - 1
-                            ? 'opacity-20 cursor-not-allowed text-zinc-600'
-                            : 'text-zinc-200 hover:text-white hover:bg-white/20 active:bg-indigo-600 cursor-pointer'
+                            ? 'opacity-20 cursor-not-allowed text-text-muted'
+                            : 'text-text-primary hover:text-white hover:bg-white/20 active:bg-indigo-600 cursor-pointer'
                         }`}
                         title={t('lightbox.moveOneDownTitle')}
                       >
@@ -275,11 +278,12 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
                       {!isCover ? (
                         <button
                           type="button"
+                          aria-label={t('lightbox.setCoverTitle')}
                           onClick={(e) => {
                             e.stopPropagation();
                             void onSetCoverInLightbox(sibling.id);
                           }}
-                          className="w-7 h-7 flex items-center justify-center rounded-lg bg-black/70 hover:bg-amber-500/25 text-zinc-400 hover:text-amber-400 border border-white/20 hover:border-amber-400/40 shadow cursor-pointer transition-colors active:scale-95"
+                          className="w-7 h-7 flex items-center justify-center rounded-lg bg-black/70 hover:bg-amber-500/25 text-text-muted hover:text-amber-400 border border-white/20 hover:border-amber-400/40 shadow cursor-pointer transition-colors active:scale-95"
                           title={t('lightbox.setCoverTitle')}
                         >
                           <Crown className="w-3.5 h-3.5" />
@@ -292,11 +296,12 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
 
                       <button
                         type="button"
+                        aria-label={t('lightbox.removeItemFromStackTitle')}
                         onClick={(e) => {
                           e.stopPropagation();
                           void onRemoveFromStackInLightbox(sibling.id);
                         }}
-                        className="w-7 h-7 flex items-center justify-center rounded-lg bg-black/70 hover:bg-rose-500/30 text-zinc-400 hover:text-rose-300 border border-white/20 hover:border-rose-400/40 shadow cursor-pointer transition-colors active:scale-95"
+                        className="w-7 h-7 flex items-center justify-center rounded-lg bg-black/70 hover:bg-rose-500/30 text-text-muted hover:text-rose-300 border border-white/20 hover:border-rose-400/40 shadow cursor-pointer transition-colors active:scale-95"
                         title={t('lightbox.removeItemFromStackTitle')}
                       >
                         <Unlink className="w-3.5 h-3.5" />
@@ -312,8 +317,10 @@ export const LightboxStackSidebar = React.memo<LightboxStackSidebarProps>(
         {stackSiblings.length > 1 && !isStackSidebarOpen && (
           <button
             type="button"
+            aria-expanded={false}
+            aria-label={t('lightbox.openStackSidebarTitle')}
             onClick={() => onSetIsStackSidebarOpen(true)}
-            className="absolute left-2 top-3 z-30 p-2 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md text-white border border-white/20 shadow-xl transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold"
+            className="absolute left-2 top-3 z-30 p-2 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md text-white border border-white/20 shadow-xl transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold tabular-nums-ui"
             title={t('lightbox.openStackSidebarTitle')}
           >
             <PanelLeft className="w-4 h-4 text-indigo-400" />

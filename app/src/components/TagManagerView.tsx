@@ -885,7 +885,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex w-full min-w-0 h-full overflow-hidden bg-[#121214]">
+    <div className="flex-1 flex w-full min-w-0 h-full overflow-hidden bg-bg-canvas">
       {/* メインタグ管理領域（左側：スクロール可能） */}
       <div
         ref={containerRef}
@@ -899,7 +899,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
         onDrop={() => {
           handleDropOrEnd();
         }}
-        className="flex-1 min-w-0 h-full overflow-y-auto overscroll-y-contain overflow-x-hidden p-3 sm:p-6 space-y-4 bg-[#121214] custom-scrollbar"
+        className="flex-1 min-w-0 h-full overflow-y-auto overscroll-y-contain overflow-x-hidden p-3 sm:p-6 space-y-4 bg-bg-canvas custom-scrollbar"
       >
         <TagManagerHeaderAndControls
           tags={tags}
@@ -936,9 +936,9 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
         {/* メインタグ階層ツリー / 検索結果一覧 */}
         <div className="space-y-1">
           {tags.length === 0 ? (
-            <div className="p-12 rounded-2xl bg-[#18181b] border border-[#2e2e34] text-center text-zinc-500 space-y-2">
-              <TagIcon className="w-8 h-8 mx-auto text-zinc-600" />
-              <div className="text-sm font-medium text-zinc-300">
+            <div className="p-12 rounded-2xl bg-bg-surface border border-border-default text-center text-text-muted space-y-2">
+              <TagIcon className="w-8 h-8 mx-auto text-text-muted" />
+              <div className="text-sm font-medium text-text-secondary">
                 {t('tagMgr.noTagsYet')}
               </div>
               <div className="text-xs">
@@ -947,7 +947,7 @@ export const TagManagerView: React.FC<TagManagerViewProps> = ({
             </div>
           ) : isFilteredView ? (
             filteredFlatTags.length === 0 ? (
-              <div className="p-8 rounded-xl bg-[#18181b] border border-[#2e2e34] text-center text-zinc-500 text-xs">
+              <div className="p-8 rounded-xl bg-bg-surface border border-border-default text-center text-text-muted text-xs">
                 {t('tagMgr.noMatchingTags')}
               </div>
             ) : (

@@ -40,6 +40,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
         <Globe className="w-3 h-3 text-text-muted ml-1.5 mr-0.5 shrink-0" aria-hidden="true" />
         <button
           type="button"
+          aria-pressed={locale === 'en'}
           onClick={() => setLocale('en')}
           className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
             locale === 'en'
@@ -51,6 +52,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = React.memo(
         </button>
         <button
           type="button"
+          aria-pressed={locale === 'ja'}
           onClick={() => setLocale('ja')}
           className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
             locale === 'ja'

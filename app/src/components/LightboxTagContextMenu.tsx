@@ -51,8 +51,10 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
 
     return (
       <div
+        role="menu"
+        aria-label={menu.tag.name}
         data-lightbox-tag-context="true"
-        className="fixed z-50 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 min-w-[210px] max-w-[280px] text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
+        className="fixed z-50 bg-bg-surface border border-border-default rounded-xl shadow-2xl py-1 min-w-[210px] max-w-[280px] text-xs text-text-secondary animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
         style={{
           top: `${Math.max(
             12,
@@ -74,7 +76,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-300 border-b border-zinc-800 flex items-center gap-1.5">
+        <div className="px-3 py-1.5 text-[11px] font-semibold text-text-secondary border-b border-border-subtle flex items-center gap-1.5">
           <span
             className="w-2.5 h-2.5 rounded-full shrink-0"
             style={{ backgroundColor: menu.tag.color }}
@@ -85,7 +87,8 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
         <div className="py-1">
           <button
             type="button"
-            className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+            role="menuitem"
+            className="w-full px-3 py-1.5 text-left hover:bg-accent-solid hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
             onClick={() => {
               onJumpToTag?.(menu.tag.id, false);
               onClose();
@@ -97,7 +100,8 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
 
           <button
             type="button"
-            className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+            role="menuitem"
+            className="w-full px-3 py-1.5 text-left hover:bg-accent-solid hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
             onClick={() => {
               onJumpToTag?.(menu.tag.id, true);
               onClose();
@@ -110,6 +114,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
           {onToggleExcludeTag && (
             <button
               type="button"
+              role="menuitem"
               className="w-full px-3 py-1.5 text-left hover:bg-rose-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
               onClick={() => {
                 onToggleExcludeTag(menu.tag.id);
@@ -121,10 +126,11 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
             </button>
           )}
 
-          <div className="border-t border-zinc-800 my-1" />
+          <div className="border-t border-border-subtle my-1" role="separator" />
 
           <button
             type="button"
+            role="menuitem"
             className="w-full px-3 py-1.5 text-left hover:bg-rose-600/30 hover:text-rose-200 text-rose-400 flex items-center gap-2 cursor-pointer transition-colors"
             onClick={async () => {
               const tagId = menu.tag.id;
@@ -139,6 +145,7 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
           {onOpenTagCropModal && file && (
             <button
               type="button"
+              role="menuitem"
               className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
               onClick={() => {
                 const tagItem = resolveFullTag();
@@ -163,14 +170,15 @@ export const LightboxTagContextMenu: React.FC<LightboxTagContextMenuProps> = Rea
           {onOpenTagEditModal && (
             <button
               type="button"
-              className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+              role="menuitem"
+              className="w-full px-3 py-1.5 text-left hover:bg-bg-raised-hover hover:text-text-primary flex items-center gap-2 cursor-pointer transition-colors"
               onClick={() => {
                 const tagItem = resolveFullTag();
                 onClose();
                 onOpenTagEditModal(tagItem);
               }}
             >
-              <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
+              <Edit3 className="w-3.5 h-3.5 text-text-muted" />
               <span>{t('lightbox.tagCtx.editTag')}</span>
             </button>
           )}

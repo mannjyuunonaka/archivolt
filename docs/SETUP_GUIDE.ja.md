@@ -1,6 +1,6 @@
 # Archivolt 初回セットアップガイド
 
-最終更新：2026-12-23  
+最終更新：2027-01-01  
 対象：Windows / macOS / Linux（Node.js 20 以上）
 
 手元の写真・動画・PDF をローカル環境で快適に閲覧・整理できるようになるまでの手順です。
@@ -26,7 +26,9 @@ npm start
 
 起動後、ブラウザで `http://localhost:3000` を開きます。
 
-> **ポートやデータ保存先を変更したい場合**：`npm start` 実行前に環境変数 `PORT`、`ARCHIVOLT_DATA_DIR`、`ARCHIVOLT_MEDIA_DIR` を指定できます。
+> **ビルドと実行構成**：`npm run build` で Vite クライアント（`dist/`）と esbuild サーバー＆各 Worker（`dist-server/`）を一括ビルドし、`npm start` は `node dist-server/index.js` を単一プロセスで高速起動します。
+>
+> **ポート・保存先・言語を変更したい場合**：`npm start` 実行前に環境変数 `PORT`、`ARCHIVOLT_DATA_DIR`、`ARCHIVOLT_MEDIA_DIR`、`ARCHIVOLT_LOCALE`（`en` / `ja`）を指定できます。Web UI 上からもいつでも英語／日本語を即時切り替え可能です。
 
 ---
 
@@ -76,8 +78,8 @@ AI モデルを配置しなくても、ギャラリー・階層タグ・本棚�
    - **CLIP ViT-B/32（512次元）**：`models/clip-vit-base-patch32/vision_model.onnx`（＋テキストモデル／トークナイザー）
    - **SigLIP 2 Base-384 多言語（768次元）**：`models/siglip2-base-patch16-384/vision_model.onnx`、`text_model.onnx`、`tokenizer.json`
    - **WD-EVA02-Large-Tagger v3**：`models/wd-eva02-large-tagger-v3/model.onnx`、`selected_tags.csv`
-2. 左サイドバーの **「AI分析」**（または設定モーダル → **AI分析タブ**）から使用モデルを選択し、事前計算を実行します。
-3. ONNX Runtime により、対応 GPU（Windows では **DirectML**、CUDA 環境では **CUDA**）が自動選択され、GPU がない環境でも **CPU** にフォールバックしてローカル完結で動作します。
+2. 左サイドバーまたはヘッダーの **「AI Hub / AI分析」**（または設定モーダル → **AI分析タブ**）から使用モデルの切替・事前計算・WD 相関学習の再構築・**レビューキュー**／**未設定ファセット監査**を利用できます。
+3. ONNX Runtime により、対応 GPU（Windows では **DirectML**、CUDA 環境では **CUDA**）が自動選択され、GPU がない環境でも **CPU** にフォールバックしてローカル完結で動作します。アイドル時は `ARCHIVOLT_AI_WORKER_IDLE_MS`（既定 5 分）で AI Worker を自動解放して GPU/RAM を節約します。
 
 ---
 
@@ -93,6 +95,8 @@ npm start
 ```
 
 `data/`（または `ARCHIVOLT_DATA_DIR`）内の SQLite DB・タグ・スマートリスト・サムネイルはそのまま引き継がれます。
+
+> **オフライン UI サンドボックス**：開発・デザイン確認向けに `http://localhost:3000/sandbox` を開くと、実ライブラリや API に一切アクセスしない 100% モックデータ上で仮想グリッド・AI UX・60-30-10 デザイントークン・EN/JA 切替を確認できます。
 
 ---
 

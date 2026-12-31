@@ -94,11 +94,15 @@ function makeUploadItemId(): string {
   return `up-${Date.now()}-${uploadItemSeq}`;
 }
 
-function parseXhrErrorMessage(xhr: XMLHttpRequest): string {
+export function parseXhrErrorMessage(
+  xhr: Pick<XMLHttpRequest, 'status' | 'responseText'>
+): string {
   try {
     if (xhr.responseText) {
-      const parsed = JSON.parse(xhr.responseText) as { error?: string };
-      if (parsed?.error) return parsed.error;
+      const parsed = JSON.parse(xhr.responseText) as { error?: unknown };
+      if (typeof parsed?.error === 'string' && parsed.error.trim().length > 0) {
+        return parsed.error;
+      }
     }
   } catch {
     // ignore JSON parse failure
@@ -107,6 +111,151 @@ function parseXhrErrorMessage(xhr: XMLHttpRequest): string {
   if (xhr.status === 413) return t('hook.uploadSizeExceeded');
   if (xhr.status > 0) return t('hook.uploadHttpFailed', { status: xhr.status });
   return t('hook.uploadNetworkLost');
+}
+
+export function computeUploadProgress(
+  loaded: number,
+  total: number,
+  itemSize: number,
+  lengthComputable: boolean
+): { loaded: number; progress: number } {
+  const safeSize = Number.isFinite(itemSize) && itemSize > 0 ? itemSize : 0;
+  const safeRawLoaded = Number.isFinite(loaded) && loaded > 0 ? loaded : 0;
+  const denom =
+    lengthComputable && Number.isFinite(total) && total > 0 ? total : Math.max(1, safeSize);
+  const clampedLoaded = Math.min(safeSize, safeRawLoaded);
+  const progress = Math.min(99, Math.max(0, Math.round((safeRawLoaded / denom) * 100)));
+  return { loaded: clampedLoaded, progress };
+}
+
+export function assignUploadVolumeNumbers(
+  files: readonly { name: string }[],
+  volumeStart?: number | null
+): Array<number | null> {
+  const volumeBase =
+    volumeStart !== undefined && volumeStart !== null && Number.isFinite(volumeStart)
+      ? volumeStart
+      : null;
+
+  let pdfIndex = 0;
+  return files.map((file) => {
+    if (volumeBase === null) return null;
+    const isPdf = file.name.toLowerCase().endsWith('.pdf');
+    if (isPdf) {
+      const vol = volumeBase + pdfIndex;
+      pdfIndex += 1;
+      return vol;
+    }
+    return volumeBase;
+  });
+}
+
+export function buildRetryQueueItems(
+  items: readonly UploadQueueItem[],
+  targetId?: string
+): { nextItems: UploadQueueItem[]; retriedIds: string[] } {
+  const retriedIds: string[] = [];
+  const nextItems = items.map((item) => {
+    if (targetId !== undefined && item.id !== targetId) return item;
+    if (item.status !== 'error' && item.status !== 'canceled') return item;
+    retriedIds.push(item.id);
+    return {
+      ...item,
+      status: 'queued' as const,
+      loaded: 0,
+      progress: 0,
+      errorMessage: undefined,
+      completedAt: undefined,
+    };
+  });
+  return { nextItems, retriedIds };
+}
+
+export function filterActiveUploadItems(
+  items: readonly UploadQueueItem[]
+): UploadQueueItem[] {
+  return items.filter(
+    (item) =>
+      item.status === 'queued' || item.status === 'uploading' || item.status === 'processing'
+  );
+}
+
+export function computeUploadQueueSummary(
+  items: readonly UploadQueueItem[],
+  speedBytesPerSec: number
+): UploadQueueSummary {
+  let doneCount = 0;
+  let activeCount = 0;
+  let queuedCount = 0;
+  let failedCount = 0;
+  let canceledCount = 0;
+  let totalBytes = 0;
+  let loadedBytes = 0;
+  let pendingBytes = 0;
+  let currentItem: UploadQueueItem | null = null;
+
+  for (const item of items) {
+    const safeSize = Number.isFinite(item.size) && item.size > 0 ? item.size : 0;
+    const safeLoaded = Number.isFinite(item.loaded)
+      ? Math.min(safeSize, Math.max(0, item.loaded))
+      : 0;
+
+    if (item.status === 'done') {
+      doneCount += 1;
+      totalBytes += safeSize;
+      loadedBytes += safeSize;
+    } else if (item.status === 'uploading' || item.status === 'processing') {
+      activeCount += 1;
+      totalBytes += safeSize;
+      const itemLoaded = item.status === 'processing' ? safeSize : safeLoaded;
+      loadedBytes += itemLoaded;
+      if (item.status === 'uploading') {
+        pendingBytes += Math.max(0, safeSize - itemLoaded);
+      }
+      if (!currentItem) currentItem = item;
+    } else if (item.status === 'queued') {
+      queuedCount += 1;
+      totalBytes += safeSize;
+      pendingBytes += safeSize;
+    } else if (item.status === 'error') {
+      failedCount += 1;
+      totalBytes += safeSize;
+    } else if (item.status === 'canceled') {
+      canceledCount += 1;
+    }
+  }
+
+  const activeTotal = items.length - canceledCount;
+  const overallPercent =
+    totalBytes > 0
+      ? Math.max(0, Math.min(100, Math.round((loadedBytes / totalBytes) * 100)))
+      : activeTotal > 0
+      ? Math.max(0, Math.min(100, Math.round((doneCount / activeTotal) * 100)))
+      : 0;
+
+  const isUploading = activeCount > 0 || queuedCount > 0;
+  const safeSpeed =
+    Number.isFinite(speedBytesPerSec) && speedBytesPerSec > 0 ? speedBytesPerSec : 0;
+  const etaSeconds =
+    isUploading && safeSpeed > 1024 && pendingBytes > 0
+      ? Math.max(1, Math.round(pendingBytes / safeSpeed))
+      : null;
+
+  return {
+    totalCount: items.length,
+    doneCount,
+    activeCount,
+    queuedCount,
+    failedCount,
+    canceledCount,
+    totalBytes,
+    loadedBytes,
+    overallPercent,
+    isUploading,
+    currentItem,
+    speedBytesPerSec: safeSpeed,
+    etaSeconds,
+  };
 }
 
 export function useUploadQueue({
@@ -208,9 +357,12 @@ export function useUploadQueue({
 
         xhr.upload.onprogress = (ev) => {
           const now = performance.now();
-          const total = ev.lengthComputable && ev.total > 0 ? ev.total : Math.max(1, item.size);
-          const loaded = Math.min(item.size, ev.loaded);
-          const pct = Math.min(99, Math.max(0, Math.round((ev.loaded / total) * 100)));
+          const { loaded, progress: pct } = computeUploadProgress(
+            ev.loaded,
+            ev.total,
+            item.size,
+            ev.lengthComputable
+          );
 
           const dtSec = (now - lastSpeedAt) / 1000;
           if (dtSec >= 0.35) {
@@ -379,13 +531,6 @@ export function useUploadQueue({
     (files: File[], options: UploadJobOptions) => {
       if (!files || files.length === 0) return;
 
-      const volumeBase =
-        options.volumeStart !== undefined &&
-        options.volumeStart !== null &&
-        Number.isFinite(options.volumeStart)
-          ? options.volumeStart
-          : null;
-
       const storedOrderPrefs = readStoredUploadOrderPrefs();
       const prepared = prepareUploadBatch(files, {
         sortMode: options.sortMode ?? storedOrderPrefs.sortMode,
@@ -396,36 +541,27 @@ export function useUploadQueue({
         locale: getIntlLocale(),
       });
 
-      let pdfIndex = 0;
+      const volumeNumbers = assignUploadVolumeNumbers(
+        prepared.map((p) => p.file),
+        options.volumeStart
+      );
       const newItems: UploadQueueItem[] = prepared.map(
-        ({ file, effectiveLastModifiedMs, preferClientLastModified }) => {
-          const isPdf = file.name.toLowerCase().endsWith('.pdf');
-          let vol: number | null = null;
-          if (volumeBase !== null) {
-            if (isPdf) {
-              vol = volumeBase + pdfIndex;
-              pdfIndex += 1;
-            } else {
-              vol = volumeBase;
-            }
-          }
-          return {
-            id: makeUploadItemId(),
-            file,
-            filename: file.name || 'upload',
-            size: Math.max(0, file.size || 0),
-            loaded: 0,
-            progress: 0,
-            status: 'queued',
-            options: {
-              ...options,
-              tagIds: [...options.tagIds],
-            },
-            volumeNumber: vol,
-            effectiveLastModifiedMs,
-            preferClientLastModified,
-          };
-        }
+        ({ file, effectiveLastModifiedMs, preferClientLastModified }, index) => ({
+          id: makeUploadItemId(),
+          file,
+          filename: file.name || 'upload',
+          size: Math.max(0, file.size || 0),
+          loaded: 0,
+          progress: 0,
+          status: 'queued',
+          options: {
+            ...options,
+            tagIds: [...options.tagIds],
+          },
+          volumeNumber: volumeNumbers[index],
+          effectiveLastModifiedMs,
+          preferClientLastModified,
+        })
       );
 
       setItems((prev) => {
@@ -483,43 +619,33 @@ export function useUploadQueue({
 
   const retryItem = useCallback(
     (id: string) => {
-      canceledIdsRef.current.delete(id);
-      patchItem(id, (prev) => {
-        if (prev.status !== 'error' && prev.status !== 'canceled') return prev;
-        return {
-          ...prev,
-          status: 'queued',
-          loaded: 0,
-          progress: 0,
-          errorMessage: undefined,
-          completedAt: undefined,
-        };
+      let retried = false;
+      setItems((prev) => {
+        const { nextItems, retriedIds } = buildRetryQueueItems(prev, id);
+        if (retriedIds.length === 0) return prev;
+        retried = true;
+        canceledIdsRef.current.delete(id);
+        itemsRef.current = nextItems;
+        return nextItems;
       });
-      void Promise.resolve().then(() => processQueue());
+      if (retried) {
+        void Promise.resolve().then(() => processQueue());
+      }
     },
-    [patchItem, processQueue]
+    [processQueue]
   );
 
   const retryFailed = useCallback(() => {
     let hasRetryTarget = false;
     setItems((prev) => {
-      const next = prev.map((item) => {
-        if (item.status === 'error' || item.status === 'canceled') {
-          canceledIdsRef.current.delete(item.id);
-          hasRetryTarget = true;
-          return {
-            ...item,
-            status: 'queued' as const,
-            loaded: 0,
-            progress: 0,
-            errorMessage: undefined,
-            completedAt: undefined,
-          };
-        }
-        return item;
-      });
-      itemsRef.current = next;
-      return next;
+      const { nextItems, retriedIds } = buildRetryQueueItems(prev);
+      if (retriedIds.length === 0) return prev;
+      for (const id of retriedIds) {
+        canceledIdsRef.current.delete(id);
+      }
+      hasRetryTarget = true;
+      itemsRef.current = nextItems;
+      return nextItems;
     });
     if (hasRetryTarget) {
       void Promise.resolve().then(() => processQueue());
@@ -528,9 +654,7 @@ export function useUploadQueue({
 
   const clearFinished = useCallback(() => {
     setItems((prev) => {
-      const next = prev.filter(
-        (item) => item.status === 'queued' || item.status === 'uploading' || item.status === 'processing'
-      );
+      const next = filterActiveUploadItems(prev);
       itemsRef.current = next;
       return next;
     });
@@ -545,68 +669,10 @@ export function useUploadQueue({
     setItems([]);
   }, []);
 
-  const summary = useMemo<UploadQueueSummary>(() => {
-    let doneCount = 0;
-    let activeCount = 0;
-    let queuedCount = 0;
-    let failedCount = 0;
-    let canceledCount = 0;
-    let totalBytes = 0;
-    let loadedBytes = 0;
-    let currentItem: UploadQueueItem | null = null;
-
-    for (const item of items) {
-      if (item.status === 'done') {
-        doneCount += 1;
-        totalBytes += item.size;
-        loadedBytes += item.size;
-      } else if (item.status === 'uploading' || item.status === 'processing') {
-        activeCount += 1;
-        totalBytes += item.size;
-        loadedBytes += item.status === 'processing' ? item.size : item.loaded;
-        if (!currentItem) currentItem = item;
-      } else if (item.status === 'queued') {
-        queuedCount += 1;
-        totalBytes += item.size;
-      } else if (item.status === 'error') {
-        failedCount += 1;
-        totalBytes += item.size;
-      } else if (item.status === 'canceled') {
-        canceledCount += 1;
-      }
-    }
-
-    const activeTotal = items.length - canceledCount;
-    const overallPercent =
-      totalBytes > 0
-        ? Math.min(100, Math.round((loadedBytes / totalBytes) * 100))
-        : activeTotal > 0
-        ? Math.round((doneCount / activeTotal) * 100)
-        : 0;
-
-    const isUploading = activeCount > 0 || queuedCount > 0;
-    const remainingBytes = Math.max(0, totalBytes - loadedBytes);
-    const etaSeconds =
-      isUploading && speedBytesPerSec > 1024 && remainingBytes > 0
-        ? Math.max(1, Math.round(remainingBytes / speedBytesPerSec))
-        : null;
-
-    return {
-      totalCount: items.length,
-      doneCount,
-      activeCount,
-      queuedCount,
-      failedCount,
-      canceledCount,
-      totalBytes,
-      loadedBytes,
-      overallPercent,
-      isUploading,
-      currentItem,
-      speedBytesPerSec,
-      etaSeconds,
-    };
-  }, [items, speedBytesPerSec]);
+  const summary = useMemo<UploadQueueSummary>(
+    () => computeUploadQueueSummary(items, speedBytesPerSec),
+    [items, speedBytesPerSec]
+  );
 
   // Warn user before accidentally closing or reloading tab while upload is active
   useEffect(() => {

@@ -21,6 +21,367 @@ export interface SingleFileTagToggleResult {
   removedAncestorIds: number[];
 }
 
+export function buildTagChildrenByParentMap(tags: readonly TagItem[]): Map<number, number[]> {
+  const map = new Map<number, number[]>();
+  for (const tag of tags) {
+    if (tag.parent_id !== null && tag.parent_id !== undefined) {
+      const pid = Number(tag.parent_id);
+      const tid = Number(tag.id);
+      if (pid === tid) continue;
+      const list = map.get(pid) ?? [];
+      list.push(tid);
+      map.set(pid, list);
+    }
+  }
+  return map;
+}
+
+export function getStrictAncestorTagIdsFromMap(
+  tagMap: ReadonlyMap<number, TagItem>,
+  targetTagId: number
+): Set<number> {
+  const ancestors = new Set<number>();
+  const visited = new Set<number>([Number(targetTagId)]);
+  let curr = tagMap.get(Number(targetTagId))?.parent_id ?? null;
+  while (curr !== null && curr !== undefined && !visited.has(Number(curr))) {
+    const numCurr = Number(curr);
+    visited.add(numCurr);
+    ancestors.add(numCurr);
+    curr = tagMap.get(numCurr)?.parent_id ?? null;
+  }
+  return ancestors;
+}
+
+export function getStrictDescendantTagIdsFromMap(
+  childrenByParentMap: ReadonlyMap<number, readonly number[]>,
+  targetTagId: number
+): Set<number> {
+  const descendants = new Set<number>();
+  const rootId = Number(targetTagId);
+  const stack = [...(childrenByParentMap.get(rootId) ?? [])];
+  while (stack.length > 0) {
+    const curr = stack.pop()!;
+    if (curr === rootId || descendants.has(curr)) continue;
+    descendants.add(curr);
+    const kids = childrenByParentMap.get(curr);
+    if (kids) {
+      for (const k of kids) {
+        if (!descendants.has(k)) stack.push(k);
+      }
+    }
+  }
+  return descendants;
+}
+
+export function computeNextSelectionAfterRemoval(
+  prevSelectedIds: ReadonlySet<number>,
+  removedIds: ReadonlySet<number>,
+  prevLastSelectedId: number | null
+): {
+  nextSelectedIds: Set<number>;
+  nextLastSelectedId: number | null;
+  changed: boolean;
+} {
+  let changed = false;
+  const nextSelectedIds = new Set(prevSelectedIds);
+  removedIds.forEach((id) => {
+    if (nextSelectedIds.delete(id)) changed = true;
+  });
+  if (!changed) {
+    return {
+      nextSelectedIds: prevSelectedIds as Set<number>,
+      nextLastSelectedId: prevLastSelectedId,
+      changed: false,
+    };
+  }
+  if (nextSelectedIds.size === 0) {
+    return { nextSelectedIds, nextLastSelectedId: null, changed: true };
+  }
+  if (prevLastSelectedId !== null && removedIds.has(prevLastSelectedId)) {
+    const remaining = Array.from(nextSelectedIds);
+    return {
+      nextSelectedIds,
+      nextLastSelectedId: remaining.length > 0 ? remaining[remaining.length - 1] : null,
+      changed: true,
+    };
+  }
+  return { nextSelectedIds, nextLastSelectedId: prevLastSelectedId, changed: true };
+}
+
+export interface OptimisticTagBatchTransitionParams {
+  files: readonly MediaFileItem[];
+  aiSearchRawMatches: readonly AiSimilarMatchItem[] | null;
+  displayFiles: readonly MediaFileItem[];
+  previewFile: MediaFileItem | null;
+  fileIds: readonly number[];
+  tagId: number;
+  action: 'add' | 'remove';
+  tagMap: ReadonlyMap<number, TagItem>;
+  childrenByParentMap: ReadonlyMap<number, readonly number[]>;
+  baseQueryMatcher: CompiledGalleryFilterMatcher;
+  activeGalleryFilterMatcher: CompiledGalleryFilterMatcher;
+  selectedIds: ReadonlySet<number>;
+}
+
+export interface OptimisticTagBatchTransitionResult {
+  nextFiles: MediaFileItem[];
+  nextAiMatches: AiSimilarMatchItem[] | null;
+  removedFromFilesCount: number;
+  removedIdSet: Set<number>;
+  addedCount: number;
+  removedCount: number;
+  skippedCount: number;
+  processedCount: number;
+  removedAncestorIds: Set<number>;
+  previewAction: 'none' | 'update' | 'advance';
+  nextPreviewFile: MediaFileItem | null;
+  previewExhausted: boolean;
+}
+
+export function computeOptimisticTagBatchTransition(
+  params: OptimisticTagBatchTransitionParams
+): OptimisticTagBatchTransitionResult {
+  const {
+    files,
+    aiSearchRawMatches,
+    displayFiles,
+    previewFile,
+    fileIds,
+    tagId,
+    action,
+    tagMap,
+    childrenByParentMap,
+    baseQueryMatcher,
+    activeGalleryFilterMatcher,
+    selectedIds,
+  } = params;
+
+  const fileIdSet = new Set(fileIds);
+  const tagObj = tagMap.get(Number(tagId));
+  const activeLightboxFileId = previewFile?.id ?? null;
+
+  const ancestorSet =
+    action === 'add' ? getStrictAncestorTagIdsFromMap(tagMap, tagId) : new Set<number>();
+  const descendantSet =
+    action === 'add'
+      ? getStrictDescendantTagIdsFromMap(childrenByParentMap, tagId)
+      : new Set<number>();
+  const isAiView = aiSearchRawMatches !== null;
+  const processedIds = new Set<number>();
+  let addedCount = 0;
+  let removedCount = 0;
+  let skippedCount = 0;
+  const removedAncestorIds = new Set<number>();
+
+  let removedFromFilesCount = 0;
+  const removedIdSet = new Set<number>();
+  let updatedActiveLightboxFile: MediaFileItem | null = null;
+  let activeLightboxExcluded = false;
+
+  const nextFiles: MediaFileItem[] = [];
+  for (const f of files) {
+    if (!fileIdSet.has(f.id)) {
+      nextFiles.push(f);
+      continue;
+    }
+
+    const prevTags = f.tags || [];
+    const opt = computeOptimisticNextTags({
+      currentTags: prevTags,
+      tagId,
+      tagObj,
+      action,
+      ancestorSet,
+      descendantSet,
+    });
+    processedIds.add(f.id);
+    if (opt.added) addedCount++;
+    if (action === 'remove' && opt.nextTags.length < prevTags.length) removedCount++;
+    if (opt.skipped) skippedCount++;
+    for (const aid of opt.removedAncestorIds) {
+      removedAncestorIds.add(aid);
+    }
+
+    const updatedFile: MediaFileItem = { ...f, tags: opt.nextTags };
+    const stillMatchesBase = matchesGalleryFilter(updatedFile, baseQueryMatcher, opt.nextTags);
+    const isSelected = selectedIds.has(f.id);
+
+    if (!isAiView && activeLightboxFileId !== null && f.id === activeLightboxFileId) {
+      updatedActiveLightboxFile = updatedFile;
+      if (!stillMatchesBase && !isSelected) {
+        activeLightboxExcluded = true;
+      }
+    }
+
+    if (!stillMatchesBase && !isSelected) {
+      removedFromFilesCount++;
+      removedIdSet.add(f.id);
+      continue;
+    }
+
+    nextFiles.push(updatedFile);
+  }
+
+  let nextAiMatches: AiSimilarMatchItem[] | null = null;
+  if (isAiView && aiSearchRawMatches) {
+    const liveFilesById = new Map<number, MediaFileItem>();
+    for (const f of files) {
+      liveFilesById.set(f.id, f);
+    }
+    nextAiMatches = [];
+    for (const hit of aiSearchRawMatches) {
+      if (!fileIdSet.has(hit.id)) {
+        nextAiMatches.push(hit);
+        continue;
+      }
+
+      const live = liveFilesById.get(hit.id);
+      const mergedBase: AiSimilarMatchItem = live ? { ...hit, ...live } : hit;
+      const prevTags = mergedBase.tags || [];
+      const opt = computeOptimisticNextTags({
+        currentTags: prevTags,
+        tagId,
+        tagObj,
+        action,
+        ancestorSet,
+        descendantSet,
+      });
+      if (!processedIds.has(hit.id)) {
+        processedIds.add(hit.id);
+        if (opt.added) addedCount++;
+        if (action === 'remove' && opt.nextTags.length < prevTags.length) removedCount++;
+        if (opt.skipped) skippedCount++;
+        for (const aid of opt.removedAncestorIds) {
+          removedAncestorIds.add(aid);
+        }
+      }
+
+      const updatedHit: AiSimilarMatchItem = { ...mergedBase, tags: opt.nextTags };
+      const stillMatchesActive = matchesGalleryFilter(
+        updatedHit,
+        activeGalleryFilterMatcher,
+        opt.nextTags
+      );
+      const isSelected = selectedIds.has(hit.id);
+
+      if (activeLightboxFileId !== null && hit.id === activeLightboxFileId) {
+        updatedActiveLightboxFile = updatedHit;
+        if (!stillMatchesActive && !isSelected) {
+          activeLightboxExcluded = true;
+        }
+      }
+
+      if (!stillMatchesActive && !isSelected) {
+        removedIdSet.add(hit.id);
+        continue;
+      }
+
+      nextAiMatches.push(updatedHit);
+    }
+  }
+
+  let previewAction: 'none' | 'update' | 'advance' = 'none';
+  let nextPreviewFile: MediaFileItem | null = previewFile;
+  let previewExhausted = false;
+
+  if (previewFile !== null && activeLightboxFileId !== null && fileIdSet.has(activeLightboxFileId)) {
+    if (activeLightboxExcluded) {
+      const currentIdx = displayFiles.findIndex((df) => df.id === activeLightboxFileId);
+      if (currentIdx !== -1) {
+        let nextTarget: MediaFileItem | null = null;
+        for (let i = currentIdx + 1; i < displayFiles.length; i++) {
+          const cand = displayFiles[i];
+          if (!removedIdSet.has(cand.id)) {
+            nextTarget = cand;
+            break;
+          }
+        }
+        if (!nextTarget) {
+          for (let i = currentIdx - 1; i >= 0; i--) {
+            const cand = displayFiles[i];
+            if (!removedIdSet.has(cand.id)) {
+              nextTarget = cand;
+              break;
+            }
+          }
+        }
+        previewAction = 'advance';
+        nextPreviewFile = nextTarget;
+        previewExhausted = nextTarget === null;
+      }
+    } else if (updatedActiveLightboxFile) {
+      previewAction = 'update';
+      nextPreviewFile = updatedActiveLightboxFile;
+    } else {
+      // Non-cover stack member open in Lightbox (absent from collapsed `files` / `aiSearchRawMatches`)
+      const prevTags = previewFile.tags || [];
+      const opt = computeOptimisticNextTags({
+        currentTags: prevTags,
+        tagId,
+        tagObj,
+        action,
+        ancestorSet,
+        descendantSet,
+      });
+      if (!processedIds.has(previewFile.id)) {
+        processedIds.add(previewFile.id);
+        if (opt.added) addedCount++;
+        if (action === 'remove' && opt.nextTags.length < prevTags.length) removedCount++;
+        if (opt.skipped) skippedCount++;
+        for (const aid of opt.removedAncestorIds) {
+          removedAncestorIds.add(aid);
+        }
+      }
+      previewAction = 'update';
+      nextPreviewFile = { ...previewFile, tags: opt.nextTags };
+    }
+  }
+
+  return {
+    nextFiles,
+    nextAiMatches,
+    removedFromFilesCount,
+    removedIdSet,
+    addedCount,
+    removedCount,
+    skippedCount,
+    processedCount: processedIds.size,
+    removedAncestorIds,
+    previewAction,
+    nextPreviewFile,
+    previewExhausted,
+  };
+}
+
+export function applySingleFileTagCountDelta(
+  prevTags: readonly TagItem[],
+  params: {
+    tagId: number;
+    action: 'add' | 'remove';
+    removedAncestorIds: ReadonlySet<number>;
+    shouldAdjustTargetCount: boolean;
+  }
+): TagItem[] {
+  const { tagId, action, removedAncestorIds, shouldAdjustTargetCount } = params;
+  const delta = action === 'add' ? 1 : -1;
+  return prevTags.map((tag) => {
+    if (tag.id === tagId && shouldAdjustTargetCount) {
+      return {
+        ...tag,
+        direct_count: Math.max(0, (tag.direct_count ?? 0) + delta),
+        recursive_count: Math.max(0, (tag.recursive_count ?? tag.direct_count ?? 0) + delta),
+      };
+    }
+    if (action === 'add' && removedAncestorIds.has(tag.id)) {
+      return {
+        ...tag,
+        direct_count: Math.max(0, (tag.direct_count ?? 0) - 1),
+      };
+    }
+    return tag;
+  });
+}
+
 interface UseFileTagBatchActionsOptions {
   files: MediaFileItem[];
   setFiles: React.Dispatch<React.SetStateAction<MediaFileItem[]>>;
@@ -117,248 +478,76 @@ export function useFileTagBatchActions({
     ]
   );
 
-  const childrenByParentMap = useMemo(() => {
-    const map = new Map<number, number[]>();
-    for (const t of tags) {
-      if (t.parent_id !== null && t.parent_id !== undefined) {
-        const pid = Number(t.parent_id);
-        const list = map.get(pid) ?? [];
-        list.push(Number(t.id));
-        map.set(pid, list);
-      }
-    }
-    return map;
-  }, [tags]);
-
-  const getStrictAncestorTagIds = useCallback(
-    (targetTagId: number): Set<number> => {
-      const ancestors = new Set<number>();
-      const visited = new Set<number>([Number(targetTagId)]);
-      let curr = tagMap.get(Number(targetTagId))?.parent_id ?? null;
-      while (curr !== null && curr !== undefined && !visited.has(Number(curr))) {
-        const numCurr = Number(curr);
-        visited.add(numCurr);
-        ancestors.add(numCurr);
-        curr = tagMap.get(numCurr)?.parent_id ?? null;
-      }
-      return ancestors;
-    },
-    [tagMap]
-  );
-
-  const getStrictDescendantTagIds = useCallback(
-    (targetTagId: number): Set<number> => {
-      const descendants = new Set<number>();
-      const stack = [...(childrenByParentMap.get(Number(targetTagId)) ?? [])];
-      while (stack.length > 0) {
-        const curr = stack.pop()!;
-        if (curr === Number(targetTagId) || descendants.has(curr)) continue;
-        descendants.add(curr);
-        const kids = childrenByParentMap.get(curr);
-        if (kids) {
-          for (const k of kids) {
-            if (!descendants.has(k)) stack.push(k);
-          }
-        }
-      }
-      return descendants;
-    },
-    [childrenByParentMap]
-  );
+  const childrenByParentMap = useMemo(() => buildTagChildrenByParentMap(tags), [tags]);
 
   const applyOptimisticTagChanges = useCallback(
     (
       fileIds: number[],
       tagId: number,
       action: 'add' | 'remove'
-    ): { addedCount: number; skippedCount: number; removedAncestorIds: Set<number> } => {
-      const fileIdSet = new Set(fileIds);
-      const tagObj = tagMap.get(Number(tagId));
-      const activeLightboxFileId = previewFile?.id ?? null;
+    ): {
+      addedCount: number;
+      removedCount: number;
+      skippedCount: number;
+      processedCount: number;
+      removedAncestorIds: Set<number>;
+    } => {
+      const transition = computeOptimisticTagBatchTransition({
+        files,
+        aiSearchRawMatches,
+        displayFiles,
+        previewFile,
+        fileIds,
+        tagId,
+        action,
+        tagMap,
+        childrenByParentMap,
+        baseQueryMatcher,
+        activeGalleryFilterMatcher,
+        selectedIds,
+      });
 
-      const ancestorSet = action === 'add' ? getStrictAncestorTagIds(tagId) : new Set<number>();
-      const descendantSet = action === 'add' ? getStrictDescendantTagIds(tagId) : new Set<number>();
-      const isAiView = aiSearchRawMatches !== null;
-      const processedIds = new Set<number>();
-      let addedCount = 0;
-      let skippedCount = 0;
-      const removedAncestorIds = new Set<number>();
-
-      let removedFromFilesCount = 0;
-      const removedIdSet = new Set<number>();
-      let updatedActiveLightboxFile: MediaFileItem | null = null;
-      let activeLightboxExcluded = false;
-
-      const nextFilesList: MediaFileItem[] = [];
-      for (const f of files) {
-        if (!fileIdSet.has(f.id)) {
-          nextFilesList.push(f);
-          continue;
-        }
-
-        const opt = computeOptimisticNextTags({
-          currentTags: f.tags || [],
-          tagId,
-          tagObj,
-          action,
-          ancestorSet,
-          descendantSet,
-        });
-        processedIds.add(f.id);
-        if (opt.added) addedCount++;
-        if (opt.skipped) skippedCount++;
-        for (const aid of opt.removedAncestorIds) {
-          removedAncestorIds.add(aid);
-        }
-
-        const updatedFile: MediaFileItem = { ...f, tags: opt.nextTags };
-        const stillMatchesBase = matchesGalleryFilter(updatedFile, baseQueryMatcher, opt.nextTags);
-        const isSelected = selectedIds.has(f.id);
-
-        if (!isAiView && activeLightboxFileId !== null && f.id === activeLightboxFileId) {
-          updatedActiveLightboxFile = updatedFile;
-          if (!stillMatchesBase && !isSelected) {
-            activeLightboxExcluded = true;
-          }
-        }
-
-        if (!stillMatchesBase && !isSelected) {
-          removedFromFilesCount++;
-          removedIdSet.add(f.id);
-          pendingRemovalIdsRef.current.delete(f.id);
-          continue;
-        }
-
-        pendingRemovalIdsRef.current.delete(f.id);
-        nextFilesList.push(updatedFile);
+      for (const fid of fileIds) {
+        pendingRemovalIdsRef.current.delete(fid);
       }
 
-      setFiles(nextFilesList);
-
-      if (isAiView) {
-        const liveFilesById = new Map<number, MediaFileItem>();
-        for (const f of files) {
-          liveFilesById.set(f.id, f);
-        }
-        const nextAiMatches: AiSimilarMatchItem[] = [];
-        for (const hit of aiSearchRawMatches) {
-          if (!fileIdSet.has(hit.id)) {
-            nextAiMatches.push(hit);
-            continue;
-          }
-
-          const live = liveFilesById.get(hit.id);
-          const mergedBase: AiSimilarMatchItem = live ? { ...hit, ...live } : hit;
-          const opt = computeOptimisticNextTags({
-            currentTags: mergedBase.tags || [],
-            tagId,
-            tagObj,
-            action,
-            ancestorSet,
-            descendantSet,
-          });
-          if (!processedIds.has(hit.id)) {
-            processedIds.add(hit.id);
-            if (opt.added) addedCount++;
-            if (opt.skipped) skippedCount++;
-            for (const aid of opt.removedAncestorIds) {
-              removedAncestorIds.add(aid);
-            }
-          }
-
-          const updatedHit: AiSimilarMatchItem = { ...mergedBase, tags: opt.nextTags };
-          const stillMatchesActive = matchesGalleryFilter(
-            updatedHit,
-            activeGalleryFilterMatcher,
-            opt.nextTags
-          );
-          const isSelected = selectedIds.has(hit.id);
-
-          if (activeLightboxFileId !== null && hit.id === activeLightboxFileId) {
-            updatedActiveLightboxFile = updatedHit;
-            if (!stillMatchesActive && !isSelected) {
-              activeLightboxExcluded = true;
-            }
-          }
-
-          if (!stillMatchesActive && !isSelected) {
-            removedIdSet.add(hit.id);
-            pendingRemovalIdsRef.current.delete(hit.id);
-            continue;
-          }
-
-          pendingRemovalIdsRef.current.delete(hit.id);
-          nextAiMatches.push(updatedHit);
-        }
-        setAiSearchRawMatches(nextAiMatches);
+      setFiles(transition.nextFiles);
+      if (transition.nextAiMatches !== null) {
+        setAiSearchRawMatches(transition.nextAiMatches);
       }
 
-      if (activeLightboxFileId !== null && fileIdSet.has(activeLightboxFileId)) {
-        if (activeLightboxExcluded) {
-          const currentIdx = displayFiles.findIndex((df) => df.id === activeLightboxFileId);
-          if (currentIdx !== -1) {
-            let nextTarget: MediaFileItem | null = null;
-            for (let i = currentIdx + 1; i < displayFiles.length; i++) {
-              const cand = displayFiles[i];
-              if (!removedIdSet.has(cand.id)) {
-                nextTarget = cand;
-                break;
-              }
-            }
-            if (!nextTarget) {
-              for (let i = currentIdx - 1; i >= 0; i--) {
-                const cand = displayFiles[i];
-                if (!removedIdSet.has(cand.id)) {
-                  nextTarget = cand;
-                  break;
-                }
-              }
-            }
-            setPreviewFile(nextTarget);
-            if (!nextTarget) {
-              showToast(t('hook.triageComplete'));
-            }
-          }
-        } else if (updatedActiveLightboxFile) {
-          setPreviewFile(updatedActiveLightboxFile);
-        } else {
-          setPreviewFile((prev) => {
-            if (!prev || prev.id !== activeLightboxFileId) return prev;
-            const opt = computeOptimisticNextTags({
-              currentTags: prev.tags || [],
-              tagId,
-              tagObj,
-              action,
-              ancestorSet,
-              descendantSet,
-            });
-            return { ...prev, tags: opt.nextTags };
-          });
+      if (transition.previewAction === 'advance') {
+        setPreviewFile(transition.nextPreviewFile);
+        if (transition.previewExhausted) {
+          showToast(t('hook.triageComplete'));
         }
+      } else if (transition.previewAction === 'update' && transition.nextPreviewFile) {
+        setPreviewFile(transition.nextPreviewFile);
       }
 
-      if (removedFromFilesCount > 0) {
-        setTotalFilesCount((prev) => Math.max(0, prev - removedFromFilesCount));
+      if (transition.removedFromFilesCount > 0) {
+        setTotalFilesCount((prev) => Math.max(0, prev - transition.removedFromFilesCount));
       }
-      if (removedIdSet.size > 0) {
+      if (transition.removedIdSet.size > 0) {
         setSelectedIds((prev) => {
-          let changed = false;
-          const next = new Set(prev);
-          removedIdSet.forEach((id) => {
-            if (next.delete(id)) changed = true;
-          });
-          if (!changed) return prev;
-          if (next.size === 0) {
-            setLastSelectedId(null);
-          } else if (lastSelectedId !== null && removedIdSet.has(lastSelectedId)) {
-            const remaining = Array.from(next);
-            setLastSelectedId(remaining.length > 0 ? remaining[remaining.length - 1] : null);
-          }
-          return next;
+          const sel = computeNextSelectionAfterRemoval(
+            prev,
+            transition.removedIdSet,
+            lastSelectedId
+          );
+          if (!sel.changed) return prev;
+          setLastSelectedId(sel.nextLastSelectedId);
+          return sel.nextSelectedIds;
         });
       }
 
-      return { addedCount, skippedCount, removedAncestorIds };
+      return {
+        addedCount: transition.addedCount,
+        removedCount: transition.removedCount,
+        skippedCount: transition.skippedCount,
+        processedCount: transition.processedCount,
+        removedAncestorIds: transition.removedAncestorIds,
+      };
     },
     [
       files,
@@ -367,7 +556,8 @@ export function useFileTagBatchActions({
       setAiSearchRawMatches,
       displayFiles,
       tagMap,
-      previewFile?.id,
+      childrenByParentMap,
+      previewFile,
       setPreviewFile,
       baseQueryMatcher,
       activeGalleryFilterMatcher,
@@ -377,8 +567,6 @@ export function useFileTagBatchActions({
       setLastSelectedId,
       setTotalFilesCount,
       showToast,
-      getStrictAncestorTagIds,
-      getStrictDescendantTagIds,
     ]
   );
 
@@ -419,43 +607,47 @@ export function useFileTagBatchActions({
             expandStacks,
           }),
         });
-        if (res.ok) {
-          const data = await res.json().catch(() => null);
-          if (
-            expandStacks &&
-            data &&
-            Array.isArray(data.expandedFileIds) &&
-            data.expandedFileIds.length > fileIds.length
-          ) {
-            invalidateStackCache();
-          }
-          if (
-            action === 'add' &&
-            data &&
-            typeof data.skippedCount === 'number' &&
-            data.skippedCount > 0 &&
-            optResult.skippedCount === 0
-          ) {
-            if (data.addedCount > 0) {
-              setActionToast({
-                message: t('hook.batchTagAddedWithSkipped', {
-                  added: data.addedCount,
-                  label,
-                  skipped: data.skippedCount,
-                }),
-              });
-            } else {
-              setActionToast({
-                message: t('hook.batchTagSkippedAll', { skipped: data.skippedCount, label }),
-              });
-            }
-          }
-          void fetchTags();
-          void fetchOtherMetadata();
+        if (!res.ok) {
+          setActionToast({ message: t('hook.batchTagUpdateFailed') });
+          void refreshAll();
+          return;
         }
+        const data = await res.json().catch(() => null);
+        if (
+          expandStacks &&
+          data &&
+          Array.isArray(data.expandedFileIds) &&
+          data.expandedFileIds.length > fileIds.length
+        ) {
+          invalidateStackCache();
+        }
+        if (
+          action === 'add' &&
+          data &&
+          typeof data.skippedCount === 'number' &&
+          data.skippedCount > 0 &&
+          optResult.skippedCount === 0
+        ) {
+          if (data.addedCount > 0) {
+            setActionToast({
+              message: t('hook.batchTagAddedWithSkipped', {
+                added: data.addedCount,
+                label,
+                skipped: data.skippedCount,
+              }),
+            });
+          } else {
+            setActionToast({
+              message: t('hook.batchTagSkippedAll', { skipped: data.skippedCount, label }),
+            });
+          }
+        }
+        void fetchTags();
+        void fetchOtherMetadata();
       } catch (err) {
         console.error('Batch tag toggle error:', err);
         setActionToast({ message: t('hook.batchTagUpdateFailed') });
+        void refreshAll();
       }
     },
     [
@@ -466,15 +658,19 @@ export function useFileTagBatchActions({
       setActionToast,
       fetchTags,
       fetchOtherMetadata,
+      refreshAll,
     ]
   );
 
   const handleDropFilesToTag = useCallback(
     async (targetTagId: number, explicitFileIds?: number[], _forceAdd?: boolean) => {
-      const fileIds =
-        explicitFileIds && explicitFileIds.length > 0
-          ? explicitFileIds
-          : Array.from(selectedIds);
+      const fileIds = Array.from(
+        new Set(
+          explicitFileIds && explicitFileIds.length > 0
+            ? explicitFileIds
+            : Array.from(selectedIds)
+        )
+      );
       if (fileIds.length === 0) return;
       const expandStacks = query.collapseStacks !== false;
 
@@ -525,37 +721,41 @@ export function useFileTagBatchActions({
             expandStacks,
           }),
         });
-        if (res.ok) {
-          const data = await res.json().catch(() => null);
-          const expandedIds: number[] = Array.isArray(data?.expandedFileIds)
-            ? data.expandedFileIds
-            : fileIds;
-          if (expandStacks && expandedIds.length > fileIds.length) {
-            invalidateStackCache();
-          }
-          if (data && typeof data.skippedCount === 'number') {
-            if (
-              data.skippedCount !== optResult.skippedCount ||
-              data.addedCount !== optResult.addedCount ||
-              expandedIds.length > fileIds.length
-            ) {
-              setActionToast(
-                buildDropToast(
-                  data.addedCount ?? optResult.addedCount,
-                  data.skippedCount ?? optResult.skippedCount,
-                  Array.isArray(data.addedFileIds) && data.addedFileIds.length > 0
-                    ? data.addedFileIds
-                    : expandedIds
-                )
-              );
-            }
-          }
-          void fetchTags();
-          void fetchOtherMetadata();
+        if (!res.ok) {
+          setActionToast({ message: t('hook.batchTagAddFailed') });
+          void refreshAll();
+          return;
         }
+        const data = await res.json().catch(() => null);
+        const expandedIds: number[] = Array.isArray(data?.expandedFileIds)
+          ? data.expandedFileIds
+          : fileIds;
+        if (expandStacks && expandedIds.length > fileIds.length) {
+          invalidateStackCache();
+        }
+        if (data && typeof data.skippedCount === 'number') {
+          if (
+            data.skippedCount !== optResult.skippedCount ||
+            data.addedCount !== optResult.addedCount ||
+            expandedIds.length > fileIds.length
+          ) {
+            setActionToast(
+              buildDropToast(
+                data.addedCount ?? optResult.addedCount,
+                data.skippedCount ?? optResult.skippedCount,
+                Array.isArray(data.addedFileIds) && data.addedFileIds.length > 0
+                  ? data.addedFileIds
+                  : expandedIds
+              )
+            );
+          }
+        }
+        void fetchTags();
+        void fetchOtherMetadata();
       } catch (err) {
         console.error('Attach tag error:', err);
         setActionToast({ message: t('hook.batchTagAddFailed') });
+        void refreshAll();
       }
     },
     [
@@ -573,10 +773,13 @@ export function useFileTagBatchActions({
 
   const handleDropFilesToUntagged = useCallback(
     async (explicitFileIds?: number[]) => {
-      const fileIds =
-        explicitFileIds && explicitFileIds.length > 0
-          ? explicitFileIds
-          : Array.from(selectedIds);
+      const fileIds = Array.from(
+        new Set(
+          explicitFileIds && explicitFileIds.length > 0
+            ? explicitFileIds
+            : Array.from(selectedIds)
+        )
+      );
       if (fileIds.length === 0) return;
       const expandStacks = query.collapseStacks !== false;
 
@@ -636,15 +839,20 @@ export function useFileTagBatchActions({
             expandStacks,
           }),
         });
-        if (res.ok) {
-          if (expandStacks) {
-            invalidateStackCache();
-          }
-          void fetchTags();
-          void fetchOtherMetadata();
+        if (!res.ok) {
+          setActionToast({ message: t('hook.batchTagUpdateFailed') });
+          void refreshAll();
+          return;
         }
+        if (expandStacks) {
+          invalidateStackCache();
+        }
+        void fetchTags();
+        void fetchOtherMetadata();
       } catch (err) {
         console.error('Clear tags error:', err);
+        setActionToast({ message: t('hook.batchTagUpdateFailed') });
+        void refreshAll();
       }
     },
     [
@@ -662,21 +870,25 @@ export function useFileTagBatchActions({
       setActionToast,
       fetchTags,
       fetchOtherMetadata,
+      refreshAll,
     ]
   );
 
   const handleDropFilesToTrash = useCallback(
     async (explicitFileIds?: number[]) => {
-      const fileIds =
-        explicitFileIds && explicitFileIds.length > 0
-          ? explicitFileIds
-          : Array.from(selectedIds);
+      const fileIds = Array.from(
+        new Set(
+          explicitFileIds && explicitFileIds.length > 0
+            ? explicitFileIds
+            : Array.from(selectedIds)
+        )
+      );
       if (fileIds.length === 0) return;
 
       const fileIdSet = new Set(fileIds);
       if (!query.isDeleted) {
         setFiles((prev) => prev.filter((f) => !fileIdSet.has(f.id)));
-        setTotalFilesCount((prev) => Math.max(0, prev - fileIds.length));
+        setTotalFilesCount((prev) => Math.max(0, prev - fileIdSet.size));
         if (aiSearchRawMatches !== null) {
           setAiSearchRawMatches((prev) =>
             prev ? prev.filter((hit) => !fileIdSet.has(hit.id)) : prev
@@ -706,11 +918,14 @@ export function useFileTagBatchActions({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ fileIds, restore: false }),
         });
-        if (res.ok) {
-          void fetchOtherMetadata();
+        if (!res.ok) {
+          void refreshAll();
+          return;
         }
+        void fetchOtherMetadata();
       } catch (err) {
         console.error('Trash error:', err);
+        void refreshAll();
       }
     },
     [
@@ -751,23 +966,17 @@ export function useFileTagBatchActions({
 
       setHasLightboxTagChanges(true);
 
-      const delta = action === 'add' ? 1 : -1;
+      const shouldAdjustTargetCount =
+        action === 'add'
+          ? optResult.processedCount === 0 || optResult.addedCount > 0
+          : optResult.processedCount === 0 || optResult.removedCount > 0;
+
       setTags((prev) =>
-        prev.map((t) => {
-          if (t.id === tagId) {
-            return {
-              ...t,
-              direct_count: Math.max(0, (t.direct_count ?? 0) + delta),
-              recursive_count: Math.max(0, (t.recursive_count ?? t.direct_count ?? 0) + delta),
-            };
-          }
-          if (action === 'add' && optResult.removedAncestorIds.has(t.id)) {
-            return {
-              ...t,
-              direct_count: Math.max(0, (t.direct_count ?? 0) - 1),
-            };
-          }
-          return t;
+        applySingleFileTagCountDelta(prev, {
+          tagId,
+          action,
+          removedAncestorIds: optResult.removedAncestorIds,
+          shouldAdjustTargetCount,
         })
       );
 

@@ -228,26 +228,26 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
         }}
         className={`relative group flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors ${
           isDraggingThis
-            ? 'opacity-40 border-dashed border-blue-400 bg-blue-950/20'
+            ? 'opacity-40 border-dashed border-blue-400 bg-accent-subtle'
             : activeDropPos === 'inside'
-            ? 'bg-blue-600/30 border-blue-400 ring-2 ring-blue-400'
+            ? 'bg-accent-solid/30 border-blue-400 ring-2 ring-blue-400'
             : isSelected
-            ? 'bg-blue-500/15 border-blue-500/40'
-            : 'bg-[#1b1b1f] hover:bg-[#222228] border-[#2e2e34]'
+            ? 'bg-accent-subtle border-accent-border'
+            : 'bg-bg-surface hover:bg-bg-surface-hover border-border-default'
         }`}
         style={{ marginLeft: `${indentPx}px` }}
       >
         {/* Top / Bottom / Inside Drop Indicators */}
         {activeDropPos === 'before' && (
           <div className="pointer-events-none absolute -top-1.5 inset-x-2 h-1 rounded-full bg-blue-400 shadow-[0_0_8px_#60a5fa] flex items-center z-20">
-            <span className="ml-4 -mt-4 px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold shadow">
+            <span className="ml-4 -mt-4 px-2 py-0.5 rounded bg-accent-solid text-white text-[10px] font-bold shadow">
               {t('tagRow.dropBefore', { name: node.name })}
             </span>
           </div>
         )}
         {activeDropPos === 'after' && (
           <div className="pointer-events-none absolute -bottom-1.5 inset-x-2 h-1 rounded-full bg-blue-400 shadow-[0_0_8px_#60a5fa] flex items-center z-20">
-            <span className="ml-4 mt-4 px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold shadow">
+            <span className="ml-4 mt-4 px-2 py-0.5 rounded bg-accent-solid text-white text-[10px] font-bold shadow">
               {t('tagRow.dropAfter', { name: node.name })}
             </span>
           </div>
@@ -262,9 +262,9 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           {/* 階層深さバッジ (L1〜L5) */}
           <span
-            className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 ${
+            className={`text-[9px] font-mono tabular-nums-ui font-bold px-1.5 py-0.5 rounded border shrink-0 ${
               node.depth === 0
-                ? 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                ? 'bg-bg-raised text-text-secondary border-border-default'
                 : node.depth === 1
                 ? 'bg-blue-500/15 text-blue-300 border-blue-500/30'
                 : node.depth === 2
@@ -280,7 +280,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
 
           {/* ドラッグハンドル */}
           <div
-            className="cursor-grab active:cursor-grabbing text-zinc-500 hover:text-white p-0.5"
+            className="cursor-grab active:cursor-grabbing text-text-muted hover:text-text-primary p-0.5"
             title={t('tagRow.dragTitle')}
           >
             <GripVertical className="w-3.5 h-3.5" />
@@ -290,11 +290,13 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           <button
             type="button"
             onClick={(e) => onToggleSelectTag(node.id, e.shiftKey)}
-            className="text-zinc-500 hover:text-blue-400 p-0.5 cursor-pointer"
+            aria-label={t('tagRow.selectTitle')}
+            aria-pressed={isSelected}
+            className="text-text-muted hover:text-accent-text p-0.5 cursor-pointer"
             title={t('tagRow.selectTitle')}
           >
             {isSelected ? (
-              <CheckSquare className="w-4 h-4 text-blue-400" />
+              <CheckSquare className="w-4 h-4 text-accent-text" />
             ) : (
               <Square className="w-4 h-4" />
             )}
@@ -305,7 +307,9 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             <button
               type="button"
               onClick={() => onToggleExpand(node.id)}
-              className="p-1 rounded-md hover:bg-white/10 text-zinc-300 flex items-center gap-1"
+              aria-expanded={isExpanded}
+              aria-label={isExpanded ? t('tagRow.collapseChildren') : t('tagRow.expandChildren')}
+              className="p-1 rounded-md hover:bg-bg-raised text-text-secondary flex items-center gap-1 cursor-pointer"
               title={isExpanded ? t('tagRow.collapseChildren') : t('tagRow.expandChildren')}
             >
               {isExpanded ? (
@@ -313,11 +317,11 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               ) : (
                 <ChevronRight className="w-3.5 h-3.5" style={{ color: node.color || '#3b82f6' }} />
               )}
-              <Folder className="w-3.5 h-3.5 text-blue-400/80" />
+              <Folder className="w-3.5 h-3.5 text-accent-text/80" />
             </button>
           ) : (
             <span className="w-6 shrink-0 flex items-center justify-center">
-              <TagIcon className="w-3 h-3 text-zinc-600" />
+              <TagIcon className="w-3 h-3 text-text-muted" />
             </span>
           )}
 
@@ -328,13 +332,15 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 type="button"
                 onClick={() => onSetColorPickerId(colorPickerId === node.id ? null : node.id)}
                 title={t('tagRow.changeColorIcon')}
+                aria-label={t('tagRow.changeColorIcon')}
+                aria-expanded={colorPickerId === node.id}
                 className="w-5 h-5 rounded-full ring-2 ring-white/20 hover:ring-white transition-transform hover:scale-110 shrink-0 shadow-xs cursor-pointer flex items-center justify-center p-[1px]"
                 style={{ backgroundColor: node.color }}
               >
                 <img
                   src={node.thumbnail_url}
                   alt={node.name}
-                  className="w-full h-full rounded-full object-cover bg-zinc-900"
+                  className="w-full h-full rounded-full object-cover bg-bg-surface"
                   loading="lazy"
                 />
               </button>
@@ -343,7 +349,9 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 type="button"
                 onClick={() => onSetColorPickerId(colorPickerId === node.id ? null : node.id)}
                 title={t('tagRow.changeColor')}
-                className={`w-3.5 h-3.5 rounded-full ring-2 ring-white/20 hover:ring-white transition-transform hover:scale-110 shrink-0 ${getColorVisibilityClass(
+                aria-label={t('tagRow.changeColor')}
+                aria-expanded={colorPickerId === node.id}
+                className={`w-3.5 h-3.5 rounded-full ring-2 ring-white/20 hover:ring-white transition-transform hover:scale-110 shrink-0 cursor-pointer ${getColorVisibilityClass(
                   node.color
                 )}`}
                 style={{ backgroundColor: node.color }}
@@ -386,19 +394,22 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 type="text"
                 value={editingName}
                 onChange={(e) => onChangeEditingName(e.target.value)}
+                aria-label={t('tagRow.renameTitle')}
                 autoFocus
-                className="px-2 py-0.5 rounded-lg bg-[#121214] border border-blue-500 text-xs text-white w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                className="px-2 py-0.5 rounded-lg bg-bg-sunken border border-accent-solid text-xs text-text-primary w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
               />
               <button
                 type="submit"
-                className="p-1 rounded bg-blue-600 text-white hover:bg-blue-500"
+                aria-label={t('common.save')}
+                className="p-1 rounded bg-accent-solid text-white hover:bg-accent-solid-hover cursor-pointer"
               >
                 <Check className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={onCancelEditName}
-                className="p-1 rounded bg-zinc-800 text-zinc-300"
+                aria-label={t('tagMgr.cancel')}
+                className="p-1 rounded bg-bg-raised hover:bg-bg-raised-hover text-text-secondary cursor-pointer"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -407,14 +418,14 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             <div className="flex items-center gap-2 min-w-0 flex-wrap">
               <span
                 onDoubleClick={() => onStartEditName(node)}
-                className="text-xs sm:text-sm font-bold text-zinc-100 truncate cursor-pointer hover:text-blue-300"
+                className="text-xs sm:text-sm font-bold text-text-primary truncate cursor-pointer hover:text-accent-text"
                 title={t('tagRow.doubleClickRename')}
               >
                 #{node.name}
               </span>
 
               {hasChildren && (
-                <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700/60">
+                <span className="text-[10px] font-semibold tabular-nums-ui px-1.5 py-0.2 rounded-full bg-bg-raised text-text-muted border border-border-default">
                   {t('tagRow.childCount', { count: node.children.length })}
                 </span>
               )}
@@ -452,7 +463,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                         ? t('tagRow.ruleCountDesc')
                         : t('tagRow.ruleCountAsc'),
                   })}
-                  className="px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[9px] font-semibold flex items-center gap-0.5 font-mono"
+                  className="px-1.5 py-0.2 rounded bg-accent-subtle text-accent-text border border-accent-border text-[9px] font-semibold flex items-center gap-0.5 font-mono"
                 >
                   <ArrowUpDown className="w-2.5 h-2.5" />
                   {node.sort_rule === 'name-asc' || node.sort_rule === 'name-desc'
@@ -524,10 +535,11 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               onSelectPreviewTag(node);
             }}
             title={t('tagRow.previewTitle', { name: node.name })}
-            className={`px-2 py-0.5 rounded-lg border text-[11px] font-mono font-semibold flex items-center gap-1 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
+            aria-pressed={previewTagId === node.id}
+            className={`px-2 py-0.5 rounded-lg border text-[11px] font-mono tabular-nums-ui font-semibold flex items-center gap-1 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
               previewTagId === node.id
-                ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                : 'bg-[#141417] hover:bg-blue-600/25 border-[#2e2e34] hover:border-blue-500/40 text-zinc-300 hover:text-blue-200'
+                ? 'bg-accent-solid text-white border-accent-solid shadow-sm'
+                : 'bg-bg-sunken hover:bg-accent-subtle border-border-default hover:border-accent-border text-text-secondary hover:text-accent-text'
             }`}
           >
             <Eye className="w-3 h-3" />
@@ -542,7 +554,8 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               onOpenTagInGallery(node.id);
             }}
             title={t('tagRow.openGalleryTitle')}
-            className="p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-zinc-200 cursor-pointer mr-1"
+            aria-label={t('tagRow.openGalleryTitle')}
+            className="p-1 rounded hover:bg-bg-raised text-text-muted hover:text-text-primary cursor-pointer mr-1"
           >
             <ExternalLink className="w-3 h-3" />
           </button>
@@ -557,11 +570,13 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               <button
                 type="button"
                 title={t('tagRow.sortChildrenTitle', { name: node.name, count: directChildren.length })}
+                aria-label={t('tagRow.sortChildrenTitle', { name: node.name, count: directChildren.length })}
+                aria-expanded={isSortingChildren}
                 onClick={() => onSetOpenSortMenuTagId(isSortingChildren ? null : node.id)}
                 className={`p-1.5 rounded-lg border text-xs transition-colors flex items-center gap-1 cursor-pointer mr-0.5 ${
                   isSortingChildren
-                    ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                    : 'bg-[#141417] hover:bg-blue-600/20 border-[#2e2e34] text-zinc-400 hover:text-blue-300'
+                    ? 'bg-accent-solid text-white border-accent-solid shadow-sm'
+                    : 'bg-bg-sunken hover:bg-accent-subtle border-border-default text-text-muted hover:text-accent-text'
                 }`}
               >
                 <ArrowDownUp className="w-3 h-3" />
@@ -569,22 +584,23 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               </button>
 
               {isSortingChildren && (
-                <div className="absolute right-0 top-8 w-60 bg-[#1a1a1e] border border-zinc-700/80 rounded-xl shadow-2xl py-1 z-50 text-xs text-zinc-200 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 divide-y divide-zinc-800">
+                <div className="absolute right-0 top-8 w-60 bg-bg-surface border border-border-default rounded-xl shadow-2xl py-1 z-50 text-xs text-text-primary backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 divide-y divide-border-subtle">
                   <div>
-                    <div className="px-3 py-1.5 text-[10px] text-zinc-400 font-semibold flex items-center justify-between">
-                      <span className="flex items-center gap-1 text-blue-400 font-bold">
+                    <div className="px-3 py-1.5 text-[10px] text-text-muted font-semibold flex items-center justify-between">
+                      <span className="flex items-center gap-1 text-accent-text font-bold">
                         <ArrowUpDown className="w-3 h-3" />
                         {t('tagRow.dynamicSortHeading')}
                       </span>
                       <button
                         type="button"
                         onClick={() => onSetOpenSortMenuTagId(null)}
-                        className="text-zinc-500 hover:text-white"
+                        aria-label={t('common.close')}
+                        className="text-text-muted hover:text-text-primary cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
                     </div>
-                    <p className="px-3 pb-1 text-[9px] text-zinc-500">
+                    <p className="px-3 pb-1 text-[9px] text-text-muted">
                       {t('tagRow.dynamicSortDesc')}
                     </p>
                     {(
@@ -599,10 +615,10 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                       <button
                         key={item.rule}
                         type="button"
-                        className={`w-full text-left px-3 py-1.5 hover:bg-blue-600/20 hover:text-blue-300 flex items-center justify-between cursor-pointer transition-colors ${
+                        className={`w-full text-left px-3 py-1.5 hover:bg-accent-subtle hover:text-accent-text flex items-center justify-between cursor-pointer transition-colors ${
                           (node.sort_rule || 'manual') === item.rule
-                            ? 'text-blue-400 font-semibold bg-blue-600/10'
-                            : 'text-zinc-300'
+                            ? 'text-accent-text font-semibold bg-accent-subtle'
+                            : 'text-text-secondary'
                         }`}
                         onClick={async () => {
                           onSetOpenSortMenuTagId(null);
@@ -611,26 +627,26 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                       >
                         <span>{item.label}</span>
                         {(node.sort_rule || 'manual') === item.rule && (
-                          <Check className="w-3.5 h-3.5 text-blue-400" />
+                          <Check className="w-3.5 h-3.5 text-accent-text" />
                         )}
                       </button>
                     ))}
                   </div>
 
                   <div className="pt-1">
-                    <div className="px-3 py-1 text-[10px] text-zinc-400 font-semibold">
+                    <div className="px-3 py-1 text-[10px] text-text-muted font-semibold">
                       {t('tagRow.oneTimeSortHeading')}
                     </div>
                     <button
                       type="button"
-                      className="w-full text-left px-3 py-1.5 hover:bg-blue-600/20 hover:text-blue-300 flex items-center gap-2 cursor-pointer transition-colors text-zinc-400"
+                      className="w-full text-left px-3 py-1.5 hover:bg-accent-subtle hover:text-accent-text flex items-center gap-2 cursor-pointer transition-colors text-text-secondary"
                       onClick={() => void onApplySort(node.id, 'alphabetical')}
                     >
                       <span>🔤</span> {t('tagRow.oneTimeAlpha')}
                     </button>
                     <button
                       type="button"
-                      className="w-full text-left px-3 py-1.5 hover:bg-blue-600/20 hover:text-blue-300 flex items-center gap-2 cursor-pointer transition-colors text-zinc-400"
+                      className="w-full text-left px-3 py-1.5 hover:bg-accent-subtle hover:text-accent-text flex items-center gap-2 cursor-pointer transition-colors text-text-secondary"
                       onClick={() => void onApplySort(node.id, 'count-desc')}
                     >
                       <span>📊</span> {t('tagRow.oneTimeCount')}
@@ -642,13 +658,14 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
           )}
 
           {/* 同階層内の並び替え (↑ / ↓) */}
-          <div className="flex items-center rounded-lg bg-[#141417] border border-[#2e2e34] p-0.5">
+          <div className="flex items-center rounded-lg bg-bg-sunken border border-border-default p-0.5">
             <button
               type="button"
               disabled={isFirstSibling}
               onClick={() => void onMoveUpDown(node, 'up')}
               title={t('tagRow.moveUpTitle')}
-              className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:pointer-events-none"
+              aria-label={t('tagRow.moveUpTitle')}
+              className="p-1 rounded hover:bg-bg-raised-hover text-text-muted hover:text-text-primary disabled:opacity-20 disabled:pointer-events-none cursor-pointer"
             >
               <ArrowUp className="w-3 h-3" />
             </button>
@@ -657,20 +674,22 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               disabled={isLastSibling}
               onClick={() => void onMoveUpDown(node, 'down')}
               title={t('tagRow.moveDownTitle')}
-              className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:pointer-events-none"
+              aria-label={t('tagRow.moveDownTitle')}
+              className="p-1 rounded hover:bg-bg-raised-hover text-text-muted hover:text-text-primary disabled:opacity-20 disabled:pointer-events-none cursor-pointer"
             >
               <ArrowDown className="w-3 h-3" />
             </button>
           </div>
 
           {/* 階層移動 (← アウトデント / → インデント) */}
-          <div className="flex items-center rounded-lg bg-[#141417] border border-[#2e2e34] p-0.5">
+          <div className="flex items-center rounded-lg bg-bg-sunken border border-border-default p-0.5">
             <button
               type="button"
               disabled={node.parent_id === null}
               onClick={() => void onOutdentTag(node)}
               title={t('tagRow.outdentTitle')}
-              className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:pointer-events-none"
+              aria-label={t('tagRow.outdentTitle')}
+              className="p-1 rounded hover:bg-bg-raised-hover text-text-muted hover:text-text-primary disabled:opacity-20 disabled:pointer-events-none cursor-pointer"
             >
               <ArrowLeft className="w-3 h-3" />
             </button>
@@ -679,7 +698,8 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               disabled={isFirstSibling}
               onClick={() => void onIndentTag(node)}
               title={t('tagRow.indentTitle')}
-              className="p-1 rounded hover:bg-[#28282e] text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:pointer-events-none"
+              aria-label={t('tagRow.indentTitle')}
+              className="p-1 rounded hover:bg-bg-raised-hover text-text-muted hover:text-text-primary disabled:opacity-20 disabled:pointer-events-none cursor-pointer"
             >
               <ArrowRight className="w-3 h-3" />
             </button>
@@ -694,10 +714,12 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 onChangeReparentSearchText('');
               }}
               title={t('tagRow.reparentTitle')}
-              className={`p-1.5 rounded-lg border text-xs transition-colors flex items-center gap-1 ${
+              aria-label={t('tagRow.reparentTitle')}
+              aria-expanded={isReparenting}
+              className={`p-1.5 rounded-lg border text-xs transition-colors flex items-center gap-1 cursor-pointer ${
                 isReparenting
-                  ? 'bg-blue-600 text-white border-blue-500'
-                  : 'bg-[#141417] hover:bg-[#222228] border-[#2e2e34] text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-accent-solid text-white border-accent-solid'
+                  : 'bg-bg-sunken hover:bg-bg-surface-hover border-border-default text-text-muted hover:text-text-primary'
               }`}
             >
               <FolderTree className="w-3 h-3" />
@@ -710,28 +732,30 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             {isReparenting && (
               <div
                 data-reparent-popover="true"
-                className="absolute right-0 top-8 z-40 w-72 p-2.5 rounded-xl bg-[#202024] border border-[#2e2e34] shadow-2xl space-y-2"
+                className="absolute right-0 top-8 z-40 w-72 p-2.5 rounded-xl bg-bg-raised border border-border-default shadow-2xl space-y-2"
               >
-                <div className="flex items-center justify-between text-xs font-bold text-zinc-200 pb-1 border-b border-[#2e2e34]">
+                <div className="flex items-center justify-between text-xs font-bold text-text-primary pb-1 border-b border-border-default">
                   <span>{t('tagRow.selectParentHeading')}</span>
                   <button
                     type="button"
                     onClick={() => onSetReparentingTagId(null)}
-                    className="text-zinc-400 hover:text-white"
+                    aria-label={t('common.close')}
+                    className="text-text-muted hover:text-text-primary cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 <div className="relative">
-                  <Search className="w-3 h-3 text-zinc-400 absolute left-2 top-2" />
+                  <Search className="w-3 h-3 text-text-muted absolute left-2 top-2" />
                   <input
                     type="text"
                     value={reparentSearchText}
                     onChange={(e) => onChangeReparentSearchText(e.target.value)}
                     placeholder={t('tagRow.searchParentPlaceholder')}
+                    aria-label={t('tagRow.searchParentPlaceholder')}
                     autoFocus
-                    className="w-full pl-6 pr-2 py-1 rounded-lg bg-[#141417] border border-[#2e2e34] text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+                    className="w-full pl-6 pr-2 py-1 rounded-lg bg-bg-sunken border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid"
                   />
                 </div>
 
@@ -742,13 +766,13 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                       onSetReparentingTagId(null);
                       await onUpdateTag(node.id, { parent_id: null });
                     }}
-                    className={`w-full text-left px-2 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+                    className={`w-full text-left px-2 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                       node.parent_id === null
-                        ? 'bg-blue-600/30 text-blue-300 font-bold'
-                        : 'hover:bg-white/10 text-zinc-300'
+                        ? 'bg-accent-subtle text-accent-text font-bold'
+                        : 'hover:bg-bg-raised-hover text-text-secondary'
                     }`}
                   >
-                    <CornerLeftUp className="w-3 h-3 text-blue-400" />
+                    <CornerLeftUp className="w-3 h-3 text-accent-text" />
                     <span>{t('tagRow.makeRoot')}</span>
                   </button>
 
@@ -761,10 +785,10 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                         await onUpdateTag(node.id, { parent_id: cand.id });
                         onExpandTag(cand.id);
                       }}
-                      className={`w-full text-left px-2 py-1 rounded-lg transition-colors truncate ${
+                      className={`w-full text-left px-2 py-1 rounded-lg transition-colors truncate cursor-pointer ${
                         node.parent_id === cand.id
-                          ? 'bg-blue-600/30 text-blue-300 font-bold'
-                          : 'hover:bg-white/10 text-zinc-300'
+                          ? 'bg-accent-subtle text-accent-text font-bold'
+                          : 'hover:bg-bg-raised-hover text-text-secondary'
                       }`}
                       title={tagPathMap.get(cand.id)}
                     >
@@ -772,7 +796,7 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                     </button>
                   ))}
                   {reparentCandidates.length === 0 && (
-                    <div className="text-[11px] text-zinc-500 py-2 text-center">
+                    <div className="text-[11px] text-text-muted py-2 text-center">
                       {t('tagRow.noMatchingParent')}
                     </div>
                   )}
@@ -789,7 +813,9 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               onChangeChildTagName('');
             }}
             title={t('tagRow.addChildTitle')}
-            className="p-1.5 rounded-lg bg-[#141417] hover:bg-blue-600/20 border border-[#2e2e34] text-zinc-400 hover:text-blue-300"
+            aria-label={t('tagRow.addChildTitle')}
+            aria-expanded={creatingChildForId === node.id}
+            className="p-1.5 rounded-lg bg-bg-sunken hover:bg-accent-subtle border border-border-default text-text-muted hover:text-accent-text cursor-pointer"
           >
             <Plus className="w-3 h-3" />
           </button>
@@ -799,7 +825,8 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             type="button"
             onClick={() => onStartEditName(node)}
             title={t('tagRow.renameTitle')}
-            className="p-1.5 rounded-lg bg-[#141417] hover:bg-[#28282e] border border-[#2e2e34] text-zinc-400 hover:text-zinc-200"
+            aria-label={t('tagRow.renameTitle')}
+            className="p-1.5 rounded-lg bg-bg-sunken hover:bg-bg-raised-hover border border-border-default text-text-muted hover:text-text-primary cursor-pointer"
           >
             <Edit3 className="w-3 h-3" />
           </button>
@@ -809,17 +836,19 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             type="button"
             onClick={() => void onUpdateTag(node.id, { is_pinned: !node.is_pinned })}
             title={node.is_pinned ? t('tagRow.unpinTitle') : t('tagRow.pinTitle')}
-            className={`p-1.5 rounded-lg border transition-colors ${
+            aria-label={node.is_pinned ? t('tagRow.unpinTitle') : t('tagRow.pinTitle')}
+            aria-pressed={Boolean(node.is_pinned)}
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
               node.is_pinned
                 ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
-                : 'bg-[#141417] border-[#2e2e34] text-zinc-500 hover:text-amber-300'
+                : 'bg-bg-sunken border-border-default text-text-muted hover:text-amber-300'
             }`}
           >
             <Pin className="w-3 h-3" />
           </button>
 
           {/* 階層内位置固定（最上部 / 最下部トグル） */}
-          <div className="flex items-center rounded-lg bg-[#141417] border border-[#2e2e34] p-0.5">
+          <div className="flex items-center rounded-lg bg-bg-sunken border border-border-default p-0.5">
             <button
               type="button"
               onClick={() => {
@@ -831,10 +860,16 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                   ? t('tagRow.unpinTopTitle')
                   : t('tagRow.pinTopTitle')
               }
-              className={`p-1 rounded transition-colors ${
+              aria-label={
+                node.pin_position === 'top'
+                  ? t('tagRow.unpinTopTitle')
+                  : t('tagRow.pinTopTitle')
+              }
+              aria-pressed={node.pin_position === 'top'}
+              className={`p-1 rounded transition-colors cursor-pointer ${
                 node.pin_position === 'top'
                   ? 'bg-amber-500/30 text-amber-300 font-bold'
-                  : 'text-zinc-500 hover:text-amber-400'
+                  : 'text-text-muted hover:text-amber-400'
               }`}
             >
               <Pin className="w-3 h-3" />
@@ -850,10 +885,16 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                   ? t('tagRow.unpinBottomTitle')
                   : t('tagRow.pinBottomTitle')
               }
-              className={`p-1 rounded transition-colors ${
+              aria-label={
+                node.pin_position === 'bottom'
+                  ? t('tagRow.unpinBottomTitle')
+                  : t('tagRow.pinBottomTitle')
+              }
+              aria-pressed={node.pin_position === 'bottom'}
+              className={`p-1 rounded transition-colors cursor-pointer ${
                 node.pin_position === 'bottom'
                   ? 'bg-purple-500/30 text-purple-300 font-bold'
-                  : 'text-zinc-500 hover:text-purple-400'
+                  : 'text-text-muted hover:text-purple-400'
               }`}
             >
               <Anchor className="w-3 h-3" />
@@ -865,10 +906,12 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             type="button"
             onClick={() => void onUpdateTag(node.id, { is_category: !node.is_category })}
             title={node.is_category ? t('tagRow.unsetCategoryTitle') : t('tagRow.setCategoryTitle')}
-            className={`p-1.5 rounded-lg border transition-colors ${
+            aria-label={node.is_category ? t('tagRow.unsetCategoryTitle') : t('tagRow.setCategoryTitle')}
+            aria-pressed={Boolean(node.is_category)}
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
               node.is_category
                 ? 'bg-purple-500/20 border-purple-500/40 text-purple-300'
-                : 'bg-[#141417] border-[#2e2e34] text-zinc-500 hover:text-purple-300'
+                : 'bg-bg-sunken border-border-default text-text-muted hover:text-purple-300'
             }`}
           >
             <ChevronRight className="w-3 h-3" />
@@ -883,10 +926,16 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
                 ? t('tagRow.unsetExclusiveTitle')
                 : t('tagRow.setExclusiveTitle')
             }
-            className={`p-1.5 rounded-lg border transition-colors ${
+            aria-label={
+              node.is_exclusive
+                ? t('tagRow.unsetExclusiveTitle')
+                : t('tagRow.setExclusiveTitle')
+            }
+            aria-pressed={Boolean(node.is_exclusive)}
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
               node.is_exclusive
                 ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
-                : 'bg-[#141417] border-[#2e2e34] text-zinc-500 hover:text-rose-300'
+                : 'bg-bg-sunken border-border-default text-text-muted hover:text-rose-300'
             }`}
           >
             <Ban className="w-3 h-3" />
@@ -898,7 +947,8 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
               type="button"
               onClick={() => onOpenMergeModal([node.id])}
               title={t('tagRow.mergeTitle')}
-              className="p-1.5 rounded-lg bg-[#141417] hover:bg-purple-600/25 border border-[#2e2e34] text-zinc-500 hover:text-purple-300"
+              aria-label={t('tagRow.mergeTitle')}
+              className="p-1.5 rounded-lg bg-bg-sunken hover:bg-purple-600/25 border border-border-default text-text-muted hover:text-purple-300 cursor-pointer"
             >
               <Merge className="w-3 h-3" />
             </button>
@@ -909,7 +959,8 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             type="button"
             onClick={() => onRequestDeleteTag(node)}
             title={t('tagRow.deleteTitle')}
-            className="p-1.5 rounded-lg bg-[#141417] hover:bg-rose-500/25 border border-[#2e2e34] text-zinc-500 hover:text-rose-300"
+            aria-label={t('tagRow.deleteTitle')}
+            className="p-1.5 rounded-lg bg-bg-sunken hover:bg-rose-500/25 border border-border-default text-text-muted hover:text-rose-300 cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />
           </button>
@@ -920,10 +971,10 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
       {creatingChildForId === node.id && (
         <form
           onSubmit={(e) => void onCreateChildTag(e, node.id)}
-          className="mt-1 mb-2 p-2.5 rounded-xl bg-[#18181c] border border-blue-500/40 flex items-center gap-2"
+          className="mt-1 mb-2 p-2.5 rounded-xl bg-bg-surface border border-accent-border flex items-center gap-2"
           style={{ marginLeft: `${indentPx + 20}px` }}
         >
-          <span className="text-xs text-blue-300 font-semibold shrink-0">
+          <span className="text-xs text-accent-text font-semibold shrink-0">
             {t('tagRow.addChildPrefix', { name: node.name })}
           </span>
           <input
@@ -931,19 +982,20 @@ export const TagManagerNodeRow: React.FC<TagManagerNodeRowProps> = React.memo((p
             value={childTagName}
             onChange={(e) => onChangeChildTagName(e.target.value)}
             placeholder={t('tagRow.newChildPlaceholder')}
+            aria-label={t('tagRow.newChildPlaceholder')}
             autoFocus
-            className="flex-1 px-3 py-1 rounded-lg bg-[#121214] border border-[#2e2e34] text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+            className="flex-1 px-3 py-1 rounded-lg bg-bg-sunken border border-border-default text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid"
           />
           <button
             type="submit"
-            className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"
+            className="px-3 py-1 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-white text-xs font-bold cursor-pointer"
           >
             {t('tagRow.addBtn')}
           </button>
           <button
             type="button"
             onClick={() => onSetCreatingChildForId(null)}
-            className="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 text-xs"
+            className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-text-secondary text-xs cursor-pointer"
           >
             {t('tagMgr.cancel')}
           </button>

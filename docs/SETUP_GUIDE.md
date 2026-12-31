@@ -1,6 +1,6 @@
 # Archivolt Setup Guide
 
-Last updated: 2026-12-23  
+Last updated: 2027-01-01  
 Target: Windows / macOS / Linux (Node.js 20+)
 
 Get your local photo, video, and PDF archive running in a few minutes.
@@ -26,7 +26,9 @@ npm start
 
 Open `http://localhost:3000` in your browser.
 
-> **Custom Port / Data Location**: You can set `PORT`, `ARCHIVOLT_DATA_DIR`, and `ARCHIVOLT_MEDIA_DIR` as environment variables before running `npm start`.
+> **Build & Runtime**: `npm run build` compiles both the Vite web client (`dist/`) and the esbuild single-process server + worker bundles (`dist-server/`), which `npm start` executes directly via `node dist-server/index.js`.
+>
+> **Custom Port / Data / Locale**: Set `PORT`, `ARCHIVOLT_DATA_DIR`, `ARCHIVOLT_MEDIA_DIR`, or `ARCHIVOLT_LOCALE` (`en` / `ja`) before running `npm start`. You can also switch English / Japanese live in the web UI at any time (synced via `localStorage` and the `archivolt_lang` cookie).
 
 ---
 
@@ -67,8 +69,8 @@ Archivolt works smoothly without any AI models. If you want local natural-langua
    - **CLIP ViT-B/32 (512d)**: `models/clip-vit-base-patch32/vision_model.onnx` (+ text model / tokenizer)
    - **SigLIP 2 Base-384 Multilingual (768d)**: `models/siglip2-base-patch16-384/vision_model.onnx`, `text_model.onnx`, `tokenizer.json`
    - **WD-EVA02-Large-Tagger v3**: `models/wd-eva02-large-tagger-v3/model.onnx`, `selected_tags.csv`
-2. Open **AI Analysis** from the sidebar (or **Viewer Settings → AI Analysis** tab) to select your active embedding model and start precomputation.
-3. ONNX Runtime automatically selects GPU acceleration (**DirectML** on Windows / **CUDA** where available) and falls back cleanly to **CPU** when no supported GPU is present.
+2. Open **AI Hub** from the sidebar / top header (or **Viewer Settings → AI Analysis** tab) to select your active embedding model, start precomputation, rebuild WD-PMI tag correlations, or triage items in the **Review Queue** and **Missing-Facet Audit** tabs.
+3. ONNX Runtime automatically selects GPU acceleration (**DirectML** on Windows / **CUDA** where available), falls back cleanly to **CPU** when no supported GPU is present, and unloads idle AI workers automatically (`ARCHIVOLT_AI_WORKER_IDLE_MS`, default 5 minutes) to release GPU/RAM memory.
 
 ---
 
@@ -84,5 +86,7 @@ npm start
 ```
 
 Your SQLite database, tags, Smart Lists, and thumbnails inside `data/` (or `ARCHIVOLT_DATA_DIR`) are preserved across updates.
+
+> **Offline UI Sandbox**: Developers and contributors can visit `http://localhost:3000/sandbox` to inspect the 60-30-10 dark design tokens, WCAG 2.2 accessibility controls, virtual grid, and AI UX mockups with 100% synthetic placeholder data (zero API/library access).
 
 See also: [FAQ & Known Issues](./FAQ.md)

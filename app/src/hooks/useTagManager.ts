@@ -40,6 +40,290 @@ export type TagAction =
       updates: Array<{ id: number; oldColor: string; newColor: string }>;
     };
 
+export const MAX_TAG_UNDO_HISTORY = 20;
+
+const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+export function pushTagHistory(
+  history: readonly TagAction[],
+  action: TagAction,
+  maxLength: number = MAX_TAG_UNDO_HISTORY
+): TagAction[] {
+  const limit = Math.max(1, maxLength);
+  const next = [...history, action];
+  return next.length > limit ? next.slice(next.length - limit) : next;
+}
+
+export function popTopMatchingTagAction(
+  history: readonly TagAction[],
+  action: TagAction
+): TagAction[] {
+  if (history.length > 0 && history[history.length - 1] === action) {
+    return history.slice(0, -1);
+  }
+  return [...history];
+}
+
+export function collectDescendantTagIds(
+  tags: readonly TagItem[],
+  rootIds: Iterable<number>
+): Set<number> {
+  const seedSet = new Set<number>();
+  for (const id of rootIds) {
+    seedSet.add(id);
+  }
+  if (seedSet.size === 0) return new Set<number>();
+
+  const childrenMap = new Map<number, number[]>();
+  for (const tag of tags) {
+    if (tag.parent_id !== null && tag.parent_id !== undefined && tag.parent_id !== tag.id) {
+      const list = childrenMap.get(tag.parent_id);
+      if (list) list.push(tag.id);
+      else childrenMap.set(tag.parent_id, [tag.id]);
+    }
+  }
+
+  const descendants = new Set<number>();
+  const stack = Array.from(seedSet);
+  const visited = new Set<number>(seedSet);
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    const kids = childrenMap.get(cur);
+    if (!kids) continue;
+    for (const k of kids) {
+      if (!visited.has(k)) {
+        visited.add(k);
+        descendants.add(k);
+        stack.push(k);
+      }
+    }
+  }
+  return descendants;
+}
+
+export function wouldCreateTagCycle(
+  tags: readonly TagItem[],
+  tagId: number,
+  newParentId: number | null
+): boolean {
+  if (newParentId === null) return false;
+  if (newParentId === tagId) return true;
+
+  const parentById = new Map<number, number | null>();
+  for (const tag of tags) {
+    parentById.set(tag.id, tag.parent_id ?? null);
+  }
+  if (!parentById.has(newParentId)) return false;
+
+  const visited = new Set<number>([tagId]);
+  let curr: number | null = newParentId;
+  while (curr !== null && curr !== undefined) {
+    if (visited.has(curr)) return true;
+    visited.add(curr);
+    curr = parentById.get(curr) ?? null;
+  }
+  return false;
+}
+
+export function wouldReorderCreateTagCycle(
+  tags: readonly TagItem[],
+  updates: ReadonlyArray<{ id: number; parent_id?: number | null }>
+): boolean {
+  const parentById = new Map<number, number | null>();
+  for (const tag of tags) {
+    parentById.set(tag.id, tag.parent_id ?? null);
+  }
+  const touchedIds = new Set<number>();
+  for (const u of updates) {
+    if (!parentById.has(u.id)) continue;
+    if (u.parent_id !== undefined) {
+      if (u.parent_id === u.id) return true;
+      parentById.set(u.id, u.parent_id);
+      touchedIds.add(u.id);
+    }
+  }
+
+  for (const startId of touchedIds) {
+    const visited = new Set<number>([startId]);
+    let curr = parentById.get(startId) ?? null;
+    while (curr !== null && curr !== undefined) {
+      if (curr === startId) return true;
+      if (visited.has(curr)) break;
+      visited.add(curr);
+      curr = parentById.get(curr) ?? null;
+    }
+  }
+  return false;
+}
+
+export function orderTagsParentFirst(tags: readonly TagItem[]): TagItem[] {
+  if (tags.length <= 1) return [...tags];
+  const byId = new Map<number, TagItem>(tags.map((item) => [item.id, item]));
+  const ordered: TagItem[] = [];
+  const emitted = new Set<number>();
+  const visiting = new Set<number>();
+
+  const visit = (item: TagItem) => {
+    if (emitted.has(item.id) || visiting.has(item.id)) return;
+    visiting.add(item.id);
+    if (item.parent_id !== null && item.parent_id !== undefined && item.parent_id !== item.id) {
+      const parent = byId.get(item.parent_id);
+      if (parent) visit(parent);
+    }
+    visiting.delete(item.id);
+    emitted.add(item.id);
+    ordered.push(item);
+  };
+
+  for (const item of tags) {
+    visit(item);
+  }
+  return ordered;
+}
+
+export function planTagDelete(
+  tags: readonly TagItem[],
+  tag: TagItem,
+  keepChildren: boolean = true
+): {
+  actionItem: Extract<TagAction, { type: 'DELETE' }>;
+  deletedChildIds: Set<number> | null;
+  nextTags: TagItem[];
+} {
+  const children = tags.filter((item) => item.parent_id === tag.id && item.id !== tag.id);
+
+  const affectedChildren = keepChildren
+    ? children.map((c) => ({ id: c.id, oldParentId: c.parent_id }))
+    : undefined;
+
+  const descendantIds = !keepChildren ? collectDescendantTagIds(tags, [tag.id]) : null;
+  const deletedChildren =
+    !keepChildren && descendantIds
+      ? tags.filter((item) => descendantIds.has(item.id))
+      : undefined;
+
+  const actionItem: Extract<TagAction, { type: 'DELETE' }> = {
+    type: 'DELETE',
+    tag,
+    affectedChildren,
+    deletedChildren,
+    fileIds: [],
+  };
+
+  const deletedChildIds = deletedChildren
+    ? new Set(deletedChildren.map((c) => c.id))
+    : null;
+
+  const nextTags = keepChildren
+    ? tags
+        .filter((t) => t.id !== tag.id)
+        .map((t) => (t.parent_id === tag.id ? { ...t, parent_id: tag.parent_id } : t))
+    : tags.filter((t) => t.id !== tag.id && !deletedChildIds?.has(t.id));
+
+  return { actionItem, deletedChildIds, nextTags };
+}
+
+export function applyTagUndoToState(
+  prev: readonly TagItem[],
+  action: TagAction
+): TagItem[] {
+  switch (action.type) {
+    case 'MOVE': {
+      const { tagId, oldParentId, oldSortOrder } = action;
+      return prev.map((t) =>
+        t.id === tagId
+          ? {
+              ...t,
+              parent_id: oldParentId,
+              ...(oldSortOrder !== undefined ? { sort_order: oldSortOrder } : {}),
+            }
+          : t
+      );
+    }
+    case 'RENAME': {
+      const { tagId, oldName } = action;
+      return prev.map((t) => (t.id === tagId ? { ...t, name: oldName } : t));
+    }
+    case 'REORDER': {
+      const rollbackMap = new Map(action.updates.map((u) => [u.id, u]));
+      return prev.map((t) => {
+        const item = rollbackMap.get(t.id);
+        if (item) {
+          return {
+            ...t,
+            parent_id: item.oldParentId,
+            sort_order: item.oldSortOrder,
+          };
+        }
+        return t;
+      });
+    }
+    case 'DELETE': {
+      const { tag, affectedChildren, deletedChildren } = action;
+      const restoreIds = new Set<number>([
+        tag.id,
+        ...(deletedChildren?.map((c) => c.id) ?? []),
+      ]);
+      const withoutRestored = prev.filter((t) => !restoreIds.has(t.id));
+      const restored = [...withoutRestored, tag, ...(deletedChildren ?? [])];
+      if (affectedChildren && affectedChildren.length > 0) {
+        const affMap = new Map(affectedChildren.map((a) => [a.id, a.oldParentId]));
+        return restored.map((t) =>
+          affMap.has(t.id) ? { ...t, parent_id: affMap.get(t.id) ?? tag.id } : t
+        );
+      }
+      return restored;
+    }
+    case 'BATCH_COLOR': {
+      const oldColorMap = new Map(action.updates.map((u) => [u.id, u.oldColor]));
+      return prev.map((t) => {
+        const oldColor = oldColorMap.get(t.id);
+        return oldColor !== undefined ? { ...t, color: oldColor } : t;
+      });
+    }
+  }
+}
+
+export function planBatchColorUpdate(
+  tags: readonly TagItem[],
+  tagIds: readonly number[],
+  color: string,
+  includeDescendants: boolean = false
+): {
+  cleanColor: string;
+  seedIds: number[];
+  targetIdSet: Set<number>;
+  historyUpdates: Array<{ id: number; oldColor: string; newColor: string }>;
+} | null {
+  const cleanColor = color.trim();
+  if (!HEX_COLOR_REGEX.test(cleanColor)) return null;
+  const seedIds = Array.from(
+    new Set(tagIds.filter((id) => Number.isInteger(id) && id > 0))
+  );
+  if (seedIds.length === 0) return null;
+
+  const targetIdSet = new Set<number>(seedIds);
+  if (includeDescendants) {
+    for (const descId of collectDescendantTagIds(tags, seedIds)) {
+      targetIdSet.add(descId);
+    }
+  }
+
+  const historyUpdates: Array<{ id: number; oldColor: string; newColor: string }> = [];
+  for (const tag of tags) {
+    if (targetIdSet.has(tag.id)) {
+      historyUpdates.push({
+        id: tag.id,
+        oldColor: tag.color || '#3b82f6',
+        newColor: cleanColor,
+      });
+    }
+  }
+  if (historyUpdates.length === 0) return null;
+
+  return { cleanColor, seedIds, targetIdSet, historyUpdates };
+}
+
 interface UseTagManagerOptions {
   tags: TagItem[];
   setTags: React.Dispatch<React.SetStateAction<TagItem[]>>;
@@ -67,10 +351,7 @@ export function useTagManager({
   const historyRef = useRef<TagAction[]>([]);
 
   const pushHistory = useCallback((action: TagAction) => {
-    historyRef.current.push(action);
-    if (historyRef.current.length > 20) {
-      historyRef.current.shift();
-    }
+    historyRef.current = pushTagHistory(historyRef.current, action, MAX_TAG_UNDO_HISTORY);
   }, []);
 
   // 3. Undo実行処理
@@ -81,22 +362,12 @@ export function useTagManager({
     if (lastAction.type === 'MOVE') {
       const { tagId, oldParentId, oldSortOrder } = lastAction;
       // 楽観的復元（0ミリ秒）
-      setTags((prev) =>
-        prev.map((t) =>
-          t.id === tagId
-            ? {
-                ...t,
-                parent_id: oldParentId,
-                ...(oldSortOrder !== undefined ? { sort_order: oldSortOrder } : {}),
-              }
-            : t
-        )
-      );
+      setTags((prev) => applyTagUndoToState(prev, lastAction));
       if (oldParentId !== null) {
         expandTag(oldParentId);
       }
       try {
-        await fetch(`/api/tags/${tagId}`, {
+        const res = await fetch(`/api/tags/${tagId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -104,43 +375,30 @@ export function useTagManager({
             ...(oldSortOrder !== undefined ? { sort_order: oldSortOrder } : {}),
           }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         showToast?.(t('hook.tagUndoMove'));
       } catch (err) {
         console.error('[Undo] Move rollback error:', err);
       }
     } else if (lastAction.type === 'RENAME') {
       const { tagId, oldName } = lastAction;
-      setTags((prev) =>
-        prev.map((t) => (t.id === tagId ? { ...t, name: oldName } : t))
-      );
+      setTags((prev) => applyTagUndoToState(prev, lastAction));
       try {
-        await fetch(`/api/tags/${tagId}`, {
+        const res = await fetch(`/api/tags/${tagId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: oldName }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         showToast?.(t('hook.tagUndoRename'));
       } catch (err) {
         console.error('[Undo] Rename rollback error:', err);
       }
     } else if (lastAction.type === 'REORDER') {
       const { updates } = lastAction;
-      const rollbackMap = new Map(updates.map((u) => [u.id, u]));
-      setTags((prev) =>
-        prev.map((t) => {
-          const item = rollbackMap.get(t.id);
-          if (item) {
-            return {
-              ...t,
-              parent_id: item.oldParentId,
-              sort_order: item.oldSortOrder,
-            };
-          }
-          return t;
-        })
-      );
+      setTags((prev) => applyTagUndoToState(prev, lastAction));
       try {
-        await fetch('/api/tags/reorder', {
+        const res = await fetch('/api/tags/reorder', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -151,6 +409,7 @@ export function useTagManager({
             })),
           }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         showToast?.(t('hook.tagUndoReorder'));
       } catch (err) {
         console.error('[Undo] Reorder rollback error:', err);
@@ -159,18 +418,7 @@ export function useTagManager({
       const { tag, affectedChildren, deletedChildren, fileIds = [] } = lastAction;
 
       // 1. 0ミリ秒でローカルStateを元の完全なTagItemで即時復元
-      setTags((prev) => {
-        const restoreIds = new Set<number>([tag.id, ...(deletedChildren?.map((c) => c.id) ?? [])]);
-        const withoutRestored = prev.filter((t) => !restoreIds.has(t.id));
-        const restored = [...withoutRestored, tag, ...(deletedChildren ?? [])];
-        if (affectedChildren && affectedChildren.length > 0) {
-          const affSet = new Set(affectedChildren.map((a) => a.id));
-          return restored.map((t) =>
-            affSet.has(t.id) ? { ...t, parent_id: tag.id } : t
-          );
-        }
-        return restored;
-      });
+      setTags((prev) => applyTagUndoToState(prev, lastAction));
 
       // 元の親タグを展開
       if (tag.parent_id !== null) {
@@ -181,7 +429,7 @@ export function useTagManager({
 
       // 2. バックエンドへ元のIDと親、fileIds で完全復元
       try {
-        await fetch('/api/tags/restore', {
+        const res = await fetch('/api/tags/restore', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -190,26 +438,38 @@ export function useTagManager({
             childIds: affectedChildren?.map((c) => c.id) || [],
           }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        // keepChildren=false で連鎖削除された子孫タグも親→子の順で復元
+        if (deletedChildren && deletedChildren.length > 0) {
+          for (const childTag of orderTagsParentFirst(deletedChildren)) {
+            const childRes = await fetch('/api/tags/restore', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                tag: childTag,
+                fileIds: [],
+                childIds: [],
+              }),
+            });
+            if (!childRes.ok) throw new Error(`HTTP ${childRes.status}`);
+          }
+        }
       } catch (err) {
         console.error('[Undo] Tag restore API error:', err);
       }
     } else if (lastAction.type === 'BATCH_COLOR') {
       const { updates } = lastAction;
-      const oldColorMap = new Map(updates.map((u) => [u.id, u.oldColor]));
-      setTags((prev) =>
-        prev.map((t) => {
-          const oldColor = oldColorMap.get(t.id);
-          return oldColor !== undefined ? { ...t, color: oldColor } : t;
-        })
-      );
+      setTags((prev) => applyTagUndoToState(prev, lastAction));
       try {
-        await fetch('/api/tags/batch-color', {
+        const res = await fetch('/api/tags/batch-color', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             updates: updates.map((u) => ({ id: u.id, color: u.oldColor })),
           }),
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         showToast?.(t('hook.tagUndoBatchColor'));
       } catch (err) {
         console.error('[Undo] Batch color rollback error:', err);
@@ -242,21 +502,29 @@ export function useTagManager({
   const moveTagOptimistic = useCallback(
     async (tagId: number, newParentId: number | null, newSortOrder?: number) => {
       const current = tags.find((t) => t.id === tagId);
-      if (!current || (current.parent_id === newParentId && newSortOrder === undefined)) {
+      if (
+        !current ||
+        (current.parent_id === newParentId &&
+          (newSortOrder === undefined || current.sort_order === newSortOrder))
+      ) {
+        return;
+      }
+      if (wouldCreateTagCycle(tags, tagId, newParentId)) {
         return;
       }
 
       const oldParentId = current.parent_id;
       const oldSortOrder = current.sort_order;
-
-      pushHistory({
+      const actionItem: TagAction = {
         type: 'MOVE',
         tagId,
         oldParentId,
         newParentId,
         oldSortOrder,
         newSortOrder,
-      });
+      };
+
+      pushHistory(actionItem);
 
       // 0ミリ秒でUI更新
       setTags((prev) =>
@@ -283,7 +551,7 @@ export function useTagManager({
 
       // バックグラウンド非同期API実行（成功時も再フェッチは停止）
       try {
-        await fetch(`/api/tags/${tagId}`, {
+        const res = await fetch(`/api/tags/${tagId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -291,20 +559,14 @@ export function useTagManager({
             ...(newSortOrder !== undefined ? { sort_order: newSortOrder } : {}),
           }),
         });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
       } catch (err) {
         console.error('[Optimistic] Move tag failed, rolling back:', err);
+        historyRef.current = popTopMatchingTagAction(historyRef.current, actionItem);
         // エラー時ロールバック
-        setTags((prev) =>
-          prev.map((t) =>
-            t.id === tagId
-              ? {
-                  ...t,
-                  parent_id: oldParentId,
-                  sort_order: oldSortOrder,
-                }
-              : t
-          )
-        );
+        setTags((prev) => applyTagUndoToState(prev, actionItem));
         showToast?.(t('hook.tagMoveRollback'));
       }
     },
@@ -318,6 +580,7 @@ export function useTagManager({
       msg?: string
     ) => {
       if (updates.length === 0) return;
+      if (wouldReorderCreateTagCycle(tags, updates)) return;
 
       const tagMap = new Map(tags.map((t) => [t.id, t]));
       const historyUpdates: Array<{
@@ -340,11 +603,13 @@ export function useTagManager({
           });
         }
       }
+      if (historyUpdates.length === 0) return;
 
-      pushHistory({
+      const actionItem: TagAction = {
         type: 'REORDER',
         updates: historyUpdates,
-      });
+      };
+      pushHistory(actionItem);
 
       // 0ミリ秒でUI更新
       const updateMap = new Map(updates.map((u) => [u.id, u]));
@@ -373,23 +638,18 @@ export function useTagManager({
 
       // バックグラウンド実行
       try {
-        await fetch('/api/tags/reorder', {
+        const res = await fetch('/api/tags/reorder', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ updates }),
         });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
       } catch (err) {
         console.error('[Optimistic] Reorder failed, rolling back:', err);
-        const rollbackMap = new Map(historyUpdates.map((h) => [h.id, h]));
-        setTags((prev) =>
-          prev.map((t) => {
-            const h = rollbackMap.get(t.id);
-            if (h) {
-              return { ...t, parent_id: h.oldParentId, sort_order: h.oldSortOrder };
-            }
-            return t;
-          })
-        );
+        historyRef.current = popTopMatchingTagAction(historyRef.current, actionItem);
+        setTags((prev) => applyTagUndoToState(prev, actionItem));
         showToast?.(t('hook.tagReorderRollback'));
       }
     },
@@ -399,32 +659,36 @@ export function useTagManager({
   // 7. 楽観的タグ名変更
   const renameTagOptimistic = useCallback(
     async (tagId: number, newName: string) => {
+      const trimmedName = newName.trim();
       const current = tags.find((t) => t.id === tagId);
-      if (!current || current.name === newName) return;
+      if (!current || !trimmedName || current.name === trimmedName) return;
 
       const oldName = current.name;
-      pushHistory({ type: 'RENAME', tagId, oldName, newName });
+      const actionItem: TagAction = { type: 'RENAME', tagId, oldName, newName: trimmedName };
+      pushHistory(actionItem);
 
       // 0ミリ秒でUI更新
       setTags((prev) =>
-        prev.map((t) => (t.id === tagId ? { ...t, name: newName } : t))
+        prev.map((t) => (t.id === tagId ? { ...t, name: trimmedName } : t))
       );
 
       if (showToastWithUndo) {
-        showToastWithUndo(t('hook.tagRenamed', { name: newName }), handleUndo);
+        showToastWithUndo(t('hook.tagRenamed', { name: trimmedName }), handleUndo);
       }
 
       try {
-        await fetch(`/api/tags/${tagId}`, {
+        const res = await fetch(`/api/tags/${tagId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: newName }),
+          body: JSON.stringify({ name: trimmedName }),
         });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
       } catch (err) {
         console.error('[Optimistic] Rename failed, rolling back:', err);
-        setTags((prev) =>
-          prev.map((t) => (t.id === tagId ? { ...t, name: oldName } : t))
-        );
+        historyRef.current = popTopMatchingTagAction(historyRef.current, actionItem);
+        setTags((prev) => applyTagUndoToState(prev, actionItem));
         showToast?.(t('hook.tagRenameRollback'));
       }
     },
@@ -434,36 +698,8 @@ export function useTagManager({
   // 8. 楽観的タグ削除
   const deleteTagOptimistic = useCallback(
     async (tag: TagItem, keepChildren: boolean = true) => {
-      const tagMap = new Map(tags.map((t) => [t.id, t]));
-      const children = tags.filter((t) => t.parent_id === tag.id);
-
-      const affectedChildren = keepChildren
-        ? children.map((c) => ({ id: c.id, oldParentId: c.parent_id }))
-        : undefined;
-
-      const deletedChildren = !keepChildren
-        ? tags.filter((t) => {
-            let p = t.parent_id;
-            while (p !== null) {
-              if (p === tag.id) return true;
-              p = tagMap.get(p)?.parent_id ?? null;
-            }
-            return false;
-          })
-        : undefined;
-
-      const actionItem: TagAction = {
-        type: 'DELETE',
-        tag,
-        affectedChildren,
-        deletedChildren,
-        fileIds: [],
-      };
+      const { actionItem, deletedChildIds } = planTagDelete(tags, tag, keepChildren);
       pushHistory(actionItem);
-
-      const deletedChildIds = deletedChildren
-        ? new Set(deletedChildren.map((c) => c.id))
-        : null;
 
       // 0ミリ秒でUI更新
       setTags((prev) => {
@@ -487,14 +723,17 @@ export function useTagManager({
         const res = await fetch(`/api/tags/${tag.id}?keepChildren=${keepChildren}`, {
           method: 'DELETE',
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.fileIds)) {
-            actionItem.fileIds = data.fileIds;
-          }
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        if (Array.isArray(data.fileIds)) {
+          actionItem.fileIds = data.fileIds;
         }
       } catch (err) {
-        console.error('[Optimistic] Delete failed:', err);
+        console.error('[Optimistic] Delete failed, rolling back:', err);
+        historyRef.current = popTopMatchingTagAction(historyRef.current, actionItem);
+        setTags((prev) => applyTagUndoToState(prev, actionItem));
         showToast?.(t('hook.tagDeleteFailed'));
       }
     },
@@ -504,50 +743,12 @@ export function useTagManager({
   // 9. 楽観的一括カラー変更（子孫含むオプション・Ctrl+Z Undo対応）
   const batchColorTagsOptimistic = useCallback(
     async (tagIds: number[], color: string, includeDescendants: boolean = false) => {
-      const cleanColor = color.trim();
-      if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(cleanColor)) return;
-      const seedIds = Array.from(
-        new Set(tagIds.filter((id) => Number.isInteger(id) && id > 0))
-      );
-      if (seedIds.length === 0) return;
+      const plan = planBatchColorUpdate(tags, tagIds, color, includeDescendants);
+      if (!plan) return;
+      const { cleanColor, seedIds, targetIdSet, historyUpdates } = plan;
 
-      const targetIdSet = new Set<number>(seedIds);
-      if (includeDescendants) {
-        const childrenMap = new Map<number, number[]>();
-        for (const t of tags) {
-          if (t.parent_id !== null && t.parent_id !== undefined && t.parent_id !== t.id) {
-            const list = childrenMap.get(t.parent_id);
-            if (list) list.push(t.id);
-            else childrenMap.set(t.parent_id, [t.id]);
-          }
-        }
-        const stack = [...seedIds];
-        while (stack.length > 0) {
-          const cur = stack.pop()!;
-          const kids = childrenMap.get(cur);
-          if (!kids) continue;
-          for (const k of kids) {
-            if (!targetIdSet.has(k)) {
-              targetIdSet.add(k);
-              stack.push(k);
-            }
-          }
-        }
-      }
-
-      const historyUpdates: Array<{ id: number; oldColor: string; newColor: string }> = [];
-      for (const t of tags) {
-        if (targetIdSet.has(t.id)) {
-          historyUpdates.push({
-            id: t.id,
-            oldColor: t.color || '#3b82f6',
-            newColor: cleanColor,
-          });
-        }
-      }
-      if (historyUpdates.length === 0) return;
-
-      pushHistory({ type: 'BATCH_COLOR', updates: historyUpdates });
+      const actionItem: TagAction = { type: 'BATCH_COLOR', updates: historyUpdates };
+      pushHistory(actionItem);
 
       setTags((prev) =>
         prev.map((t) => (targetIdSet.has(t.id) ? { ...t, color: cleanColor } : t))
@@ -575,13 +776,8 @@ export function useTagManager({
         }
       } catch (err) {
         console.error('[Optimistic] Batch color failed, rolling back:', err);
-        const rollbackMap = new Map(historyUpdates.map((u) => [u.id, u.oldColor]));
-        setTags((prev) =>
-          prev.map((t) => {
-            const oldColor = rollbackMap.get(t.id);
-            return oldColor !== undefined ? { ...t, color: oldColor } : t;
-          })
-        );
+        historyRef.current = popTopMatchingTagAction(historyRef.current, actionItem);
+        setTags((prev) => applyTagUndoToState(prev, actionItem));
         showToast?.(t('hook.tagBatchColorRollback'));
       }
     },

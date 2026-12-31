@@ -314,17 +314,17 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
         aria-modal="true"
         aria-labelledby="tag-avatar-crop-title"
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-[#141416] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden"
+        className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-bg-surface border border-border-default rounded-2xl shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/80 bg-zinc-900/60">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-bg-sunken">
           <div className="flex items-center gap-3">
             <div
               className="w-4 h-4 rounded-full ring-2 ring-white/10 transition-colors"
               style={{ backgroundColor: currentColor }}
             />
             <div>
-              <h3 id="tag-avatar-crop-title" className="text-base font-semibold text-zinc-100 flex items-center gap-2">
+              <h3 id="tag-avatar-crop-title" className="text-base font-semibold text-text-primary flex items-center gap-2">
                 <span>{t('cropModal.title')}</span>
                 <span
                   className="text-xs px-2 py-0.5 rounded-full font-mono transition-colors border"
@@ -337,7 +337,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
                   #{tag.name}
                 </span>
               </h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="text-xs text-text-muted mt-0.5">
                 {t('cropModal.subtitle')}
               </p>
             </div>
@@ -346,7 +346,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('common.close')}
-            className="p-2 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="p-2 text-text-muted hover:text-text-primary rounded-lg hover:bg-bg-raised transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -357,7 +357,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
           {/* Crop Area */}
           <div
             ref={containerRef}
-            className="relative flex-1 w-full h-[360px] md:h-[480px] bg-black/50 rounded-xl overflow-hidden flex items-center justify-center border border-zinc-800/80 select-none"
+            className="relative flex-1 w-full h-[360px] md:h-[480px] bg-black/50 rounded-xl overflow-hidden flex items-center justify-center border border-border-subtle select-none"
           >
             <img
               ref={imageRef}
@@ -440,32 +440,32 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
           </div>
 
           {/* Right Preview & Control Panel */}
-          <div className="w-full md:w-72 max-h-[480px] overflow-y-auto overscroll-y-contain scrollbar-thin flex flex-col gap-4 p-4 bg-zinc-900/40 border border-zinc-800/80 rounded-xl">
+          <div className="w-full md:w-72 max-h-[480px] overflow-y-auto overscroll-y-contain scrollbar-thin flex flex-col gap-4 p-4 bg-bg-sunken border border-border-subtle rounded-xl">
             {/* Preview Section */}
             <div>
-              <div className="text-xs font-semibold text-zinc-300 mb-1.5 flex items-center gap-1.5">
+              <div className="text-xs font-semibold text-text-secondary mb-1.5 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" style={{ color: currentColor }} />
                 <span>{t('cropModal.previewTitle')}</span>
               </div>
-              <p className="text-[11px] text-zinc-500 mb-2.5">
+              <p className="text-[11px] text-text-muted mb-2.5">
                 {t('cropModal.previewDesc')}
               </p>
 
               {/* Preview Cards */}
-              <div className="flex flex-col items-center justify-center p-3 bg-zinc-950/60 border border-zinc-800/60 rounded-xl space-y-3">
+              <div className="flex flex-col items-center justify-center p-3 bg-bg-canvas/70 border border-border-subtle rounded-xl space-y-3">
                 {/* Large Preview */}
                 <div className="flex flex-col items-center gap-1.5">
                   <div
-                    className="relative w-16 h-16 rounded-full shadow-lg bg-zinc-900 flex items-center justify-center p-0.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]"
+                    className="relative w-16 h-16 rounded-full shadow-lg bg-bg-surface flex items-center justify-center p-0.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]"
                     style={{ backgroundColor: currentColor }}
                   >
                     <canvas ref={previewCanvasRef} className="w-full h-full rounded-full object-cover" />
                   </div>
-                  <span className="text-[10px] text-zinc-400">{t('cropModal.managerDisplay')}</span>
+                  <span className="text-[10px] text-text-muted">{t('cropModal.managerDisplay')}</span>
                 </div>
 
                 {/* Sidebar Mock Preview */}
-                <div className="w-full pt-2 border-t border-zinc-800/60 flex items-center gap-2 px-2 py-1.5 rounded-lg bg-zinc-900/80">
+                <div className="w-full pt-2 border-t border-border-subtle flex items-center gap-2 px-2 py-1.5 rounded-lg bg-bg-surface">
                   <div
                     className="relative w-5 h-5 rounded-full shrink-0 flex items-center justify-center p-[1.5px] transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]"
                     style={{ backgroundColor: currentColor }}
@@ -484,28 +484,28 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
                       className="w-full h-full rounded-full object-cover"
                     />
                   </div>
-                  <span className="text-xs text-zinc-200 truncate font-medium flex-1">
+                  <span className="text-xs text-text-primary truncate font-medium flex-1">
                     {tag.name}
                   </span>
-                  <span className="text-[10px] text-zinc-500 font-mono">128</span>
+                  <span className="text-[10px] text-text-muted font-mono tabular-nums-ui">128</span>
                 </div>
               </div>
             </div>
 
             {/* Tag Color & Border Color Palette */}
             <div>
-              <div className="text-xs font-semibold text-zinc-300 mb-1.5 flex items-center gap-1.5">
+              <div className="text-xs font-semibold text-text-secondary mb-1.5 flex items-center gap-1.5">
                 <Palette className="w-3.5 h-3.5" style={{ color: currentColor }} />
                 <span>{t('cropModal.colorTitle')}</span>
               </div>
-              <p className="text-[11px] text-zinc-500 mb-2">
+              <p className="text-[11px] text-text-muted mb-2">
                 {t('cropModal.colorDesc')}
               </p>
               <div className="flex justify-center">
                 <TagColorPicker
                   value={currentColor}
                   onChange={(col) => setCurrentColor(col)}
-                  className="w-full !p-2 !bg-zinc-950/70 !border-zinc-800/80"
+                  className="w-full !p-2 !bg-bg-canvas/70 !border-border-subtle"
                   hideFooter
                 />
               </div>
@@ -513,12 +513,12 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
 
             {/* Zoom Controls */}
             <div>
-              <div className="text-xs font-medium text-zinc-400 mb-1.5">{t('cropModal.sizeTitle')}</div>
+              <div className="text-xs font-medium text-text-muted mb-1.5">{t('cropModal.sizeTitle')}</div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleZoom('in')}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium rounded-lg transition-colors border border-zinc-700/60 cursor-pointer"
+                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 bg-bg-raised hover:bg-bg-raised-hover text-text-primary text-xs font-medium rounded-lg transition-colors border border-border-default cursor-pointer"
                   title={t('cropModal.zoomInTitle')}
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
@@ -527,7 +527,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleZoom('out')}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium rounded-lg transition-colors border border-zinc-700/60 cursor-pointer"
+                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 bg-bg-raised hover:bg-bg-raised-hover text-text-primary text-xs font-medium rounded-lg transition-colors border border-border-default cursor-pointer"
                   title={t('cropModal.zoomOutTitle')}
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
@@ -539,7 +539,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-zinc-800/80 bg-zinc-900/60">
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-border-subtle bg-bg-sunken">
           <div className="text-xs text-rose-400 truncate flex-1 mr-2">
             {errorMessage && (
               <span className="flex items-center gap-1.5 bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 rounded-md">
@@ -552,7 +552,7 @@ export const TagAvatarCropModal: React.FC<TagAvatarCropModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={isSaving}
-              className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/80 rounded-lg transition-colors"
+              className="px-4 py-2 text-xs font-medium text-text-muted hover:text-text-primary hover:bg-bg-raised rounded-lg transition-colors cursor-pointer"
             >
               {t('tagMgr.cancel')}
             </button>

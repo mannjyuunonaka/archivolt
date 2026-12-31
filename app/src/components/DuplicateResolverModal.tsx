@@ -168,6 +168,20 @@ export const DuplicateResolverModal: React.FC<{
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [inspectingPair]);
 
+  // モーダル本体の Escape クローズ（比較ビューア未展開かつバッチ解析中でないとき）
+  useEffect(() => {
+    if (!isOpen || inspectingPair) return;
+    const handleModalEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isBatchComputing) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleModalEsc, true);
+    return () => window.removeEventListener('keydown', handleModalEsc, true);
+  }, [isOpen, inspectingPair, isBatchComputing, onClose]);
+
   const fetchPairs = async (targetThreshold?: number, targetMode?: DetectionMode) => {
     setIsLoading(true);
     try {
@@ -437,8 +451,8 @@ export const DuplicateResolverModal: React.FC<{
 
     return (
       <div
-        className={`flex flex-col ${isLeft ? 'sm:flex-row-reverse' : 'sm:flex-row'} gap-2.5 sm:gap-3.5 p-2.5 sm:p-3 rounded-xl bg-[#1c1c20] border min-w-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
-          isRecommended ? 'border-emerald-500/50 shadow-md shadow-emerald-950/20' : 'border-zinc-800'
+        className={`flex flex-col ${isLeft ? 'sm:flex-row-reverse' : 'sm:flex-row'} gap-2.5 sm:gap-3.5 p-2.5 sm:p-3 rounded-xl bg-bg-surface border min-w-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+          isRecommended ? 'border-emerald-500/50 shadow-md shadow-emerald-950/20' : 'border-border-default'
         }`}
       >
         {/* サムネイル画像枠（クリックで拡大・切り替え比較ビューア起動） */}
@@ -447,7 +461,7 @@ export const DuplicateResolverModal: React.FC<{
             setInspectingPair({ pair, pairIndex });
             setInspectSide(side);
           }}
-          className="w-full sm:w-64 sm:h-64 h-48 bg-black/70 rounded-xl overflow-hidden shrink-0 flex items-center justify-center border border-zinc-850 p-1.5 relative group cursor-zoom-in"
+          className="w-full sm:w-64 sm:h-64 h-48 bg-black/70 rounded-xl overflow-hidden shrink-0 flex items-center justify-center border border-border-subtle p-1.5 relative group cursor-zoom-in"
           title={t('dup.zoomCompareTitle')}
         >
           <img
@@ -455,10 +469,10 @@ export const DuplicateResolverModal: React.FC<{
             alt={file.filename}
             className="w-full h-full object-contain transition-transform duration-200 group-hover:scale-105"
           />
-          <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/75 backdrop-blur-sm text-[10px] font-mono text-zinc-300 border border-zinc-700/50">
+          <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/75 backdrop-blur-sm text-[10px] font-mono tabular-nums-ui text-text-secondary border border-border-default/60">
             {file.width} × {file.height}
           </div>
-          <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-sm text-[10px] text-zinc-300 border border-zinc-700/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+          <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-sm text-[10px] text-text-secondary border border-border-default/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
             <span>{t('dup.zoomCompareBadge')}</span>
           </div>
         </div>
@@ -467,7 +481,7 @@ export const DuplicateResolverModal: React.FC<{
         <div className="flex-1 flex flex-col justify-between min-w-0 py-0.5">
           <div className="min-w-0">
             <div className={`flex items-center gap-1.5 mb-1.5 min-w-0 ${isLeft ? 'sm:justify-end' : 'sm:justify-start'}`}>
-              <span className="text-xs font-mono font-bold text-zinc-200 truncate">
+              <span className="text-xs font-mono tabular-nums-ui font-bold text-text-primary truncate">
                 #{file.id}: {file.filename}
               </span>
               {isRecommended && (
@@ -477,27 +491,27 @@ export const DuplicateResolverModal: React.FC<{
               )}
             </div>
 
-            <div className="text-[11px] text-zinc-400 space-y-0.5 font-mono bg-zinc-900/60 p-2 rounded-lg border border-zinc-850 mb-2">
+            <div className="text-[11px] text-text-muted space-y-0.5 font-mono tabular-nums-ui bg-bg-sunken p-2 rounded-lg border border-border-subtle mb-2">
               <div className="flex justify-between">
-                <span className="text-zinc-500">{t('dup.resolution')}</span>
-                <span className={isHigherRes ? 'text-emerald-400 font-bold' : 'text-zinc-300'}>
+                <span className="text-text-muted">{t('dup.resolution')}</span>
+                <span className={isHigherRes ? 'text-emerald-400 font-bold' : 'text-text-secondary'}>
                   {file.width} × {file.height}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">{t('dup.size')}</span>
-                <span className={isLargerSize ? 'text-zinc-200' : 'text-zinc-400'}>
+                <span className="text-text-muted">{t('dup.size')}</span>
+                <span className={isLargerSize ? 'text-text-primary' : 'text-text-muted'}>
                   {(file.file_size / (1024 * 1024)).toFixed(2)} MB
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">{t('dup.date')}</span>
-                <span className="text-zinc-300 truncate max-w-[140px]">
+                <span className="text-text-muted">{t('dup.date')}</span>
+                <span className="text-text-secondary truncate max-w-[140px]">
                   {file.taken_at || file.created_at}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">Hash:</span>
+                <span className="text-text-muted">Hash:</span>
                 <span className="text-emerald-400/90 truncate max-w-[140px]">
                   {file.phash || (file.content_hash ? file.content_hash.slice(0, 16) : t('dup.unhashed'))}
                 </span>
@@ -506,10 +520,10 @@ export const DuplicateResolverModal: React.FC<{
 
             {/* 付与タグ */}
             <div className="space-y-0.5">
-              <span className="text-[10px] text-zinc-500">
+              <span className="text-[10px] text-text-muted tabular-nums-ui">
                 {t('dup.tagsCount', { count: file.tags?.length || 0 })}
               </span>
-              <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto overscroll-y-contain p-1 bg-zinc-950/40 rounded border border-zinc-850">
+              <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto overscroll-y-contain p-1 bg-bg-canvas/70 rounded border border-border-subtle">
                 {file.tags && file.tags.length > 0 ? (
                   file.tags.map((tagItem: FileTagBadge) => (
                     <span
@@ -526,18 +540,18 @@ export const DuplicateResolverModal: React.FC<{
                     </span>
                   ))
                 ) : (
-                  <span className="text-[9px] text-zinc-600 italic">{t('dup.noTags')}</span>
+                  <span className="text-[9px] text-text-muted italic">{t('dup.noTags')}</span>
                 )}
               </div>
             </div>
           </div>
 
           {/* 個別アクション */}
-          <div className="flex items-center gap-2 mt-2 pt-2 border-t border-zinc-800">
+          <div className="flex items-center gap-2 mt-2 pt-2 border-t border-border-subtle">
             <button
               type="button"
               onClick={onKeep}
-              className="flex-1 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-colors shadow-sm"
+              className="flex-1 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-colors shadow-sm cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" />
               {t('dup.keepAndMergeBtn')}
@@ -545,8 +559,9 @@ export const DuplicateResolverModal: React.FC<{
             <button
               type="button"
               onClick={onTrash}
+              aria-label={t('dup.trashThisOnlyTitle')}
               title={t('dup.trashThisOnlyTitle')}
-              className="px-2 py-1.5 text-zinc-500 hover:text-rose-400 rounded-lg hover:bg-rose-950/30 border border-zinc-800 hover:border-rose-900/50 transition-colors"
+              className="px-2 py-1.5 text-text-muted hover:text-rose-400 rounded-lg hover:bg-rose-950/30 border border-border-default hover:border-rose-900/50 transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -557,17 +572,29 @@ export const DuplicateResolverModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-[96vw] bg-[#141416] border-0 sm:border border-zinc-800 rounded-none sm:rounded-2xl flex flex-col h-[100dvh] sm:h-[94dvh] shadow-2xl overflow-hidden font-sans">
+    <div
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !inspectingPair && !isBatchComputing) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="duplicate-resolver-title"
+        className="w-full sm:max-w-[96vw] bg-bg-canvas border-0 sm:border border-border-default rounded-none sm:rounded-2xl flex flex-col h-[100dvh] sm:h-[94dvh] shadow-2xl overflow-hidden font-sans"
+      >
         {/* ヘッダー 1段目: タイトル・件数・詳細折りたたみ・再スキャン・閉じる */}
-        <div className="px-3 py-2 sm:px-4 sm:py-2.5 border-b border-zinc-800/90 flex items-center justify-between gap-2 bg-[#18181c] shrink-0">
+        <div className="px-3 py-2 sm:px-4 sm:py-2.5 border-b border-border-subtle flex items-center justify-between gap-2 bg-bg-sunken shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Layers className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
-            <h3 className="text-sm font-bold text-zinc-100 truncate">
+            <h3 id="duplicate-resolver-title" className="text-sm font-bold text-text-primary truncate">
               <span className="sm:hidden">{t('dup.titleShort')}</span>
               <span className="hidden sm:inline">{t('dup.titleFull')}</span>
             </h3>
-            <span className="text-[11px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 font-mono font-semibold tabular-nums-ui whitespace-nowrap shrink-0">
+            <span className="text-[11px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded bg-bg-raised text-text-primary font-mono font-semibold tabular-nums-ui whitespace-nowrap shrink-0">
               <span className="hidden sm:inline">{t('dup.detectedPrefix')}</span>
               {pairs.length}
               <span className="hidden sm:inline">{t('dup.pairsUnit')}</span>
@@ -583,7 +610,7 @@ export const DuplicateResolverModal: React.FC<{
               className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isToolsExpanded
                   ? 'bg-violet-600/20 border-violet-500/50 text-violet-200 hover:bg-violet-600/30'
-                  : 'bg-zinc-900 border-zinc-700/80 text-zinc-300 hover:bg-zinc-800'
+                  : 'bg-bg-surface border-border-default text-text-secondary hover:bg-bg-raised hover:text-text-primary'
               }`}
               title={t('dup.toolsToggleTitle')}
             >
@@ -604,7 +631,8 @@ export const DuplicateResolverModal: React.FC<{
               onClick={() => void fetchPairs(threshold, detectionMode)}
               disabled={isLoading}
               title={t('dup.rescan')}
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
+              aria-label={t('dup.rescan')}
+              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-text-secondary hover:text-text-primary text-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">{t('dup.rescan')}</span>
@@ -612,9 +640,10 @@ export const DuplicateResolverModal: React.FC<{
 
             <button
               type="button"
+              disabled={isBatchComputing}
               onClick={onClose}
               aria-label={t('tagPreview.close')}
-              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 shrink-0"
+              className="p-1.5 text-text-muted hover:text-text-primary rounded-lg hover:bg-bg-raised shrink-0 cursor-pointer disabled:opacity-50"
             >
               <X className="w-5 h-5" />
             </button>
@@ -622,19 +651,25 @@ export const DuplicateResolverModal: React.FC<{
         </div>
 
         {/* ヘッダー 2段目: 横スクロール可能な検出モード切替・感度・未解析バッチ */}
-        <div className="px-3 py-1.5 sm:px-4 sm:py-2 border-b border-zinc-800 bg-[#15151a] flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0">
+        <div className="px-3 py-1.5 sm:px-4 sm:py-2 border-b border-border-subtle bg-bg-surface flex items-center gap-2 overflow-x-auto whitespace-nowrap scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden shrink-0">
           {/* 検出方式切り替えタブ（Hash / 日時 / すべて） */}
-          <div className="flex items-center bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 shrink-0">
+          <div
+            role="tablist"
+            aria-label={t('dup.titleFull')}
+            className="flex items-center bg-bg-sunken p-0.5 rounded-lg border border-border-default shrink-0"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={detectionMode === 'hash'}
               onClick={() => {
                 setDetectionMode('hash');
                 void fetchPairs(threshold, 'hash');
               }}
-              className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+              className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                 detectionMode === 'hash'
                   ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  : 'text-text-muted hover:text-text-primary'
               }`}
             >
               <Hash className="w-3.5 h-3.5 shrink-0" />
@@ -643,14 +678,16 @@ export const DuplicateResolverModal: React.FC<{
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={detectionMode === 'datetime'}
               onClick={() => {
                 setDetectionMode('datetime');
                 void fetchPairs(threshold, 'datetime');
               }}
-              className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+              className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                 detectionMode === 'datetime'
                   ? 'bg-purple-600 text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  : 'text-text-muted hover:text-text-primary'
               }`}
             >
               <Calendar className="w-3.5 h-3.5 shrink-0" />
@@ -659,14 +696,16 @@ export const DuplicateResolverModal: React.FC<{
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={detectionMode === 'all'}
               onClick={() => {
                 setDetectionMode('all');
                 void fetchPairs(threshold, 'all');
               }}
-              className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+              className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                 detectionMode === 'all'
-                  ? 'bg-zinc-700 text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-bg-raised text-text-primary shadow-sm'
+                  : 'text-text-muted hover:text-text-primary'
               }`}
             >
               {t('dup.modeAll')}
@@ -674,12 +713,12 @@ export const DuplicateResolverModal: React.FC<{
           </div>
 
           <div
-            className={`shrink-0 flex items-center gap-1 bg-zinc-900 px-2 py-1 rounded-lg border border-zinc-800 text-xs transition-opacity ${
+            className={`shrink-0 flex items-center gap-1 bg-bg-sunken px-2 py-1 rounded-lg border border-border-default text-xs transition-opacity ${
               detectionMode === 'datetime' ? 'opacity-40 pointer-events-none' : ''
             }`}
             title={detectionMode === 'datetime' ? t('dup.hashOnlyTitle') : t('dup.hashSensTitle')}
           >
-            <span className="text-zinc-400 hidden sm:inline whitespace-nowrap">{t('dup.hashSensLabel')}</span>
+            <span className="text-text-muted hidden sm:inline whitespace-nowrap">{t('dup.hashSensLabel')}</span>
             <select
               value={threshold}
               onChange={(e) => {
@@ -687,21 +726,21 @@ export const DuplicateResolverModal: React.FC<{
                 setThreshold(val);
                 void fetchPairs(val, detectionMode);
               }}
-              className="bg-transparent text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
+              className="bg-transparent text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 cursor-pointer"
             >
-              <option value={0} className="bg-zinc-900">
+              <option value={0} className="bg-bg-surface">
                 {t('dup.sens0')}
               </option>
-              <option value={4} className="bg-zinc-900">
+              <option value={4} className="bg-bg-surface">
                 {t('dup.sens4')}
               </option>
-              <option value={6} className="bg-zinc-900">
+              <option value={6} className="bg-bg-surface">
                 {t('dup.sens6')}
               </option>
-              <option value={10} className="bg-zinc-900">
+              <option value={10} className="bg-bg-surface">
                 {t('dup.sens10')}
               </option>
-              <option value={14} className="bg-zinc-900">
+              <option value={14} className="bg-bg-surface">
                 {t('dup.sens14')}
               </option>
             </select>
@@ -712,7 +751,7 @@ export const DuplicateResolverModal: React.FC<{
               type="button"
               onClick={() => void handleRunBatchCompute()}
               disabled={isBatchComputing}
-              className="px-2.5 py-1 bg-amber-600/85 hover:bg-amber-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+              className="px-2.5 py-1 bg-amber-600/85 hover:bg-amber-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer tabular-nums-ui"
             >
               <Sparkles className={`w-3.5 h-3.5 shrink-0 ${isBatchComputing ? 'animate-spin' : ''}`} />
               <span>
@@ -726,14 +765,14 @@ export const DuplicateResolverModal: React.FC<{
 
         {/* 診断バー ＆ AIインデックス管理パネル（スマホ初期折りたたみ） */}
         {isToolsExpanded && (
-          <div className="max-h-[45dvh] md:max-h-none overflow-y-auto overscroll-y-contain shrink-0 border-b border-zinc-800">
+          <div className="max-h-[45dvh] md:max-h-none overflow-y-auto overscroll-y-contain shrink-0 border-b border-border-subtle">
             {/* 診断バー */}
-            <div className="px-3 sm:px-4 py-1.5 bg-zinc-900/90 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-400">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <div className="px-3 sm:px-4 py-1.5 bg-bg-surface border-b border-border-subtle flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-text-muted">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums-ui">
                 <span className="whitespace-nowrap">
-                  {t('dup.diagHashed')} <strong className="text-zinc-200">{diagnostics?.totalHashed ?? 0}</strong>
+                  {t('dup.diagHashed')} <strong className="text-text-primary">{diagnostics?.totalHashed ?? 0}</strong>
                 </span>
-                <span className="text-zinc-600">•</span>
+                <span className="text-border-strong">•</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -741,14 +780,14 @@ export const DuplicateResolverModal: React.FC<{
                     void fetchPairs(threshold, 'hash');
                   }}
                   className={`whitespace-nowrap hover:underline cursor-pointer ${
-                    detectionMode === 'hash' ? 'text-zinc-100 font-semibold' : ''
+                    detectionMode === 'hash' ? 'text-text-primary font-semibold' : ''
                   }`}
                 >
                   {t('dup.diagExact')}{' '}
-                  <strong className="text-blue-400">{diagnostics?.exactCount ?? 0}</strong> / {t('dup.diagPhash')}{' '}
+                  <strong className="text-accent-text">{diagnostics?.exactCount ?? 0}</strong> / {t('dup.diagPhash')}{' '}
                   <strong className="text-emerald-400">{diagnostics?.phashCount ?? 0}</strong>
                 </button>
-                <span className="text-zinc-600">•</span>
+                <span className="text-border-strong">•</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -756,14 +795,14 @@ export const DuplicateResolverModal: React.FC<{
                     void fetchPairs(threshold, 'datetime');
                   }}
                   className={`whitespace-nowrap hover:underline cursor-pointer ${
-                    detectionMode === 'datetime' ? 'text-zinc-100 font-semibold' : ''
+                    detectionMode === 'datetime' ? 'text-text-primary font-semibold' : ''
                   }`}
                 >
                   {t('dup.diagDate')}{' '}
                   <strong className="text-purple-400">{diagnostics?.icloudCount ?? 0}</strong>
                 </button>
               </div>
-              <span className="text-zinc-500">
+              <span className="text-text-muted">
                 {t('dup.ignoreNote')}
               </span>
             </div>
@@ -776,7 +815,7 @@ export const DuplicateResolverModal: React.FC<{
               const unembedded = aiStatus?.unembeddedCount ?? 0;
 
               return (
-                <div className="px-3 sm:px-4 py-2 bg-[#171622] border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                <div className="px-3 sm:px-4 py-2 bg-bg-sunken border-b border-border-subtle flex flex-wrap items-center justify-between gap-2.5 text-xs">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="inline-flex items-center gap-1.5 font-bold text-violet-300 whitespace-nowrap">
                       <Sparkles className={`w-3.5 h-3.5 text-violet-400 ${isAiRunning ? 'animate-pulse' : ''}`} />
@@ -794,18 +833,18 @@ export const DuplicateResolverModal: React.FC<{
                         </span>
                       </span>
                     )}
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-bg-surface border border-border-default text-[11px] text-text-secondary whitespace-nowrap">
                       {aiStatus?.isGpu ? (
                         <Zap className="w-3 h-3 text-amber-400" />
                       ) : (
-                        <Cpu className="w-3 h-3 text-zinc-400" />
+                        <Cpu className="w-3 h-3 text-text-muted" />
                       )}
                       <span>{aiStatus?.provider || t('dup.checking')}</span>
                     </span>
                     <div
                       role="status"
                       aria-live="polite"
-                      className="flex items-center gap-2 text-[11px] text-zinc-300 whitespace-nowrap"
+                      className="flex items-center gap-2 text-[11px] text-text-secondary whitespace-nowrap tabular-nums-ui"
                     >
                       <span>
                         {t('dup.computedLabel')}{' '}
@@ -830,7 +869,7 @@ export const DuplicateResolverModal: React.FC<{
                   <div className="flex flex-wrap items-center gap-2">
                     <label
                       title={t('dup.autoMaintainTitle')}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700/80 text-[11px] text-zinc-200 cursor-pointer hover:border-violet-500/50 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-surface border border-border-default text-[11px] text-text-primary cursor-pointer hover:border-violet-500/50 transition-colors whitespace-nowrap"
                     >
                       <input
                         type="checkbox"
@@ -847,7 +886,7 @@ export const DuplicateResolverModal: React.FC<{
                         type="button"
                         disabled={isAiActionPending || isAiStopping}
                         onClick={() => void handleRunAiEmbedBatch()}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${
+                        className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 tabular-nums-ui ${
                           isAiRunning
                             ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-sm ring-1 ring-amber-400/50'
                             : 'bg-violet-600 hover:bg-violet-500 text-white shadow-sm'
@@ -893,13 +932,13 @@ export const DuplicateResolverModal: React.FC<{
               if (!siglip || !clip) return null;
               const inactiveWithData = aiModelsState.models.find((m) => !m.isActive && m.embeddedCount > 0);
               return (
-                <div className="px-3 sm:px-4 py-1.5 bg-[#12121b] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-2 text-zinc-300">
+                <div className="px-3 sm:px-4 py-1.5 bg-bg-canvas flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 text-text-secondary">
                     <span className="font-semibold text-sky-300 whitespace-nowrap">{t('dup.searchModelLabel')}</span>
                     <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-200 font-semibold whitespace-nowrap">
                       {siglip.isActive ? siglip.displayName : clip.displayName}
                     </span>
-                    <span className="text-zinc-400 whitespace-nowrap">
+                    <span className="text-text-muted whitespace-nowrap tabular-nums-ui">
                       SigLIP 2:{' '}
                       <strong className="text-sky-300 font-mono">
                         {formatNumber(siglip.embeddedCount, locale)}
@@ -936,7 +975,7 @@ export const DuplicateResolverModal: React.FC<{
                         onClick={() =>
                           void handleSwitchActiveModel(siglip.isActive ? clip.id : siglip.id)
                         }
-                        className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40"
+                        className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-text-primary border border-border-default font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40"
                         title={
                           siglip.isActive
                             ? t('dup.switchToClipTitle')
@@ -956,7 +995,7 @@ export const DuplicateResolverModal: React.FC<{
                             inactiveWithData.displayName
                           )
                         }
-                        className="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-rose-950/70 text-zinc-400 hover:text-rose-300 border border-zinc-800 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40"
+                        className="px-2 py-1 rounded-lg bg-bg-surface hover:bg-rose-950/70 text-text-muted hover:text-rose-300 border border-border-default whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40"
                         title={t('dup.purgeOldModelTitle')}
                       >
                         {t('dup.purgeOldModel')}
@@ -970,14 +1009,14 @@ export const DuplicateResolverModal: React.FC<{
         )}
 
         {/* ペア縦スクロールリスト領域 */}
-        <div className="flex-1 overflow-y-auto overscroll-y-contain p-2.5 sm:p-4 space-y-3 sm:space-y-3.5">
+        <div className="flex-1 overflow-y-auto overscroll-y-contain p-2.5 sm:p-4 space-y-3 sm:space-y-3.5 custom-scrollbar">
           {isLoading ? (
-            <div className="h-64 flex flex-col items-center justify-center gap-2 text-zinc-400 text-xs">
+            <div className="h-64 flex flex-col items-center justify-center gap-2 text-text-muted text-xs">
               <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
               <span>{t('dup.scanningPairs')}</span>
             </div>
           ) : pairs.length === 0 ? (
-            <div className="h-64 flex flex-col items-center justify-center gap-2 text-zinc-500 text-sm">
+            <div className="h-64 flex flex-col items-center justify-center gap-2 text-text-muted text-sm">
               <Check className="w-8 h-8 text-emerald-500" />
               <span>{t('dup.noPairs')}</span>
             </div>
@@ -985,16 +1024,16 @@ export const DuplicateResolverModal: React.FC<{
             pairs.map((pair, index) => (
               <div
                 key={`${pair.fileA.id}_${pair.fileB.id}_${index}`}
-                className="bg-[#18181c] border border-zinc-800/80 rounded-xl p-2.5 sm:p-3 flex flex-col gap-2.5 hover:border-zinc-700 transition-colors shadow-md min-w-0"
+                className="bg-bg-sunken border border-border-default rounded-xl p-2.5 sm:p-3 flex flex-col gap-2.5 hover:border-border-strong transition-colors shadow-md min-w-0"
               >
                 {/* ペアヘッダー */}
-                <div className="flex items-center justify-between gap-2 text-xs pb-1.5 border-b border-zinc-800/60">
+                <div className="flex items-center justify-between gap-2 text-xs pb-1.5 border-b border-border-subtle">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-zinc-500 text-[11px] shrink-0">#{index + 1}</span>
+                    <span className="font-mono tabular-nums-ui text-text-muted text-[11px] shrink-0">#{index + 1}</span>
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold truncate ${
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold truncate tabular-nums-ui ${
                         pair.type === 'exact'
-                          ? 'bg-blue-500/20 text-blue-300'
+                          ? 'bg-accent-subtle text-accent-text'
                           : pair.type === 'icloud'
                           ? 'bg-purple-500/20 text-purple-300'
                           : 'bg-emerald-500/20 text-emerald-300'
@@ -1011,9 +1050,9 @@ export const DuplicateResolverModal: React.FC<{
                   <button
                     type="button"
                     onClick={() => void handleIgnore(index, pair.fileA.id, pair.fileB.id)}
-                    className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center gap-1.5 transition-colors border border-zinc-700/60 whitespace-nowrap shrink-0"
+                    className="px-2.5 py-1 rounded bg-bg-raised hover:bg-bg-raised-hover text-text-secondary hover:text-text-primary text-xs flex items-center gap-1.5 transition-colors border border-border-default whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <EyeOff className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    <EyeOff className="w-3.5 h-3.5 text-text-muted shrink-0" />
                     <span className="sm:hidden">{t('dup.notDuplicateShort')}</span>
                     <span className="hidden sm:inline">{t('dup.notDuplicateFull')}</span>
                   </button>
@@ -1078,37 +1117,44 @@ export const DuplicateResolverModal: React.FC<{
           : `/api/media/${currentFile.id}/preview`;
 
         return (
-          <div className="fixed inset-0 z-60 bg-black/95 backdrop-blur-md flex flex-col justify-between p-2 sm:p-4 animate-in fade-in duration-150 select-none">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('dup.zoomCompareTitle')}
+            className="fixed inset-0 z-60 bg-black/95 backdrop-blur-md flex flex-col justify-between p-2 sm:p-4 animate-in fade-in duration-150 select-none"
+          >
             {/* 上部バー */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4 bg-zinc-900/80 border border-zinc-800 rounded-xl shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-4 bg-bg-surface/90 border border-border-default rounded-xl shrink-0">
               <div className="flex items-center gap-2 sm:gap-3 text-xs flex-wrap min-w-0">
-                <span className="font-mono px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30 whitespace-nowrap">
+                <span className="font-mono px-2 py-0.5 rounded bg-accent-subtle text-accent-text font-bold border border-accent-border whitespace-nowrap">
                   {isA ? t('dup.viewingA') : t('dup.viewingB')}
                 </span>
-                <span className="font-mono font-bold text-zinc-200 truncate max-w-[160px] sm:max-w-[280px]">
+                <span className="font-mono tabular-nums-ui font-bold text-text-primary truncate max-w-[160px] sm:max-w-[280px]">
                   #{currentFile.id}: {currentFile.filename}
                 </span>
-                <span className="text-zinc-400 font-mono">
+                <span className="text-text-muted font-mono tabular-nums-ui">
                   ({currentFile.width} × {currentFile.height} / {(currentFile.file_size / (1024 * 1024)).toFixed(2)} MB)
                 </span>
               </div>
 
               {/* A ⇄ B 切替セグメントコントロール */}
-              <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800 shrink-0">
+              <div className="flex items-center gap-1 bg-bg-sunken p-1 rounded-lg border border-border-default shrink-0">
                 <button
                   type="button"
+                  aria-pressed={isA}
                   onClick={() => setInspectSide('A')}
                   className={`px-3 py-1 rounded text-xs font-bold transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
-                    isA ? 'bg-blue-600 text-white shadow' : 'text-zinc-400 hover:text-white'
+                    isA ? 'bg-accent-solid text-white shadow' : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
                   {t('dup.imageA')}
                 </button>
                 <button
                   type="button"
+                  aria-pressed={!isA}
                   onClick={() => setInspectSide('B')}
                   className={`px-3 py-1 rounded text-xs font-bold transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
-                    !isA ? 'bg-blue-600 text-white shadow' : 'text-zinc-400 hover:text-white'
+                    !isA ? 'bg-accent-solid text-white shadow' : 'text-text-muted hover:text-text-primary'
                   }`}
                 >
                   {t('dup.imageB')}
@@ -1118,7 +1164,8 @@ export const DuplicateResolverModal: React.FC<{
               <button
                 type="button"
                 onClick={() => setInspectingPair(null)}
-                className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+                aria-label={t('tagPreview.close')}
+                className="p-1.5 text-text-muted hover:text-text-primary rounded-lg hover:bg-bg-raised transition-colors cursor-pointer shrink-0"
                 title={`${t('tagPreview.close')} (Esc)`}
               >
                 <X className="w-5 h-5" />
@@ -1152,7 +1199,8 @@ export const DuplicateResolverModal: React.FC<{
                   e.stopPropagation();
                   setInspectSide('A');
                 }}
-                className={`absolute left-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-zinc-900/80 hover:bg-blue-600 text-white border border-zinc-700/80 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
+                aria-label={t('dup.showATitle')}
+                className={`absolute left-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-bg-surface/85 hover:bg-accent-solid text-white border border-border-strong transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                   isA ? 'opacity-40 pointer-events-none' : 'opacity-90'
                 }`}
                 title={t('dup.showATitle')}
@@ -1165,7 +1213,8 @@ export const DuplicateResolverModal: React.FC<{
                   e.stopPropagation();
                   setInspectSide('B');
                 }}
-                className={`absolute right-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-zinc-900/80 hover:bg-blue-600 text-white border border-zinc-700/80 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
+                aria-label={t('dup.showBTitle')}
+                className={`absolute right-4 top-1/2 -translate-y-1/2 p-3 rounded-full bg-bg-surface/85 hover:bg-accent-solid text-white border border-border-strong transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                   !isA ? 'opacity-40 pointer-events-none' : 'opacity-90'
                 }`}
                 title={t('dup.showBTitle')}
@@ -1175,12 +1224,12 @@ export const DuplicateResolverModal: React.FC<{
             </div>
 
             {/* 下部：その場で選別できるアクションバー */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3 bg-zinc-900/90 border border-zinc-800 rounded-xl max-w-4xl mx-auto w-full shrink-0">
-              <span className="hidden sm:inline text-[11px] text-zinc-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3 bg-bg-surface/90 border border-border-default rounded-xl max-w-4xl mx-auto w-full shrink-0">
+              <span className="hidden sm:inline text-[11px] text-text-muted">
                 {t('dup.kbdHintPre')}{' '}
-                <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700 font-mono">←</kbd>{' '}
-                <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700 font-mono">→</kbd>{' '}
-                <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700 font-mono">Space</kbd>{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-bg-raised text-text-primary border border-border-default font-mono">←</kbd>{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-bg-raised text-text-primary border border-border-default font-mono">→</kbd>{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-bg-raised text-text-primary border border-border-default font-mono">Space</kbd>{' '}
                 {t('dup.kbdHintPost')}
               </span>
 
@@ -1202,7 +1251,7 @@ export const DuplicateResolverModal: React.FC<{
                     void handleIgnore(pairIndex, pair.fileA.id, pair.fileB.id);
                     setInspectingPair(null);
                   }}
-                  className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs rounded-lg flex items-center gap-1 border border-zinc-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-3 py-2 bg-bg-raised hover:bg-bg-raised-hover text-text-secondary hover:text-text-primary text-xs rounded-lg flex items-center gap-1 border border-border-default transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <EyeOff className="w-3.5 h-3.5 shrink-0" />
                   <span className="sm:hidden">{t('dup.notDuplicateShort')}</span>

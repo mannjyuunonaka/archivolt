@@ -151,7 +151,7 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
           className="absolute top-3 left-3 sm:top-4 sm:left-4 z-30 px-3.5 py-1.5 rounded-full bg-black/85 hover:bg-black text-white border border-white/25 backdrop-blur-md shadow-2xl flex items-center gap-1.5 text-xs font-semibold active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
           title={t('lightbox.exitStackTitle')}
         >
-          <X className="w-4 h-4 text-zinc-300" />
+          <X className="w-4 h-4 text-text-secondary" />
           <span>{t('lightbox.exitStack')}</span>
         </button>
 
@@ -192,9 +192,9 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
                 draggable={false}
               />
 
-              <div className="absolute top-3 left-32 sm:top-4 sm:left-36 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white shadow-xl text-xs font-mono font-bold select-none pointer-events-auto">
+              <div className="absolute top-3 left-32 sm:top-4 sm:left-36 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white shadow-xl text-xs font-mono tabular-nums-ui font-bold select-none pointer-events-auto">
                 <span className="text-indigo-400">#{sIdx + 1}</span>
-                <span className="text-[11px] text-zinc-400">
+                <span className="text-[11px] text-text-muted">
                   ({sIdx + 1}/{stackSiblings.length})
                 </span>
               </div>
@@ -216,7 +216,7 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
                   onClick={() => onMoveStackItem(sibling.id, 'up')}
                   className={`px-3 py-2 rounded-xl flex items-center gap-1.5 text-xs font-bold border backdrop-blur-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-2xl cursor-pointer ${
                     sIdx === 0
-                      ? 'bg-black/40 text-zinc-600 border-white/5 cursor-not-allowed opacity-30'
+                      ? 'bg-black/40 text-text-muted border-white/5 cursor-not-allowed opacity-30'
                       : 'bg-black/85 hover:bg-indigo-600 text-white border-white/25 hover:border-indigo-400 active:scale-95'
                   }`}
                   title={t('lightbox.movePrevTitle')}
@@ -231,7 +231,7 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
                   onClick={() => onMoveStackItem(sibling.id, 'down')}
                   className={`px-3 py-2 rounded-xl flex items-center gap-1.5 text-xs font-bold border backdrop-blur-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-2xl cursor-pointer ${
                     sIdx === stackSiblings.length - 1
-                      ? 'bg-black/40 text-zinc-600 border-white/5 cursor-not-allowed opacity-30'
+                      ? 'bg-black/40 text-text-muted border-white/5 cursor-not-allowed opacity-30'
                       : 'bg-black/85 hover:bg-indigo-600 text-white border-white/25 hover:border-indigo-400 active:scale-95'
                   }`}
                   title={t('lightbox.moveNextTitle')}
@@ -350,7 +350,7 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
             className="absolute top-3 left-3 sm:top-4 sm:left-4 z-30 px-3.5 py-1.5 rounded-full bg-black/85 hover:bg-black text-white border border-white/25 backdrop-blur-md shadow-2xl flex items-center gap-1.5 text-xs font-semibold active:scale-95 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer"
             title={t('lightbox.exitStackTitle')}
           >
-            <X className="w-4 h-4 text-zinc-300" />
+            <X className="w-4 h-4 text-text-secondary" />
             <span>{t('lightbox.exitStack')}</span>
           </button>
         )}
@@ -359,9 +359,9 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
           !isVerticalScrollMode &&
           stackSiblings.length > 1 &&
           stackCurrentIndex >= 0 && (
-            <div className="absolute top-3 left-32 sm:top-4 sm:left-36 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white shadow-xl text-xs font-mono font-bold select-none pointer-events-auto">
+            <div className="absolute top-3 left-32 sm:top-4 sm:left-36 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white shadow-xl text-xs font-mono tabular-nums-ui font-bold select-none pointer-events-auto">
               <span className="text-indigo-400">#{stackCurrentIndex + 1}</span>
-              <span className="text-[11px] text-zinc-400">
+              <span className="text-[11px] text-text-muted">
                 ({stackCurrentIndex + 1}/{stackSiblings.length})
               </span>
             </div>
@@ -399,8 +399,8 @@ export const LightboxImageStage: React.FC<LightboxImageStageProps> = React.memo(
               title={t('lightbox.expandStackTitle')}
             >
               <Layers className="w-4 h-4 text-indigo-400 group-hover:scale-110 transition-transform" />
-              <span>{t('lightbox.viewAllStack', { count: stackSiblings.length })}</span>
-              <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-white group-hover:translate-x-0.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]" />
+              <span className="tabular-nums-ui">{t('lightbox.viewAllStack', { count: stackSiblings.length })}</span>
+              <ChevronRight className="w-4 h-4 text-text-muted group-hover:text-white group-hover:translate-x-0.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow]" />
             </button>
           </div>
         )}

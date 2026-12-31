@@ -150,20 +150,20 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
     <div className="space-y-4">
       {/* iPad / LAN Access Guide */}
       {stats && stats.localIps.length > 0 && (
-        <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-start gap-3">
-          <Smartphone className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
+        <div className="p-3.5 rounded-xl bg-accent-subtle border border-accent-border flex items-start gap-3">
+          <Smartphone className="w-5 h-5 text-accent-text shrink-0 mt-0.5" />
           <div className="text-xs space-y-1">
-            <div className="font-bold text-blue-200">
+            <div className="font-bold text-accent-text">
               {t('folders.lanTitle')}
             </div>
-            <div className="text-zinc-300 flex flex-wrap gap-3 font-mono">
+            <div className="text-text-secondary flex flex-wrap gap-3 font-mono">
               {stats.localIps.map((ip) => (
-                <span key={ip} className="px-2 py-0.5 rounded bg-black/40 text-blue-300">
+                <span key={ip} className="px-2 py-0.5 rounded bg-bg-canvas border border-border-subtle text-accent-text">
                   http://{ip}:{window.location.port || '3000'}
                 </span>
               ))}
             </div>
-            <div className="text-[11px] text-zinc-400">
+            <div className="text-[11px] text-text-muted">
               {t('folders.lanDesc')}
             </div>
           </div>
@@ -177,7 +177,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             <div className="text-xs font-bold text-purple-200 flex items-center gap-1.5">
               <span>{t('folders.hierarchyHeading')}</span>
             </div>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
+            <p className="text-[11px] text-text-muted mt-0.5">
               {t('folders.hierarchyDescPrefix')}{' '}
               <code className="text-purple-300">{t('folders.hierarchyExample')}</code>
               {t('folders.hierarchyDescSuffix')}
@@ -187,11 +187,11 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">{t('folders.targetFolderLabel')}</label>
+            <label className="text-[11px] text-text-muted">{t('folders.targetFolderLabel')}</label>
             <select
               value={targetFolderId}
               onChange={(e) => setTargetFolderId(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-[#18181b] border border-[#2e2e34] text-white text-xs"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-bg-sunken border border-border-input text-text-primary text-xs"
             >
               <option value="">{t('folders.allFolders')}</option>
               {folders.map((f) => (
@@ -203,11 +203,11 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">{t('folders.rootParentLabel')}</label>
+            <label className="text-[11px] text-text-muted">{t('folders.rootParentLabel')}</label>
             <select
               value={rootParentTagId}
               onChange={(e) => setRootParentTagId(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-[#18181b] border border-[#2e2e34] text-white text-xs"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-bg-sunken border border-border-input text-text-primary text-xs"
             >
               <option value="">{t('folders.rootParentNone')}</option>
               {tags.map((tagItem) => (
@@ -221,22 +221,22 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-xs">
           <div className="space-y-1.5">
-            <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+            <label className="flex items-center gap-2 text-[11px] text-text-secondary cursor-pointer">
               <input
                 type="checkbox"
                 checked={attachMode === 'all_levels'}
                 onChange={(e) => setAttachMode(e.target.checked ? 'all_levels' : 'leaf_only')}
-                className="rounded border-zinc-600 accent-purple-500"
+                className="rounded border-border-strong accent-purple-500"
               />
               <span>{t('folders.attachAllLevels')}</span>
             </label>
 
-            <label className="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+            <label className="flex items-center gap-2 text-[11px] text-text-secondary cursor-pointer">
               <input
                 type="checkbox"
                 checked={includeRootFolderName}
                 onChange={(e) => setIncludeRootFolderName(e.target.checked)}
-                className="rounded border-zinc-600 accent-purple-500"
+                className="rounded border-border-strong accent-purple-500"
               />
               <span>{t('folders.includeRootName')}</span>
             </label>
@@ -248,7 +248,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             type="button"
             disabled={isConverting}
             onClick={() => void handleRunHierarchyConversion(true)}
-            className="px-3 py-1.5 rounded-lg bg-[#28282e] hover:bg-[#32323a] text-zinc-200 text-xs font-medium border border-[#3f3f46]"
+            className="px-3 py-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-text-primary text-xs font-medium border border-border-strong cursor-pointer"
           >
             {t('folders.previewBtn')}
           </button>
@@ -256,21 +256,21 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             type="button"
             disabled={isConverting}
             onClick={() => void handleRunHierarchyConversion(false)}
-            className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow"
+            className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow cursor-pointer"
           >
             {isConverting ? t('folders.processing') : t('folders.runConvertBtn')}
           </button>
         </div>
 
         {conversionResult && (
-          <div className="p-3 rounded-xl bg-[#18181b] border border-[#2e2e34] text-xs space-y-2">
+          <div className="p-3 rounded-xl bg-bg-sunken border border-border-default text-xs space-y-2">
             <div className="flex items-center justify-between font-semibold">
               <span className={conversionResult.dryRun ? 'text-amber-300' : 'text-emerald-400'}>
                 {conversionResult.dryRun
                   ? t('folders.previewResult')
                   : t('folders.convertDone')}
               </span>
-              <span className="text-[11px] text-zinc-400 font-mono">
+              <span className="text-[11px] text-text-muted font-mono tabular-nums-ui">
                 {t('folders.targetFilesStat', {
                   matched: conversionResult.filesWithSubfoldersCount,
                   total: conversionResult.scannedFilesCount,
@@ -278,40 +278,42 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2 rounded-lg bg-[#202024]">
-                <div className="text-[10px] text-zinc-400">{t('folders.newTagsStat')}</div>
-                <div className="text-sm font-bold text-purple-300 font-mono">
+              <div className="p-2 rounded-lg bg-bg-surface border border-border-subtle">
+                <div className="text-[10px] text-text-muted">{t('folders.newTagsStat')}</div>
+                <div className="text-sm font-bold text-purple-300 font-mono tabular-nums-ui">
                   +{conversionResult.createdTagsCount}
                 </div>
               </div>
-              <div className="p-2 rounded-lg bg-[#202024]">
-                <div className="text-[10px] text-zinc-400">{t('folders.taggedFilesStat')}</div>
-                <div className="text-sm font-bold text-blue-300 font-mono">
+              <div className="p-2 rounded-lg bg-bg-surface border border-border-subtle">
+                <div className="text-[10px] text-text-muted">{t('folders.taggedFilesStat')}</div>
+                <div className="text-sm font-bold text-accent-text font-mono tabular-nums-ui">
                   {conversionResult.taggedFilesCount}
                 </div>
               </div>
-              <div className="p-2 rounded-lg bg-[#202024]">
-                <div className="text-[10px] text-zinc-400">{t('folders.newLinksStat')}</div>
-                <div className="text-sm font-bold text-emerald-300 font-mono">
+              <div className="p-2 rounded-lg bg-bg-surface border border-border-subtle">
+                <div className="text-[10px] text-text-muted">{t('folders.newLinksStat')}</div>
+                <div className="text-sm font-bold text-emerald-300 font-mono tabular-nums-ui">
                   +{conversionResult.tagLinksCreated}
                 </div>
               </div>
             </div>
 
             {conversionResult.hierarchyPaths.length > 0 ? (
-              <div className="max-h-36 overflow-y-auto overscroll-y-contain space-y-1 pt-1">
+              <div className="max-h-36 overflow-y-auto overscroll-y-contain space-y-1 pt-1 custom-scrollbar">
                 {conversionResult.hierarchyPaths.map((hp) => (
                   <div
                     key={hp.pathString}
-                    className="flex items-center justify-between text-[11px] px-2 py-1 rounded bg-[#202024] text-zinc-300"
+                    className="flex items-center justify-between text-[11px] px-2 py-1 rounded bg-bg-surface text-text-secondary"
                   >
                     <span className="font-mono truncate">{hp.pathString}</span>
-                    <span className="text-zinc-400 shrink-0 ml-2">{t('folders.fileCount', { count: hp.fileCount })}</span>
+                    <span className="text-text-muted tabular-nums-ui shrink-0 ml-2">
+                      {t('folders.fileCount', { count: hp.fileCount })}
+                    </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="text-[11px] text-zinc-400">
+              <div className="text-[11px] text-text-muted">
                 {t('folders.noSubfoldersNote')}
               </div>
             )}
@@ -321,14 +323,14 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
 
       {/* Upload Default Destination Settings */}
       {enabledFoldersForUpload.length > 0 && onSaveUploadDefaults && (
-        <div className="p-4 rounded-xl bg-[#18181b] border border-sky-500/30 space-y-3">
+        <div className="p-4 rounded-xl bg-bg-sunken border border-sky-500/30 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-sky-200 flex items-center gap-1.5">
                 <Upload className="w-3.5 h-3.5 text-sky-400" />
                 <span>{t('folders.uploadDefaultsHeading')}</span>
               </div>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
+              <p className="text-[11px] text-text-muted mt-0.5">
                 {t('folders.uploadDefaultsDesc')}
               </p>
             </div>
@@ -344,7 +346,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-zinc-300">
+              <label className="text-[11px] font-semibold text-text-secondary">
                 {t('folders.defaultCommonLabel')}
               </label>
               <select
@@ -355,7 +357,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                     defaultFolderId: e.target.value ? Number(e.target.value) : null,
                   }))
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-white text-xs"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-bg-canvas border border-border-input text-text-primary text-xs"
               >
                 {enabledFoldersForUpload.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -366,7 +368,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-zinc-300">
+              <label className="text-[11px] font-semibold text-text-secondary">
                 {t('folders.defaultPdfLabel')}
               </label>
               <select
@@ -377,7 +379,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                     pdfFolderId: e.target.value ? Number(e.target.value) : null,
                   }))
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-white text-xs"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-bg-canvas border border-border-input text-text-primary text-xs"
               >
                 <option value="">{t('folders.followCommonOption')}</option>
                 {enabledFoldersForUpload.map((f) => (
@@ -389,7 +391,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-zinc-300">
+              <label className="text-[11px] font-semibold text-text-secondary">
                 {t('folders.defaultImageLabel')}
               </label>
               <select
@@ -400,7 +402,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                     imageFolderId: e.target.value ? Number(e.target.value) : null,
                   }))
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-white text-xs"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-bg-canvas border border-border-input text-text-primary text-xs"
               >
                 <option value="">{t('folders.followCommonOption')}</option>
                 {enabledFoldersForUpload.map((f) => (
@@ -412,7 +414,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-semibold text-zinc-300">
+              <label className="text-[11px] font-semibold text-text-secondary">
                 {t('folders.defaultVideoLabel')}
               </label>
               <select
@@ -423,7 +425,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                     videoFolderId: e.target.value ? Number(e.target.value) : null,
                   }))
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#121214] border border-[#2e2e34] text-white text-xs"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-bg-canvas border border-border-input text-text-primary text-xs"
               >
                 <option value="">{t('folders.followCommonOption')}</option>
                 {enabledFoldersForUpload.map((f) => (
@@ -444,13 +446,13 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
       {/* Current Watched Folders */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-zinc-300">
+          <span className="text-xs font-semibold text-text-secondary">
             {t('folders.registeredHeading')}
           </span>
           <button
             type="button"
             onClick={() => void onTriggerScan()}
-            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer tabular-nums-ui"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${stats?.scanState.isScanning ? 'animate-spin' : ''}`}
@@ -468,12 +470,12 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
           {folders.map((f) => (
             <div
               key={f.id}
-              className="flex items-center justify-between p-2.5 rounded-xl bg-[#18181b] border border-[#2e2e34] text-xs"
+              className="flex items-center justify-between p-2.5 rounded-xl bg-bg-sunken border border-border-default text-xs"
             >
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-zinc-200 flex items-center gap-2 flex-wrap">
+                <div className="font-semibold text-text-primary flex items-center gap-2 flex-wrap">
                   <span>{f.name}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-[#28282e] text-[10px] text-emerald-400 font-mono">
+                  <span className="px-2 py-0.5 rounded-full bg-bg-raised text-[10px] text-emerald-400 font-mono tabular-nums-ui">
                     {t('folders.fileCount', { count: f.file_count })}
                   </span>
                   {(uploadDefaults?.defaultFolderId === f.id ||
@@ -498,7 +500,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-zinc-500 font-mono truncate mt-0.5">
+                <div className="text-[11px] text-text-muted font-mono truncate mt-0.5">
                   {t('folders.pathMapping', { rel: f.path, abs: f.absPath })}
                 </div>
               </div>
@@ -506,7 +508,8 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
                 <button
                   type="button"
                   onClick={() => void onRemoveFolder(f.id)}
-                  className="p-1.5 text-zinc-500 hover:text-rose-400"
+                  aria-label={t('folders.removeWatchTitle')}
+                  className="p-1.5 text-text-muted hover:text-rose-400 rounded-lg hover:bg-rose-500/10 transition-colors cursor-pointer"
                   title={t('folders.removeWatchTitle')}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -520,10 +523,10 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
       {/* Add External or Relative Folder */}
       <form
         onSubmit={handleAdd}
-        className="p-3.5 rounded-xl bg-[#18181b] border border-[#2e2e34] space-y-3"
+        className="p-3.5 rounded-xl bg-bg-sunken border border-border-default space-y-3"
       >
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
             <FolderPlus className="w-4 h-4 text-emerald-400" />
             {t('folders.addHeading')}
           </span>
@@ -535,14 +538,14 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t('folders.displayNamePlaceholder')}
-            className="px-3 py-1.5 text-xs rounded-lg bg-[#202024] border border-[#2e2e34] text-white"
+            className="px-3 py-1.5 text-xs rounded-lg bg-bg-surface border border-border-input text-text-primary placeholder:text-text-muted"
           />
           <input
             type="text"
             value={folderPath}
             onChange={(e) => setFolderPath(e.target.value)}
             placeholder={t('folders.pathPlaceholder')}
-            className="px-3 py-1.5 text-xs rounded-lg bg-[#202024] border border-[#2e2e34] text-white font-mono"
+            className="px-3 py-1.5 text-xs rounded-lg bg-bg-surface border border-border-input text-text-primary placeholder:text-text-muted font-mono"
           />
         </div>
 
@@ -551,7 +554,7 @@ export const WatchedFoldersTab: React.FC<WatchedFoldersTabProps> = ({
         <div className="flex justify-end">
           <button
             type="submit"
-            className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+            className="px-4 py-1.5 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-white text-xs font-semibold cursor-pointer"
           >
             {t('folders.addAndScanBtn')}
           </button>

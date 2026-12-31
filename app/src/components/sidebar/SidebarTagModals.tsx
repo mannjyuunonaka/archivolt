@@ -200,40 +200,40 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
             aria-labelledby="sidebar-tag-edit-title"
             onSubmit={handleSubmitEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-y-contain rounded-xl bg-[#202024] border border-[#2e2e34] p-4 space-y-3 shadow-2xl custom-scrollbar"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-y-contain rounded-xl bg-bg-surface border border-border-default p-4 space-y-3 shadow-2xl custom-scrollbar"
           >
             <div className="flex items-center justify-between">
-              <h3 id="sidebar-tag-edit-title" className="text-sm font-bold text-zinc-100">
+              <h3 id="sidebar-tag-edit-title" className="text-sm font-bold text-text-primary">
                 {t('tagModal.editTitle')}
               </h3>
               <button
                 type="button"
                 onClick={onCloseEdit}
                 aria-label={t('common.close')}
-                className="text-zinc-400 hover:text-white cursor-pointer"
+                className="text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-zinc-400">{t('tagModal.nameLabel')}</label>
+              <label className="text-xs text-text-muted">{t('tagModal.nameLabel')}</label>
               <input
                 type="text"
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs rounded-lg bg-[#18181b] border border-[#2e2e34] text-white"
+                className="w-full px-3 py-1.5 text-xs rounded-lg bg-bg-sunken border border-border-input text-text-primary"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-zinc-400">{t('tagModal.parentLabel')}</label>
+              <label className="text-xs text-text-muted">{t('tagModal.parentLabel')}</label>
               <select
                 value={editParentId ?? ''}
                 onChange={(e) =>
                   setEditParentId(e.target.value === '' ? null : Number(e.target.value))
                 }
-                className="w-full px-3 py-1.5 text-xs rounded-lg bg-[#18181b] border border-[#2e2e34] text-white"
+                className="w-full px-3 py-1.5 text-xs rounded-lg bg-bg-sunken border border-border-input text-text-primary"
               >
                 <option value="">{t('tagModal.rootOption')}</option>
                 {tags
@@ -248,7 +248,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs text-zinc-400">{t('tagModal.avatarLabel')}</label>
+                <label className="text-xs text-text-muted">{t('tagModal.avatarLabel')}</label>
                 {editThumbnailFileId !== null && (
                   <button
                     type="button"
@@ -261,17 +261,17 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
               </div>
 
               {isLoadingCandidates ? (
-                <div className="p-3 text-center text-xs text-zinc-500 bg-[#18181b] rounded-lg border border-[#2e2e34]">
+                <div className="p-3 text-center text-xs text-text-muted bg-bg-sunken rounded-lg border border-border-default">
                   {t('tagModal.loadingCandidates')}
                 </div>
               ) : tagCandidates.length > 0 ? (
                 <div className="space-y-1">
-                  <div className="text-[10px] text-zinc-500">
+                  <div className="text-[10px] text-text-muted tabular-nums-ui">
                     {t('tagModal.selectAvatarHint', {
                       current: editThumbnailFileId ? `#${editThumbnailFileId}` : t('tagModal.colorDot'),
                     })}
                   </div>
-                  <div className="flex items-center gap-1.5 overflow-x-auto py-1 px-1 bg-[#18181b] rounded-lg border border-[#2e2e34] max-h-20 scrollbar-thin">
+                  <div className="flex items-center gap-1.5 overflow-x-auto py-1 px-1 bg-bg-sunken rounded-lg border border-border-default max-h-20 scrollbar-thin">
                     {tagCandidates.map((c) => {
                       const isSelected = editThumbnailFileId === c.id;
                       return (
@@ -281,7 +281,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                           className={`relative shrink-0 w-12 h-12 rounded-lg overflow-hidden border cursor-pointer transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
                             isSelected
                               ? 'ring-2 ring-blue-400 border-white scale-105 shadow-md'
-                              : 'border-zinc-700/80 opacity-70 hover:opacity-100 hover:border-zinc-500'
+                              : 'border-border-default opacity-70 hover:opacity-100 hover:border-border-strong'
                           }`}
                           title={
                             isSelected
@@ -330,67 +330,67 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                   )}
                 </div>
               ) : (
-                <div className="p-2 text-center text-[11px] text-zinc-500 bg-[#18181b] rounded-lg border border-[#2e2e34]">
+                <div className="p-2 text-center text-[11px] text-text-muted bg-bg-sunken rounded-lg border border-border-default">
                   {t('tagModal.noTaggedImages')}
                 </div>
               )}
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-zinc-400">{t('tagModal.colorLabel')}</label>
+              <label className="text-xs text-text-muted">{t('tagModal.colorLabel')}</label>
               <div className="pt-1">
                 <TagColorPicker value={editColor} onChange={setEditColor} size="md" />
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#2e2e34]">
-              <label className="flex items-start gap-2.5 p-2 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-zinc-700 cursor-pointer select-none">
+            <div className="pt-2 border-t border-border-subtle">
+              <label className="flex items-start gap-2.5 p-2 rounded-lg bg-bg-sunken/80 border border-border-subtle hover:border-border-default cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={editIsCategory}
                   onChange={(e) => setEditIsCategory(e.target.checked)}
-                  className="mt-0.5 rounded border-zinc-700 text-blue-600 focus:ring-blue-500 bg-zinc-900 w-4 h-4 cursor-pointer"
+                  className="mt-0.5 rounded border-border-input text-accent-solid focus:ring-accent-solid bg-bg-sunken w-4 h-4 cursor-pointer"
                 />
                 <div className="text-xs">
-                  <span className="font-semibold text-zinc-100 flex items-center gap-1.5">
+                  <span className="font-semibold text-text-primary flex items-center gap-1.5">
                     <ChevronRight className="w-3.5 h-3.5 text-blue-400" />
                     {t('tagModal.isCategoryTitle')}
                   </span>
-                  <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
+                  <p className="text-[10px] text-text-muted mt-0.5 leading-snug">
                     {t('tagModal.isCategoryDesc')}
                   </p>
                 </div>
               </label>
 
-              <label className="mt-2 flex items-start gap-2.5 p-2 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:border-rose-500/40 cursor-pointer select-none">
+              <label className="mt-2 flex items-start gap-2.5 p-2 rounded-lg bg-bg-sunken/80 border border-border-subtle hover:border-rose-500/40 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={editIsExclusive}
                   onChange={(e) => setEditIsExclusive(e.target.checked)}
-                  className="mt-0.5 rounded border-zinc-700 text-rose-500 focus:ring-rose-500 bg-zinc-900 w-4 h-4 cursor-pointer"
+                  className="mt-0.5 rounded border-border-input text-rose-500 focus:ring-rose-500 bg-bg-sunken w-4 h-4 cursor-pointer"
                 />
                 <div className="text-xs">
-                  <span className="font-semibold text-zinc-100 flex items-center gap-1.5">
+                  <span className="font-semibold text-text-primary flex items-center gap-1.5">
                     {t('tagModal.isExclusiveTitle')}
                   </span>
-                  <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
+                  <p className="text-[10px] text-text-muted mt-0.5 leading-snug">
                     {t('tagModal.isExclusiveDesc')}
                   </p>
                 </div>
               </label>
             </div>
 
-            <div className="pt-2 border-t border-[#2e2e34] space-y-2">
+            <div className="pt-2 border-t border-border-subtle space-y-2">
               <div className="text-[11px] font-semibold text-violet-300">
                 {t('tagModal.taxonomyHeader')}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <label className="text-[10px] text-zinc-400">{t('tagModal.facetLabel')}</label>
+                  <label className="text-[10px] text-text-muted">{t('tagModal.facetLabel')}</label>
                   <select
                     value={editFacetRole}
                     onChange={(e) => setEditFacetRole(e.target.value as TagFacetRole | '')}
-                    className="w-full bg-[#18181b] border border-[#2e2e34] rounded-lg px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                    className="w-full bg-bg-sunken border border-border-input rounded-lg px-2 py-1 text-[11px] text-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                   >
                     {facetRoleOptions.map((opt) => (
                       <option key={opt.value || 'inherit'} value={opt.value}>
@@ -400,11 +400,11 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] text-zinc-400">{t('tagModal.scopeLabel')}</label>
+                  <label className="text-[10px] text-text-muted">{t('tagModal.scopeLabel')}</label>
                   <select
                     value={editMediaScope}
                     onChange={(e) => setEditMediaScope(e.target.value)}
-                    className="w-full bg-[#18181b] border border-[#2e2e34] rounded-lg px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                    className="w-full bg-bg-sunken border border-border-input rounded-lg px-2 py-1 text-[11px] text-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                   >
                     {mediaScopePresets.map((opt) => (
                       <option key={opt.value || 'inherit'} value={opt.value}>
@@ -415,11 +415,11 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 </div>
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] text-zinc-400">{t('tagModal.domainLabel')}</label>
+                <label className="text-[10px] text-text-muted">{t('tagModal.domainLabel')}</label>
                 <select
                   value={editMediaDomain}
                   onChange={(e) => setEditMediaDomain(e.target.value as MediaDomain | '')}
-                  className="w-full bg-[#18181b] border border-[#2e2e34] rounded-lg px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
+                  className="w-full bg-bg-sunken border border-border-input rounded-lg px-2 py-1 text-[11px] text-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75"
                 >
                   {mediaDomainOptions.map((opt) => (
                     <option key={opt.value || 'none'} value={opt.value}>
@@ -429,41 +429,41 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] text-zinc-400">{t('tagModal.aliasesLabel')}</label>
+                <label className="text-[10px] text-text-muted">{t('tagModal.aliasesLabel')}</label>
                 <input
                   type="text"
                   value={editAliases}
                   onChange={(e) => setEditAliases(e.target.value)}
                   placeholder={t('tagModal.aliasesPlaceholder')}
-                  className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-[#18181b] border border-[#2e2e34] text-white"
+                  className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-bg-sunken border border-border-input text-text-primary"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] text-zinc-400">{t('tagModal.descLabel')}</label>
+                <label className="text-[10px] text-text-muted">{t('tagModal.descLabel')}</label>
                 <input
                   type="text"
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   placeholder={t('tagModal.descPlaceholder')}
-                  className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-[#18181b] border border-[#2e2e34] text-white"
+                  className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-bg-sunken border border-border-input text-text-primary"
                 />
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#2e2e34] space-y-3">
+            <div className="pt-2 border-t border-border-subtle space-y-3">
               {/* 子タグの自動ソートルール */}
               <div className="space-y-1">
-                <label className="text-xs text-zinc-300 flex items-center justify-between">
+                <label className="text-xs text-text-secondary flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-medium">
                     <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
                     {t('tagModal.sortRuleLabel')}
                   </span>
-                  <span className="text-[10px] text-zinc-500">{t('tagModal.sortRuleNote')}</span>
+                  <span className="text-[10px] text-text-muted">{t('tagModal.sortRuleNote')}</span>
                 </label>
                 <select
                   value={editSortRule}
                   onChange={(e) => setEditSortRule(e.target.value as TagSortRule)}
-                  className="w-full bg-[#18181b] border border-[#2e2e34] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+                  className="w-full bg-bg-sunken border border-border-input rounded-lg px-2.5 py-1.5 text-xs text-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid-hover"
                 >
                   <option value="manual">{t('tagModal.sortOpt.manual')}</option>
                   <option value="name-asc">{t('tagModal.sortOpt.nameAsc')}</option>
@@ -475,32 +475,34 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
 
               {/* 例外的な位置固定 */}
               <div className="space-y-1">
-                <label className="text-xs text-zinc-300 flex items-center justify-between">
+                <label className="text-xs text-text-secondary flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-medium">
                     <Pin className="w-3.5 h-3.5 text-amber-400" />
                     {t('tagModal.pinPosLabel')}
                   </span>
-                  <span className="text-[10px] text-zinc-500">{t('tagModal.pinPosNote')}</span>
+                  <span className="text-[10px] text-text-muted">{t('tagModal.pinPosNote')}</span>
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
+                    aria-pressed={editPinPosition === 'none'}
                     onClick={() => setEditPinPosition('none')}
                     className={`px-2 py-1.5 text-xs rounded-lg border font-medium transition-colors ${
                       editPinPosition === 'none'
-                        ? 'bg-blue-600/20 border-blue-500 text-blue-300'
-                        : 'bg-[#18181b] border-[#2e2e34] text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-accent-subtle border-accent-border text-accent-text'
+                        : 'bg-bg-sunken border-border-default text-text-muted hover:text-text-primary'
                     }`}
                   >
                     {t('tagModal.pinNormal')}
                   </button>
                   <button
                     type="button"
+                    aria-pressed={editPinPosition === 'top'}
                     onClick={() => setEditPinPosition('top')}
                     className={`px-2 py-1.5 text-xs rounded-lg border font-medium flex items-center justify-center gap-1 transition-colors ${
                       editPinPosition === 'top'
                         ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                        : 'bg-[#18181b] border-[#2e2e34] text-zinc-400 hover:text-zinc-200'
+                        : 'bg-bg-sunken border-border-default text-text-muted hover:text-text-primary'
                     }`}
                   >
                     <Pin className="w-3 h-3 text-amber-400" />
@@ -508,11 +510,12 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={editPinPosition === 'bottom'}
                     onClick={() => setEditPinPosition('bottom')}
                     className={`px-2 py-1.5 text-xs rounded-lg border font-medium flex items-center justify-center gap-1 transition-colors ${
                       editPinPosition === 'bottom'
                         ? 'bg-purple-500/20 border-purple-500 text-purple-300'
-                        : 'bg-[#18181b] border-[#2e2e34] text-zinc-400 hover:text-zinc-200'
+                        : 'bg-bg-sunken border-border-default text-text-muted hover:text-text-primary'
                     }`}
                   >
                     <Anchor className="w-3 h-3 text-purple-400" />
@@ -522,7 +525,7 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-[#2e2e34]">
+            <div className="flex items-center justify-between pt-2 border-t border-border-subtle">
               <button
                 type="button"
                 onClick={() => onRequestDeleteFromEdit(editingTag)}
@@ -534,13 +537,13 @@ export const SidebarTagModals: React.FC<SidebarTagModalsProps> = React.memo(({
                 <button
                   type="button"
                   onClick={onCloseEdit}
-                  className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 text-xs"
+                  className="px-3 py-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-text-secondary text-xs transition-colors"
                 >
                   {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
+                  className="px-4 py-1.5 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-white text-xs font-medium transition-colors"
                 >
                   {t('common.save')}
                 </button>

@@ -95,11 +95,13 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
         <div className="relative" ref={presetMenuRef}>
           <button
             type="button"
+            aria-expanded={isPresetMenuOpen}
+            aria-haspopup="menu"
             onClick={() => {
               setIsPresetMenuOpen((v) => !v);
               setIsSavingNewPreset(false);
             }}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-[#22222a] hover:bg-[#2c2c36] text-zinc-300 hover:text-amber-300 border border-zinc-700/80 transition-colors cursor-pointer"
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-bg-raised hover:bg-bg-raised-hover text-text-secondary hover:text-amber-300 border border-border-default transition-colors cursor-pointer"
             title={t('pinned.manageTitle')}
           >
             <Sparkles className="w-2.5 h-2.5 text-amber-400" />
@@ -108,25 +110,30 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
           </button>
 
           {isPresetMenuOpen && (
-            <div className="absolute right-0 top-full mt-1 w-56 rounded-xl bg-[#1e1e24] border border-zinc-700 shadow-2xl py-1 z-50 text-xs">
-              <div className="px-2.5 py-1 text-[10px] font-semibold text-zinc-400 uppercase tracking-wider flex items-center justify-between">
+            <div
+              role="menu"
+              aria-label={t('pinned.manage')}
+              className="absolute right-0 top-full mt-1 w-56 rounded-xl bg-bg-surface border border-border-default shadow-2xl py-1 z-50 text-xs"
+            >
+              <div className="px-2.5 py-1 text-[10px] font-semibold text-text-muted uppercase tracking-wider flex items-center justify-between">
                 <span>{t('pinned.manage')}</span>
-                <span className="text-zinc-500 font-normal">{t('pinned.count', { count: tagPresets.length })}</span>
+                <span className="text-text-muted font-normal tabular-nums-ui">{t('pinned.count', { count: tagPresets.length })}</span>
               </div>
               {tagPresets.length > 0 && (
-                <div className="max-h-44 overflow-y-auto overscroll-y-contain border-b border-zinc-700/70 pb-1 mb-1">
+                <div className="max-h-44 overflow-y-auto overscroll-y-contain border-b border-border-subtle pb-1 mb-1">
                   {tagPresets.map((p) => {
                     const isActive = p.id === activePresetId;
                     return (
                       <button
                         key={p.id}
                         type="button"
+                        role="menuitem"
                         onClick={() => {
                           void onApplyTagPreset?.(p.id);
                           setIsPresetMenuOpen(false);
                         }}
-                        className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between hover:bg-zinc-700/60 transition-colors cursor-pointer ${
-                          isActive ? 'text-amber-300 font-semibold bg-amber-500/10' : 'text-zinc-200'
+                        className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between hover:bg-bg-raised-hover transition-colors cursor-pointer ${
+                          isActive ? 'text-amber-300 font-semibold bg-amber-500/10' : 'text-text-secondary'
                         }`}
                       >
                         <span className="truncate flex items-center gap-1.5">
@@ -137,7 +144,7 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                           )}
                           <span className="truncate">{p.name}</span>
                         </span>
-                        <span className="text-[10px] text-zinc-400 shrink-0 ml-1">
+                        <span className="text-[10px] text-text-muted tabular-nums-ui shrink-0 ml-1">
                           ({p.tag_ids.length})
                         </span>
                       </button>
@@ -166,14 +173,15 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                       }
                     }}
                     placeholder={t('pinned.presetPlaceholder')}
+                    aria-label={t('pinned.presetPlaceholder')}
                     autoFocus
-                    className="w-full px-2 py-1 text-xs rounded bg-zinc-900 border border-zinc-700 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-amber-400"
+                    className="w-full px-2 py-1 text-xs rounded bg-bg-sunken border border-border-input text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-amber-400"
                   />
                   <div className="flex items-center justify-end gap-1">
                     <button
                       type="button"
                       onClick={() => setIsSavingNewPreset(false)}
-                      className="px-2 py-0.5 text-[10px] rounded text-zinc-400 hover:text-white"
+                      className="px-2 py-0.5 text-[10px] rounded text-text-muted hover:text-text-primary"
                     >
                       {t('common.cancel')}
                     </button>
@@ -189,7 +197,7 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                         }
                       }}
                       disabled={!newPresetName.trim()}
-                      className="px-2 py-0.5 text-[10px] rounded bg-amber-500 text-black font-semibold hover:bg-amber-400 disabled:opacity-50"
+                      className="px-2 py-0.5 text-[10px] rounded bg-amber-500 text-slate-975 font-semibold hover:bg-amber-400 disabled:opacity-50"
                     >
                       {t('common.save')}
                     </button>
@@ -199,11 +207,12 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                 <>
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setIsSavingNewPreset(true);
                       setNewPresetName('');
                     }}
-                    className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-zinc-700/60 text-zinc-200 transition-colors cursor-pointer"
+                    className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-bg-raised-hover text-text-secondary transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5 text-amber-400" />
                     <span>{t('pinned.saveCurrent')}</span>
@@ -212,12 +221,13 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                   {activePreset && (
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         const currentPinnedIds = pinnedTags.map((tItem) => tItem.id);
                         void onUpdateTagPreset?.(activePreset.id, undefined, currentPinnedIds);
                         setIsPresetMenuOpen(false);
                       }}
-                      className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-zinc-700/60 text-zinc-200 transition-colors cursor-pointer"
+                      className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-bg-raised-hover text-text-secondary transition-colors cursor-pointer"
                     >
                       <Bookmark className="w-3.5 h-3.5 text-blue-400" />
                       <span className="truncate">{t('pinned.overwrite', { name: activePreset.name })}</span>
@@ -227,6 +237,7 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                   {activePreset && (
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         if (window.confirm(t('pinned.confirmDelete', { name: activePreset.name }))) {
                           void onDeleteTagPreset?.(activePreset.id);
@@ -243,13 +254,14 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                   {pinnedTags.length > 0 && (
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         void onClearAllPins?.();
                         setIsPresetMenuOpen(false);
                       }}
-                      className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-zinc-700/60 text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+                      className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-bg-raised-hover text-text-muted hover:text-text-primary transition-colors cursor-pointer"
                     >
-                      <Ban className="w-3.5 h-3.5 text-zinc-400" />
+                      <Ban className="w-3.5 h-3.5 text-text-muted" />
                       <span>{t('pinned.clearAll')}</span>
                     </button>
                   )}
@@ -269,15 +281,16 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
               <button
                 key={p.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => void onApplyTagPreset?.(p.id)}
                 title={t('pinned.switchTitle', { name: p.name, count: p.tag_ids.length })}
                 className={`px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                   isActive
-                    ? 'bg-amber-500 text-zinc-950 shadow-xs'
-                    : 'bg-[#22222a] text-zinc-300 hover:bg-[#2c2c36] hover:text-white border border-zinc-700/60'
+                    ? 'bg-amber-500 text-slate-975 shadow-xs'
+                    : 'bg-bg-raised text-text-secondary hover:bg-bg-raised-hover hover:text-text-primary border border-border-default/80'
                 }`}
               >
-                <Sparkles className={`w-2.5 h-2.5 ${isActive ? 'text-zinc-950' : 'text-amber-400'}`} />
+                <Sparkles className={`w-2.5 h-2.5 ${isActive ? 'text-slate-975' : 'text-amber-400'}`} />
                 <span className="truncate max-w-[110px]">{p.name}</span>
               </button>
             );
@@ -299,6 +312,7 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
               <button
                 key={tag.id}
                 type="button"
+                aria-pressed={isIncluded}
                 title={t('pinned.chipTitle', { name: tag.name })}
                 onClick={(e) => onToggleIncludeTag(tag.id, e.shiftKey || e.metaKey || e.ctrlKey)}
                 onContextMenu={(e) => {
@@ -334,8 +348,8 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                     : isIncluded
                     ? 'ring-2 ring-white text-white shadow font-bold'
                     : isFacetMatch
-                    ? 'bg-[#1e1e28] text-white font-semibold border border-blue-500/50 shadow-xs ring-1 ring-blue-500/20'
-                    : 'bg-[#1f1f26] text-zinc-200 hover:text-white hover:bg-[#2a2a34] border border-[#32323c]'
+                    ? 'bg-bg-raised text-white font-semibold border border-blue-500/50 shadow-xs ring-1 ring-blue-500/20'
+                    : 'bg-bg-surface text-text-secondary hover:text-text-primary hover:bg-bg-raised border border-border-default'
                 }`}
                 style={isIncluded && !isPinDragOver ? { backgroundColor: tag.color } : undefined}
               >
@@ -347,7 +361,7 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                     <img
                       src={tag.thumbnail_url}
                       alt={tag.name}
-                      className="w-full h-full rounded-full object-cover bg-zinc-900"
+                      className="w-full h-full rounded-full object-cover bg-bg-sunken"
                       loading="lazy"
                     />
                   </span>
@@ -362,7 +376,7 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
                 <span>#{tag.name}</span>
                 {isMultiTagFiltering && facetCount !== null && facetCount > 0 && !isIncluded && (
                   <span
-                    className="text-[10px] font-mono px-1 py-0 rounded bg-blue-500/25 text-blue-200 font-bold border border-blue-500/40"
+                    className="text-[10px] font-mono tabular-nums-ui px-1 py-0 rounded bg-blue-500/25 text-blue-200 font-bold border border-blue-500/40"
                     title={t('pinned.facetCountTitle', { count: facetCount })}
                   >
                     {facetCount}
@@ -373,7 +387,7 @@ export const SidebarPinnedSection: React.FC<SidebarPinnedSectionProps> = React.m
           })}
         </div>
       ) : (
-        <div className="px-1 py-1 text-[11px] text-zinc-500 italic">
+        <div className="px-1 py-1 text-[11px] text-text-muted italic">
           {t('pinned.empty')}
         </div>
       )}

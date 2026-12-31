@@ -233,7 +233,7 @@ export const GridHoverPreviewCard: React.FC<GridHoverPreviewCardProps> = React.m
               className={`px-2 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 shadow-sm ${
                 isSelected
                   ? 'bg-accent-solid text-white'
-                  : 'bg-black/70 text-zinc-200 border border-white/15'
+                  : 'bg-black/70 text-text-primary border border-white/15'
               }`}
             >
               {isSelected && <Check className="w-3 h-3" strokeWidth={3} />}
@@ -248,7 +248,7 @@ export const GridHoverPreviewCard: React.FC<GridHoverPreviewCardProps> = React.m
 
           {/* 右上: メディア種別・尺 / ページ数 */}
           {(isVideo || isPdf) && (
-            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/75 border border-white/15 text-[11px] font-mono text-white flex items-center gap-1">
+            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/75 border border-white/15 text-[11px] font-mono tabular-nums-ui text-white flex items-center gap-1">
               {isVideo ? (
                 <>
                   <Film className="w-3 h-3 text-sky-400" />
@@ -265,7 +265,7 @@ export const GridHoverPreviewCard: React.FC<GridHoverPreviewCardProps> = React.m
 
           {/* 左下: スタックスクラブ位置 */}
           {stackBadge && (
-            <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-indigo-600/90 text-white text-[11px] font-bold flex items-center gap-1 shadow">
+            <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-indigo-600/90 text-white text-[11px] font-bold tabular-nums-ui flex items-center gap-1 shadow">
               <Layers className="w-3 h-3" />
               <span>
                 {stackBadge.activeIndex + 1} / {stackBadge.totalCount}
@@ -277,7 +277,7 @@ export const GridHoverPreviewCard: React.FC<GridHoverPreviewCardProps> = React.m
         {/* 下部メタデータフッター */}
         <div className="px-3 py-2 bg-bg-surface border-t border-border-subtle space-y-1 shrink-0">
           <div className="text-xs font-semibold text-text-primary truncate">{displayName}</div>
-          <div className="text-[11px] text-text-secondary font-mono flex items-center gap-2 flex-wrap">
+          <div className="text-[11px] text-text-secondary font-mono tabular-nums-ui flex items-center gap-2 flex-wrap">
             {media.width > 0 && media.height > 0 && (
               <span>
                 {media.width}×{media.height}

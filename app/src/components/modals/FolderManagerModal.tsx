@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   HardDrive,
@@ -50,37 +50,67 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
     'folders'
   );
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto overscroll-y-contain rounded-2xl bg-[#202024] border border-[#2e2e34] p-5 space-y-4 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="folder-manager-title"
+        className="w-full max-w-3xl max-h-[92vh] overflow-y-auto overscroll-y-contain rounded-2xl bg-bg-surface border border-border-default p-5 space-y-4 shadow-2xl custom-scrollbar"
+      >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#2e2e34] pb-3">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-3">
           <div className="flex items-center gap-2">
             <HardDrive className="w-5 h-5 text-emerald-400" />
-            <h3 className="text-base font-bold text-white">
+            <h3 id="folder-manager-title" className="text-base font-bold text-text-primary">
               {t('folderMgr.title')}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-zinc-400 hover:text-white p-1"
+            aria-label={t('common.close')}
+            className="text-text-muted hover:text-text-primary hover:bg-bg-raised p-1.5 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tab Navigation Bar */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 p-1 rounded-xl bg-[#18181b] border border-[#2e2e34]">
+        <div
+          role="tablist"
+          aria-label={t('folderMgr.title')}
+          className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 p-1 rounded-xl bg-bg-sunken border border-border-default"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'folders'}
             onClick={() => setActiveTab('folders')}
-            className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+            className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
               activeTab === 'folders'
-                ? 'bg-blue-600 text-white shadow'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#242429]'
+                ? 'bg-accent-solid text-white shadow'
+                : 'text-text-muted hover:text-text-primary hover:bg-bg-surface-hover'
             }`}
           >
             <HardDrive className="w-3.5 h-3.5" />
@@ -88,11 +118,13 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'system'}
             onClick={() => setActiveTab('system')}
-            className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+            className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
               activeTab === 'system'
                 ? 'bg-purple-600 text-white shadow'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#242429]'
+                : 'text-text-muted hover:text-text-primary hover:bg-bg-surface-hover'
             }`}
           >
             <Server className="w-3.5 h-3.5" />
@@ -100,11 +132,13 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'maintenance'}
             onClick={() => setActiveTab('maintenance')}
-            className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+            className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
               activeTab === 'maintenance'
                 ? 'bg-emerald-600 text-white shadow'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#242429]'
+                : 'text-text-muted hover:text-text-primary hover:bg-bg-surface-hover'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -112,11 +146,13 @@ export const FolderManagerModal: React.FC<FolderManagerModalProps> = ({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'backup'}
             onClick={() => setActiveTab('backup')}
-            className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+            className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
               activeTab === 'backup'
                 ? 'bg-amber-600 text-white shadow'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#242429]'
+                : 'text-text-muted hover:text-text-primary hover:bg-bg-surface-hover'
             }`}
           >
             <Database className="w-3.5 h-3.5" />

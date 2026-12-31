@@ -19,7 +19,7 @@ export function getStackCache(stackId: number): MediaFileItem[] | undefined {
 
 export function setStackCache(stackId: number, files: MediaFileItem[]): void {
   globalStackCache.set(stackId, files);
-  for (const l of cacheListeners) {
+  for (const l of Array.from(cacheListeners)) {
     try {
       l(stackId);
     } catch {
@@ -34,7 +34,7 @@ export function invalidateStackCache(stackId?: number): void {
   } else {
     globalStackCache.clear();
   }
-  for (const l of cacheListeners) {
+  for (const l of Array.from(cacheListeners)) {
     try {
       l(stackId);
     } catch {
@@ -54,6 +54,7 @@ interface PendingReorder {
 
 const pendingReorders = new Map<number, PendingReorder>();
 const stackVersionCounter = new Map<number, number>();
+const inFlightReorders = new Map<number, Promise<void>>();
 
 /**
  * スタックの並び順をデバウンス（250ms）して安全にサーバーへ非同期保存
@@ -66,17 +67,18 @@ export function saveStackReorderDebounced(
 ): void {
   const currentVer = (stackVersionCounter.get(stackId) || 0) + 1;
   stackVersionCounter.set(stackId, currentVer);
+  const copiedIds = [...orderedFileIds];
 
   let pending = pendingReorders.get(stackId);
   if (pending) {
     if (pending.timer) clearTimeout(pending.timer);
-    pending.orderedFileIds = orderedFileIds;
+    pending.orderedFileIds = copiedIds;
     pending.version = currentVer;
     if (onSuccess) pending.callbacks.push(onSuccess);
   } else {
     pending = {
       stackId,
-      orderedFileIds,
+      orderedFileIds: copiedIds,
       version: currentVer,
       timer: null,
       callbacks: onSuccess ? [onSuccess] : [],
@@ -94,43 +96,78 @@ export function saveStackReorderDebounced(
  */
 export async function flushStackReorder(stackId: number): Promise<void> {
   const pending = pendingReorders.get(stackId);
-  if (pending && pending.timer) {
-    clearTimeout(pending.timer);
-    pending.timer = null;
+  if (pending) {
+    if (pending.timer) {
+      clearTimeout(pending.timer);
+      pending.timer = null;
+    }
     await executeStackReorder(stackId);
+    return;
+  }
+  const inFlight = inFlightReorders.get(stackId);
+  if (inFlight) {
+    await inFlight;
   }
 }
 
-async function executeStackReorder(stackId: number): Promise<void> {
+function executeStackReorder(stackId: number): Promise<void> {
   const pending = pendingReorders.get(stackId);
-  if (!pending) return;
+  if (!pending) {
+    return inFlightReorders.get(stackId) ?? Promise.resolve();
+  }
+  if (pending.timer) {
+    clearTimeout(pending.timer);
+    pending.timer = null;
+  }
   pendingReorders.delete(stackId);
 
   const { orderedFileIds, version, callbacks } = pending;
+  const previousInFlight = inFlightReorders.get(stackId);
 
-  try {
-    const res = await fetch(`/api/stacks/${stackId}/reorder`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderedFileIds }),
-    });
+  const runPromise = (async () => {
+    if (previousInFlight) {
+      await previousInFlight;
+    }
 
-    if (res.ok) {
-      const data = await res.json();
-      const latestVer = stackVersionCounter.get(stackId) || 0;
-      // 自分が送信した後に新しい並べ替えが発生していない場合のみ、サーバー結果でキャッシュを確定
-      if (data && Array.isArray(data.files) && version >= latestVer) {
-        setStackCache(stackId, data.files);
-        for (const cb of callbacks) {
-          try {
-            cb(data.files);
-          } catch {
-            // ignore callback errors
+    const newerPending = pendingReorders.get(stackId);
+    if (newerPending) {
+      if (callbacks.length > 0) {
+        newerPending.callbacks.unshift(...callbacks);
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/stacks/${stackId}/reorder`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderedFileIds }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const latestVer = stackVersionCounter.get(stackId) || 0;
+        // 自分が送信した後に新しい並べ替えが発生していない場合のみ、サーバー結果でキャッシュを確定
+        if (data && Array.isArray(data.files) && version >= latestVer) {
+          setStackCache(stackId, data.files);
+          for (const cb of callbacks) {
+            try {
+              cb(data.files);
+            } catch {
+              // ignore callback errors
+            }
           }
         }
       }
+    } catch (err) {
+      console.error(`[stackCache] Error reordering stack ${stackId}:`, err);
     }
-  } catch (err) {
-    console.error(`[stackCache] Error reordering stack ${stackId}:`, err);
-  }
+  })().finally(() => {
+    if (inFlightReorders.get(stackId) === runPromise) {
+      inFlightReorders.delete(stackId);
+    }
+  });
+
+  inFlightReorders.set(stackId, runPromise);
+  return runPromise;
 }

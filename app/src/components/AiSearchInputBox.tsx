@@ -333,11 +333,11 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
               id={`${inputId}-listbox`}
               role="listbox"
               aria-label={t('aiSearch.listboxAria')}
-              className="absolute left-0 right-0 top-full mt-1 z-50 rounded-xl bg-[#191626] border border-violet-500/45 shadow-2xl overflow-hidden backdrop-blur-md max-h-72 overflow-y-auto custom-scrollbar"
+              className="absolute left-0 right-0 top-full mt-1 z-50 rounded-xl bg-bg-surface/95 border border-violet-500/45 shadow-2xl overflow-hidden backdrop-blur-md max-h-72 overflow-y-auto custom-scrollbar"
             >
               <div className="px-2.5 py-1 text-[10px] font-semibold text-violet-300/80 border-b border-violet-500/20 flex items-center justify-between">
                 <span>{t('aiSearch.dropdownHeader')}</span>
-                <span className="hidden sm:inline font-mono text-[9px] text-zinc-400">
+                <span className="hidden sm:inline font-mono text-[9px] text-text-muted">
                   {t('aiSearch.dropdownKeys')}
                 </span>
               </div>
@@ -349,7 +349,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
                     role="option"
                     aria-selected={isActive}
                     className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs transition-colors ${
-                      isActive ? 'bg-violet-600/35 text-white' : 'text-zinc-200 hover:bg-violet-600/20'
+                      isActive ? 'bg-violet-600/35 text-white' : 'text-text-secondary hover:bg-violet-600/20'
                     }`}
                     onMouseEnter={() => setActiveIndex(idx)}
                   >
@@ -371,7 +371,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
                         {opt.kind === 'tag' ? `#${opt.label}` : opt.label}
                       </span>
                       {opt.parentBreadcrumb && (
-                        <span className="text-[10px] text-zinc-400 truncate shrink-0">
+                        <span className="text-[10px] text-text-muted truncate shrink-0">
                           ({opt.parentBreadcrumb})
                         </span>
                       )}
@@ -384,7 +384,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {opt.kind === 'tag' && opt.count !== undefined && (
-                        <span className="text-[10px] text-zinc-400 font-mono">
+                        <span className="text-[10px] text-text-muted font-mono tabular-nums-ui">
                           {t('aiSearch.tagCount', { count: formatNumber(opt.count, locale) })}
                         </span>
                       )}
@@ -393,7 +393,7 @@ export const AiSearchInputBox: React.FC<AiSearchInputBoxProps> = React.memo(
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => applySuggestion(opt, 'append')}
                         title={t('aiSearch.appendTitle')}
-                        className="px-1.5 py-0.5 rounded bg-zinc-800/90 hover:bg-violet-600 text-[10px] text-zinc-300 hover:text-white border border-zinc-700/80 flex items-center gap-0.5 cursor-pointer transition-colors"
+                        className="px-1.5 py-0.5 rounded bg-bg-raised hover:bg-violet-600 text-[10px] text-text-secondary hover:text-white border border-border-default flex items-center gap-0.5 cursor-pointer transition-colors"
                       >
                         <Plus className="w-2.5 h-2.5" />
                         <span>{t('aiSearch.appendBtn')}</span>

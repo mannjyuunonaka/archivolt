@@ -58,7 +58,7 @@ export interface GridSettings {
 export function collectTagBranchIds(allTags: TagItem[], rootTagId: number): Set<number> {
   const childrenMap = new Map<number, number[]>();
   for (const t of allTags) {
-    if (t.parent_id !== null) {
+    if (t.parent_id !== null && t.parent_id !== undefined) {
       const arr = childrenMap.get(t.parent_id);
       if (arr) arr.push(t.id);
       else childrenMap.set(t.parent_id, [t.id]);
@@ -71,7 +71,11 @@ export function collectTagBranchIds(allTags: TagItem[], rootTagId: number): Set<
     if (result.has(cur)) continue;
     result.add(cur);
     const children = childrenMap.get(cur);
-    if (children) stack.push(...children);
+    if (children) {
+      for (const childId of children) {
+        if (!result.has(childId)) stack.push(childId);
+      }
+    }
   }
   return result;
 }
@@ -82,7 +86,7 @@ export function isSameQueryExceptSearch(a: SearchQueryState, b: SearchQueryState
     a.untaggedOnly === b.untaggedOnly &&
     Boolean(a.favoriteOnly) === Boolean(b.favoriteOnly) &&
     Boolean(a.favoriteFirst) === Boolean(b.favoriteFirst) &&
-    Boolean(a.collapseStacks) === Boolean(b.collapseStacks) &&
+    (a.collapseStacks !== false) === (b.collapseStacks !== false) &&
     a.daysWithin === b.daysWithin &&
     a.mediaType === b.mediaType &&
     a.folderId === b.folderId &&
@@ -116,15 +120,18 @@ export function parseUrlState(): InitialUrlState {
   if (typeof window === 'undefined') return fallback;
 
   try {
-    const params = new URLSearchParams(window.location.search);
+    const search = typeof window.location?.search === 'string' ? window.location.search : '';
+    const pathname = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
+    const hash = typeof window.location?.hash === 'string' ? window.location.hash : '';
+    const params = new URLSearchParams(search);
     const viewParam = params.get('view');
     let initialView: ActivePageView = 'gallery';
     if (
       import.meta.env.DEV &&
       (viewParam === 'sandbox' ||
-        window.location.pathname === '/sandbox' ||
-        window.location.pathname.startsWith('/sandbox/') ||
-        window.location.hash === '#sandbox')
+        pathname === '/sandbox' ||
+        pathname.startsWith('/sandbox/') ||
+        hash === '#sandbox')
     ) {
       initialView = 'sandbox';
     } else if (viewParam === 'tag-manager') {
@@ -137,26 +144,34 @@ export function parseUrlState(): InitialUrlState {
 
     const parseIdList = (val: string | null): number[] => {
       if (!val) return [];
-      return val
-        .split(',')
-        .map((s) => parseInt(s.trim(), 10))
-        .filter((n) => Number.isInteger(n) && n > 0);
+      const seen = new Set<number>();
+      const ids: number[] = [];
+      for (const part of val.split(',')) {
+        const trimmed = part.trim();
+        if (!/^\d+$/.test(trimmed)) continue;
+        const n = Number(trimmed);
+        if (Number.isSafeInteger(n) && n > 0 && !seen.has(n)) {
+          seen.add(n);
+          ids.push(n);
+        }
+      }
+      return ids;
     };
 
     const initialIncludeTags = parseIdList(params.get('include'));
     const initialExcludeTags = parseIdList(params.get('exclude'));
-    const modeParam = params.get('mode');
-    const initialTagMode: 'AND' | 'OR' = modeParam?.toUpperCase() === 'OR' ? 'OR' : 'AND';
+    const modeParam = params.get('mode')?.trim().toUpperCase();
+    const initialTagMode: 'AND' | 'OR' = modeParam === 'OR' ? 'OR' : 'AND';
     const typeParam = params.get('type');
     const initialMediaType: SearchQueryState['mediaType'] =
       typeParam === 'image' || typeParam === 'video' || typeParam === 'animation' || typeParam === 'pdf'
         ? typeParam
         : 'all';
-    const favParam = params.get('fav');
+    const favParam = params.get('fav')?.trim().toLowerCase();
     const initialFav = favParam === '1' || favParam === 'true';
-    const favFirstParam = params.get('fav_first');
+    const favFirstParam = params.get('fav_first')?.trim().toLowerCase();
     const initialFavFirst = favFirstParam === '1' || favFirstParam === 'true';
-    const collapseParam = params.get('collapse_stacks');
+    const collapseParam = params.get('collapse_stacks')?.trim().toLowerCase();
     const initialCollapseStacks = collapseParam === '0' || collapseParam === 'false' ? false : true;
     const initialSearchText = params.get('search') || '';
 
@@ -193,21 +208,52 @@ export function getInitialQuery(): SearchQueryState {
 }
 
 let cachedGridSettings: GridSettings | null | undefined;
+export function resetInitialGridSettingsCache(): void {
+  cachedGridSettings = undefined;
+}
+
 export function getInitialGridSettings(): GridSettings | null {
   if (typeof window === 'undefined') return null;
   if (cachedGridSettings !== undefined) return cachedGridSettings;
   try {
-    const raw = localStorage.getItem('mm_grid_settings');
+    const storage =
+      'localStorage' in window && window.localStorage
+        ? window.localStorage
+        : typeof localStorage !== 'undefined'
+        ? localStorage
+        : null;
+    if (!storage) {
+      cachedGridSettings = null;
+      return null;
+    }
+    const raw = storage.getItem('mm_grid_settings');
     if (!raw) {
       cachedGridSettings = null;
       return null;
     }
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       cachedGridSettings = null;
       return null;
     }
-    const validSettings: GridSettings = parsed as GridSettings;
+    const record = parsed as Record<string, unknown>;
+    const validSettings: GridSettings = {};
+    if (typeof record.columns === 'number' && Number.isFinite(record.columns)) {
+      validSettings.columns = record.columns;
+    }
+    if (typeof record.gridColumns === 'number' && Number.isFinite(record.gridColumns)) {
+      validSettings.gridColumns = record.gridColumns;
+    }
+    if (record.gridMode === 'square' || record.gridMode === 'aspect') {
+      validSettings.gridMode = record.gridMode;
+    }
+    if (record.layoutMode === 'square' || record.layoutMode === 'aspect') {
+      validSettings.layoutMode = record.layoutMode;
+    }
+    if (Object.keys(validSettings).length === 0) {
+      cachedGridSettings = null;
+      return null;
+    }
     cachedGridSettings = validSettings;
     return validSettings;
   } catch {
@@ -262,10 +308,14 @@ export function buildCurrentUrl(page: ActivePageView, q: SearchQueryState): stri
   if (typeof window === 'undefined') return '';
   try {
     const qs = buildQueryString(page, q);
-    const base = window.location.pathname.startsWith('/sandbox') ? '/' : window.location.pathname;
+    const pathname =
+      typeof window.location?.pathname === 'string' && window.location.pathname
+        ? window.location.pathname
+        : '/';
+    const base = pathname === '/sandbox' || pathname.startsWith('/sandbox/') ? '/' : pathname;
     return qs ? `${base}?${qs}` : base;
   } catch {
-    return window.location.pathname;
+    return '/';
   }
 }
 
@@ -277,16 +327,15 @@ export function rehydrateMediaFile(
   const filename = raw.filename || '';
 
   const rawTags = raw.tags;
-  let tags: FileTagBadge[] = [];
+  const tags: FileTagBadge[] = [];
   if (Array.isArray(rawTags) && rawTags.length > 0) {
-    tags = new Array(rawTags.length);
     for (let i = 0; i < rawTags.length; i++) {
       const t = rawTags[i];
       if (typeof t === 'number') {
         const badge = tagDict.get(t);
-        tags[i] = badge || { id: t, name: '', color: '#3b82f6', parent_id: null };
-      } else {
-        tags[i] = { id: t.id, name: t.name, color: t.color, parent_id: t.parent_id ?? null };
+        tags.push(badge || { id: t, name: '', color: '#3b82f6', parent_id: null });
+      } else if (t && typeof t === 'object') {
+        tags.push({ id: t.id, name: t.name, color: t.color, parent_id: t.parent_id ?? null });
       }
     }
   }
@@ -294,6 +343,13 @@ export function rehydrateMediaFile(
   const width = raw.width || 0;
   const height = raw.height || 0;
   const id = raw.id;
+  const rawAspect = raw.aspect_ratio;
+  const aspectRatio =
+    typeof rawAspect === 'number' && Number.isFinite(rawAspect) && rawAspect > 0
+      ? rawAspect
+      : width > 0 && height > 0
+      ? width / height
+      : 1;
 
   return {
     id,
@@ -309,7 +365,7 @@ export function rehydrateMediaFile(
     content_hash: raw.content_hash ?? fileHash,
     width,
     height,
-    aspect_ratio: raw.aspect_ratio || (width && height ? width / height : 1),
+    aspect_ratio: aspectRatio,
     duration: raw.duration || 0,
     page_count: raw.page_count || 0,
     thumbnail_path: raw.thumbnail_path ?? (fileHash ? `${fileHash}.webp` : null),

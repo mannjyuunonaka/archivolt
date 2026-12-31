@@ -6,17 +6,21 @@ export interface FetchRetryOptions {
 
 const DEFAULT_RETRYABLE_STATUSES = [502, 503, 504];
 
+function createAbortError(): DOMException {
+  return new DOMException('Aborted', 'AbortError');
+}
+
 function sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
+      reject(createAbortError());
       return;
     }
     const onAbort = () => {
-      window.clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
+      globalThis.clearTimeout(timer);
+      reject(createAbortError());
     };
-    const timer = window.setTimeout(() => {
+    const timer = globalThis.setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
       resolve();
     }, ms);
@@ -25,7 +29,15 @@ function sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void>
 }
 
 function isAbortError(err: unknown): boolean {
-  return err instanceof Error && err.name === 'AbortError';
+  if (err instanceof Error && err.name === 'AbortError') return true;
+  if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') {
+    return true;
+  }
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { name?: unknown }).name === 'AbortError'
+  );
 }
 
 /**
@@ -37,13 +49,22 @@ export async function fetchWithRetry(
   init?: RequestInit,
   options: FetchRetryOptions = {}
 ): Promise<Response> {
-  const maxRetries = options.retries ?? 2;
-  const baseDelayMs = options.baseDelayMs ?? 400;
+  const rawRetries = options.retries ?? 2;
+  const maxRetries = Number.isFinite(rawRetries) ? Math.max(0, Math.floor(rawRetries)) : 2;
+  const rawBaseDelayMs = options.baseDelayMs ?? 400;
+  const baseDelayMs = Number.isFinite(rawBaseDelayMs) ? Math.max(0, rawBaseDelayMs) : 400;
   const retryableStatuses = options.retryableStatuses ?? DEFAULT_RETRYABLE_STATUSES;
   const signal = init?.signal;
 
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
   let attempt = 0;
   while (true) {
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
     try {
       const res = await fetch(input, init);
       if (retryableStatuses.includes(res.status) && attempt < maxRetries) {

@@ -16,13 +16,29 @@ export function naturalCompare(a: string, b: string, locale?: AppLocale): number
   return getNaturalCollator(locale).compare(a, b);
 }
 
+function normalizeFullWidthAscii(input: string): string {
+  return input
+    .replace(/\u3000/g, ' ')
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+}
+
+function isFavoriteFile(file: Pick<MediaFileItem, 'is_favorite' | 'rating'>): boolean {
+  return Boolean(file.is_favorite) || file.rating === 1;
+}
+
 /**
  * ファイル名や表示名から巻数（例: 第3巻 / vol.2 / (12) / 末尾数字）を抽出する補助関数
  */
 export function extractVolumeFromFilename(filename: string): number | null {
-  const stem = filename.replace(/\.[^.]+$/, '');
+  if (!filename) return null;
+  const baseName = filename.split(/[\\/]/).pop() ?? filename;
+  const normalized = normalizeFullWidthAscii(baseName).trim();
+  if (!normalized) return null;
+  // Strip real file extensions (e.g. .pdf, .cbz, .7z) without stripping decimal numbers like "vol.2" or "1.5"
+  const stem = normalized.replace(/\.(?!\d+$)[a-zA-Z0-9]{1,8}$/, '').trim();
+  if (!stem) return null;
   const patterns = [
-    /(?:第|vol\.?|v\.?|#|巻)\s*(\d+(?:\.\d+)?)/i,
+    /(?:第|巻|#|(?<![a-zA-Z])(?:vol\.?|v\.?))\s*(\d+(?:\.\d+)?)/i,
     /(\d+(?:\.\d+)?)\s*(?:巻|話)/i,
     /\(\s*(\d+(?:\.\d+)?)\s*\)\s*$/,
     /[\s_-]+(\d+(?:\.\d+)?)\s*$/,
@@ -70,15 +86,12 @@ function compareShelfItems(
   favoriteFirst: boolean,
   locale: AppLocale
 ): number {
-  if (favoriteFirst) {
-    const aFav = a.is_favorite ? 1 : 0;
-    const bFav = b.is_favorite ? 1 : 0;
-    const aHasVol = typeof a.volume_number === 'number' && Number.isFinite(a.volume_number);
-    const bHasVol = typeof b.volume_number === 'number' && Number.isFinite(b.volume_number);
-    // 未分類棚や巻数未設定アイテムではお気に入りを先頭に寄せる（巻数付きシリーズ内は1,2,3順を維持）
-    if (isUnassignedSection || (!aHasVol && !bHasVol)) {
-      if (aFav !== bFav) return bFav - aFav;
-    }
+  const aFav = isFavoriteFile(a) ? 1 : 0;
+  const bFav = isFavoriteFile(b) ? 1 : 0;
+
+  // 未分類棚ではお気に入りを常に先頭へ（厳密な弱順序を維持）
+  if (favoriteFirst && isUnassignedSection && aFav !== bFav) {
+    return bFav - aFav;
   }
 
   // 作者別・原作別表示時は、同じシリーズの作品同士を固めてから巻数順にする
@@ -86,7 +99,12 @@ function compareShelfItems(
     const sa = (a.series_name || '').trim();
     const sb = (b.series_name || '').trim();
     if (Boolean(sa) !== Boolean(sb)) return sa ? -1 : 1;
-    if (sa !== sb) return naturalCompare(sa, sb, locale);
+    if (sa !== sb) {
+      const seriesCmp = naturalCompare(sa, sb, locale);
+      if (seriesCmp !== 0) return seriesCmp;
+      if (sa < sb) return -1;
+      if (sa > sb) return 1;
+    }
   }
 
   const va =
@@ -97,6 +115,9 @@ function compareShelfItems(
     if (va !== vb) return va - vb;
   } else if (va !== null || vb !== null) {
     return va !== null ? -1 : 1;
+  } else if (favoriteFirst && !isUnassignedSection && aFav !== bFav) {
+    // 巻数付きシリーズ内は1,2,3順を維持しつつ、巻数未設定アイテム同士はお気に入りを先頭に寄せる
+    return bFav - aFav;
   }
 
   const nameCmp = naturalCompare(getFileDisplayName(a), getFileDisplayName(b), locale);
@@ -145,7 +166,7 @@ export function buildBookshelfSections(
     const items = [...rawItems].sort((a, b) =>
       compareShelfItems(a, b, axis, isUnassigned, favoriteFirst, effectiveLocale)
     );
-    const favoriteCount = items.reduce((acc, item) => acc + (item.is_favorite ? 1 : 0), 0);
+    const favoriteCount = items.reduce((acc, item) => acc + (isFavoriteFile(item) ? 1 : 0), 0);
 
     const metaParts: string[] = [];
     if (!isUnassigned) {
@@ -207,7 +228,9 @@ export function buildBookshelfSections(
     if (groupSort === 'count_desc' && a.count !== b.count) {
       return b.count - a.count;
     }
-    return naturalCompare(a.title, b.title, effectiveLocale);
+    const titleCmp = naturalCompare(a.title, b.title, effectiveLocale);
+    if (titleCmp !== 0) return titleCmp;
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   });
 
   const orderedFiles: MediaFileItem[] = [];
@@ -224,6 +247,7 @@ export function getAxisTopCounts(
   limit = 12,
   locale?: AppLocale
 ): Array<{ name: string; count: number; favoriteCount: number }> {
+  if (!Number.isFinite(limit) || limit <= 0) return [];
   const effectiveLocale = locale ?? getCurrentLocale();
   const counts = new Map<string, { count: number; favoriteCount: number }>();
   for (const f of files) {
@@ -233,13 +257,16 @@ export function getAxisTopCounts(
     if (!val) continue;
     const prev = counts.get(val) || { count: 0, favoriteCount: 0 };
     prev.count += 1;
-    if (f.is_favorite) prev.favoriteCount += 1;
+    if (isFavoriteFile(f)) prev.favoriteCount += 1;
     counts.set(val, prev);
   }
   return Array.from(counts.entries())
     .map(([name, stat]) => ({ name, count: stat.count, favoriteCount: stat.favoriteCount }))
-    .sort((a, b) =>
-      b.count !== a.count ? b.count - a.count : naturalCompare(a.name, b.name, effectiveLocale)
-    )
-    .slice(0, limit);
+    .sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      const cmp = naturalCompare(a.name, b.name, effectiveLocale);
+      if (cmp !== 0) return cmp;
+      return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    })
+    .slice(0, Math.floor(limit));
 }

@@ -172,8 +172,10 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
         {/* Media Context Menu (Right Click / Long Press) */}
         {mediaContextMenu && (
           <div
+            role="menu"
+            aria-label={mediaContextMenu.media.original_name || mediaContextMenu.media.filename}
             data-context-menu="true"
-            className="fixed z-50 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 min-w-[220px] max-w-[320px] max-h-[calc(100vh-32px)] overflow-y-auto overscroll-y-contain scrollbar-thin scrollbar-thumb-zinc-700 text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
+            className="fixed z-50 bg-bg-surface border border-border-default rounded-xl shadow-2xl py-1 min-w-[220px] max-w-[320px] max-h-[calc(100vh-32px)] overflow-y-auto overscroll-y-contain custom-scrollbar text-xs text-text-secondary animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
             style={{
               top: `${Math.max(
                 12,
@@ -196,12 +198,12 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
             onContextMenu={(e) => e.preventDefault()}
           >
             {/* ヘッダー */}
-            <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-400 border-b border-zinc-800 flex items-center justify-between">
+            <div className="px-3 py-1.5 text-[11px] font-semibold text-text-muted border-b border-border-subtle flex items-center justify-between">
               <span className="truncate max-w-[130px] font-mono">
                 {mediaContextMenu.media.original_name || mediaContextMenu.media.filename}
               </span>
               {selectedIds.has(mediaContextMenu.media.id) && selectedIds.size > 1 && (
-                <span className="text-[10px] text-blue-400 font-semibold">
+                <span className="text-[10px] text-accent-text font-semibold tabular-nums-ui">
                   {t('gridMenu.selectedCount', { count: selectedIds.size })}
                 </span>
               )}
@@ -211,7 +213,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {/* プレビューを開く */}
               <button
                 type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+                role="menuitem"
+                className="w-full px-3 py-1.5 text-left hover:bg-accent-solid hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
                 onClick={() => {
                   onOpenPreview(mediaContextMenu.media);
                   setMediaContextMenu(null);
@@ -224,6 +227,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {/* お気に入り切り替え */}
               <button
                 type="button"
+                role="menuitem"
                 className="w-full px-3 py-1.5 text-left hover:bg-amber-600/30 hover:text-amber-300 flex items-center gap-2 cursor-pointer transition-colors"
                 onClick={() => {
                   const isFav = Boolean(mediaContextMenu.media.is_favorite);
@@ -235,7 +239,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                   className={`w-3.5 h-3.5 ${
                     mediaContextMenu.media.is_favorite
                       ? 'text-amber-400 fill-amber-400'
-                      : 'text-zinc-400'
+                      : 'text-text-muted'
                   }`}
                 />
                 <span>
@@ -248,7 +252,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {/* サムネイルを再生成 */}
               <button
                 type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+                role="menuitem"
+                className="w-full px-3 py-1.5 text-left hover:bg-bg-raised-hover hover:text-text-primary flex items-center gap-2 cursor-pointer transition-colors"
                 onClick={async () => {
                   const targetId = mediaContextMenu.media.id;
                   setMediaContextMenu(null);
@@ -262,7 +267,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {/* タグを付与 / 変更… */}
               <button
                 type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+                role="menuitem"
+                className="w-full px-3 py-1.5 text-left hover:bg-accent-solid hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
                 onClick={() => {
                   const targetIds = selectedIds.has(mediaContextMenu.media.id)
                     ? Array.from(selectedIds)
@@ -278,7 +284,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 }}
               >
                 <TagIcon className="w-3.5 h-3.5 text-amber-400" />
-                <span>
+                <span className="tabular-nums-ui">
                   {t('gridMenu.assignTag')}
                   {selectedIds.has(mediaContextMenu.media.id) && selectedIds.size > 1
                     ? ` (${selectedIds.size})`
@@ -301,6 +307,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                             {/* トリミング切り抜き設定 (推奨) */}
                             <button
                               type="button"
+                              role="menuitem"
                               className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center justify-between cursor-pointer transition-colors"
                               onClick={() => {
                                 const tagItem = tags.find((t) => t.id === targetTag.id) || {
@@ -339,6 +346,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                         <div>
                           <button
                             type="button"
+                            role="menuitem"
+                            aria-expanded={tagIconSubmenuOpen}
                             className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center justify-between cursor-pointer transition-colors"
                             onClick={() => setTagIconSubmenuOpen((v) => !v)}
                           >
@@ -346,14 +355,14 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                               <Crop className="w-3.5 h-3.5 text-purple-400" />
                               <span>{t('gridMenu.cropSubmenu')}</span>
                             </div>
-                            <span className="text-[10px] text-zinc-400 font-mono">
+                            <span className="text-[10px] text-text-muted font-mono tabular-nums-ui">
                               {t('gridMenu.cropCount', { count: media.tags.length })}
                             </span>
                           </button>
 
                           {tagIconSubmenuOpen && (
-                            <div className="my-1 mx-2 p-1.5 bg-[#141416] border border-zinc-700/80 rounded-lg space-y-1 max-h-48 overflow-y-auto overscroll-y-contain scrollbar-thin">
-                              <div className="text-[10px] text-zinc-500 px-1.5 py-0.5">
+                            <div className="my-1 mx-2 p-1.5 bg-bg-sunken border border-border-default rounded-lg space-y-1 max-h-48 overflow-y-auto overscroll-y-contain custom-scrollbar">
+                              <div className="text-[10px] text-text-muted px-1.5 py-0.5">
                                 {t('gridMenu.selectTagToCrop')}
                               </div>
                               {media.tags.map((tagItem) => (
@@ -363,6 +372,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                                 >
                                   <button
                                     type="button"
+                                    role="menuitem"
                                     className="flex-1 text-left rounded text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer truncate"
                                     onClick={() => {
                                       const resolvedTag = tags.find((tg) => tg.id === tagItem.id) || {
@@ -399,7 +409,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                                       setTagIconSubmenuOpen(false);
                                       await onUpdateTag(tagItem.id, { thumbnail_file_id: media.id });
                                     }}
-                                    className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-700 shrink-0 cursor-pointer"
+                                    className="text-[9px] px-1.5 py-0.5 rounded bg-bg-raised text-text-muted hover:text-text-primary hover:bg-bg-raised-hover shrink-0 cursor-pointer"
                                     title={t('gridMenu.useFullImageTitle')}
                                   >
                                     {t('gridMenu.useFullImage')}
@@ -413,10 +423,10 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                     })()
                   ) : (
                     <div
-                      className="w-full px-3 py-1.5 text-left text-zinc-500 flex items-center gap-2 cursor-not-allowed text-[11px]"
+                      className="w-full px-3 py-1.5 text-left text-text-muted flex items-center gap-2 cursor-not-allowed text-[11px] opacity-75"
                       title={t('gridMenu.noTagsForCropTitle')}
                     >
-                      <Crop className="w-3.5 h-3.5 text-zinc-600" />
+                      <Crop className="w-3.5 h-3.5 text-text-muted" />
                       <span>{t('gridMenu.noTagsForCrop')}</span>
                     </div>
                   )}
@@ -426,13 +436,14 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {/* 選択切り替え */}
               <button
                 type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+                role="menuitem"
+                className="w-full px-3 py-1.5 text-left hover:bg-bg-raised-hover hover:text-text-primary flex items-center gap-2 cursor-pointer transition-colors"
                 onClick={() => {
                   onToggleSelect(mediaContextMenu.media.id);
                   setMediaContextMenu(null);
                 }}
               >
-                <Check className="w-3.5 h-3.5 text-zinc-400" />
+                <Check className="w-3.5 h-3.5 text-text-muted" />
                 <span>
                   {selectedIds.has(mediaContextMenu.media.id)
                     ? t('gridMenu.deselect')
@@ -446,8 +457,10 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
         {/* Quick Tag Picker Popover */}
         {tagPickerPopover && (
           <div
+            role="dialog"
+            aria-label={t('gridMenu.pickerHeader', { count: tagPickerPopover.targetMediaIds.length })}
             data-tag-picker="true"
-            className="fixed z-50 bg-[#1e1e24] border border-zinc-700 rounded-xl shadow-2xl p-2.5 w-68 max-h-[calc(100vh-32px)] overflow-y-auto overscroll-y-contain scrollbar-thin scrollbar-thumb-zinc-700 text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 select-none flex flex-col gap-2 backdrop-blur-md"
+            className="fixed z-50 bg-bg-surface border border-border-default rounded-xl shadow-2xl p-2.5 w-68 max-h-[calc(100vh-32px)] overflow-y-auto overscroll-y-contain custom-scrollbar text-xs text-text-secondary animate-in fade-in zoom-in-95 duration-100 select-none flex flex-col gap-2 backdrop-blur-md"
             style={{
               top: `${Math.max(
                 12,
@@ -470,12 +483,13 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
             onContextMenu={(e) => e.preventDefault()}
           >
             {/* ヘッダー＆閉じる */}
-            <div className="flex items-center justify-between pb-1 border-b border-zinc-800 text-[11px] font-semibold text-zinc-400">
-              <span>{t('gridMenu.pickerHeader', { count: tagPickerPopover.targetMediaIds.length })}</span>
+            <div className="flex items-center justify-between pb-1 border-b border-border-subtle text-[11px] font-semibold text-text-muted">
+              <span className="tabular-nums-ui">{t('gridMenu.pickerHeader', { count: tagPickerPopover.targetMediaIds.length })}</span>
               <button
                 type="button"
+                aria-label={t('common.close')}
                 onClick={() => setTagPickerPopover(null)}
-                className="p-0.5 rounded hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+                className="p-0.5 rounded hover:bg-bg-raised-hover text-text-muted hover:text-text-primary cursor-pointer"
                 title={t('gridMenu.closeEsc')}
               >
                 <X className="w-3.5 h-3.5" />
@@ -484,20 +498,21 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
 
             {/* インクリメンタル検索インプット（自動フォーカス） */}
             <div className="relative">
-              <Search className="w-3 h-3 text-zinc-400 absolute left-2.5 top-2" />
+              <Search className="w-3 h-3 text-text-muted absolute left-2.5 top-2" />
               <input
                 type="text"
                 value={tagSearchText}
                 onChange={(e) => setTagSearchText(e.target.value)}
                 placeholder={t('gridMenu.filterTagsPlaceholder')}
+                aria-label={t('gridMenu.filterTagsPlaceholder')}
                 autoFocus
-                className="w-full pl-7 pr-2 py-1 rounded-lg bg-[#121214] border border-zinc-700 text-xs text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500 placeholder-zinc-500"
+                className="w-full pl-7 pr-2 py-1 rounded-lg bg-bg-sunken border border-border-input text-xs text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid-hover placeholder:text-text-muted"
               />
             </div>
 
             {/* ピン留めタグ（クイック付与用） */}
             {!tagSearchText && (
-              <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto overscroll-y-contain py-0.5 border-b border-zinc-800 custom-scrollbar">
+              <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto overscroll-y-contain py-0.5 border-b border-border-subtle custom-scrollbar">
                 {tags
                   .filter((t) => t.is_pinned === 1 && !t.is_category)
                   .map((pt) => (
@@ -532,7 +547,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                     onAssignTagToMedia?.(tagPickerPopover.targetMediaIds, tag.id);
                     setTagPickerPopover(null);
                   }}
-                  className="w-full px-2 py-1.5 rounded-lg text-left hover:bg-blue-600 hover:text-white flex items-center justify-between text-xs transition-colors group cursor-pointer"
+                  className="w-full px-2 py-1.5 rounded-lg text-left hover:bg-accent-solid hover:text-white flex items-center justify-between text-xs transition-colors group cursor-pointer"
                 >
                   <div className="flex items-center gap-1.5 truncate">
                     <span
@@ -543,13 +558,13 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                     />
                     <span className="truncate">#{tag.name}</span>
                   </div>
-                  <span className="text-[10px] text-zinc-500 group-hover:text-blue-200 font-mono">
+                  <span className="text-[10px] text-text-muted group-hover:text-blue-200 font-mono tabular-nums-ui">
                     {t('tagMenu.count', { count: tag.recursive_count ?? 0 })}
                   </span>
                 </button>
               ))}
               {filteredPickerTags.length === 0 && (
-                <div className="text-center py-4 text-xs text-zinc-500">
+                <div className="text-center py-4 text-xs text-text-muted">
                   {t('gridMenu.noTagsMatch')}
                 </div>
               )}
@@ -560,8 +575,10 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
         {/* Tag Badge Context Menu (Right-Click / Long-Press on Tag Badge) */}
         {tagContextMenu && (
           <div
+            role="menu"
+            aria-label={tagContextMenu.tag.name}
             data-tag-context-menu="true"
-            className="fixed z-50 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 min-w-[210px] max-w-[280px] text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
+            className="fixed z-50 bg-bg-surface border border-border-default rounded-xl shadow-2xl py-1 min-w-[210px] max-w-[280px] text-xs text-text-secondary animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
             style={{
               top: `${Math.max(
                 12,
@@ -584,7 +601,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
             onContextMenu={(e) => e.preventDefault()}
           >
             {/* Tag Header */}
-            <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-300 border-b border-zinc-800 flex items-center gap-1.5">
+            <div className="px-3 py-1.5 text-[11px] font-semibold text-text-secondary border-b border-border-subtle flex items-center gap-1.5">
               <span
                 className="w-2.5 h-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: tagContextMenu.tag.color }}
@@ -596,7 +613,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {/* 1. Filter by this tag */}
               <button
                 type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+                role="menuitem"
+                className="w-full px-3 py-1.5 text-left hover:bg-accent-solid hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
                 onClick={() => {
                   onToggleIncludeTag?.(tagContextMenu.tag.id, false);
                   setTagContextMenu(null);
@@ -609,7 +627,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {/* 2. Add to current filter (AND) */}
               <button
                 type="button"
-                className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+                role="menuitem"
+                className="w-full px-3 py-1.5 text-left hover:bg-accent-solid hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
                 onClick={() => {
                   onToggleIncludeTag?.(tagContextMenu.tag.id, true);
                   setTagContextMenu(null);
@@ -623,6 +642,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {onToggleExcludeTag && (
                 <button
                   type="button"
+                  role="menuitem"
                   className="w-full px-3 py-1.5 text-left hover:bg-rose-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
                   onClick={() => {
                     onToggleExcludeTag(tagContextMenu.tag.id);
@@ -634,12 +654,13 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                 </button>
               )}
 
-              <div className="border-t border-zinc-800 my-1" />
+              <div className="border-t border-border-subtle my-1" role="separator" />
 
               {/* 4. Remove tag from this media */}
               {onToggleFileTag && (
                 <button
                   type="button"
+                  role="menuitem"
                   className="w-full px-3 py-1.5 text-left hover:bg-rose-600/30 hover:text-rose-200 text-rose-400 flex items-center gap-2 cursor-pointer transition-colors"
                   onClick={async () => {
                     const { file, tag } = tagContextMenu;
@@ -656,6 +677,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {onOpenTagCropModal && (
                 <button
                   type="button"
+                  role="menuitem"
                   className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
                   onClick={() => {
                     const { file, tag } = tagContextMenu;
@@ -682,7 +704,8 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
               {onOpenTagEditModal && (
                 <button
                   type="button"
-                  className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+                  role="menuitem"
+                  className="w-full px-3 py-1.5 text-left hover:bg-bg-raised-hover hover:text-text-primary flex items-center gap-2 cursor-pointer transition-colors"
                   onClick={() => {
                     const { tag } = tagContextMenu;
                     const tagItem = tags.find((tg) => tg.id === tag.id) || {
@@ -697,7 +720,7 @@ export const GridContextMenus: React.FC<GridContextMenusProps> = React.memo(
                     onOpenTagEditModal(tagItem);
                   }}
                 >
-                  <Edit3 className="w-3.5 h-3.5 text-zinc-400" />
+                  <Edit3 className="w-3.5 h-3.5 text-text-muted" />
                   <span>{t('gridMenu.editTag')}</span>
                 </button>
               )}

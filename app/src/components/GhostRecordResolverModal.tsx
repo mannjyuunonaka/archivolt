@@ -131,16 +131,19 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
     }
   }, [isOpen, handleFullRefresh]);
 
-  // Escキーで閉じる
+  // Escキーで閉じる（処理中は誤閉鎖防止）
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape' && !isProcessing) {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, isProcessing, onClose]);
 
   // 右側の実体ファイル検索（デバウンス & 即時リセット）
   const handleSearchChange = (val: string) => {
@@ -263,13 +266,25 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="bg-zinc-900 border border-zinc-700 w-full max-w-5xl h-[88vh] rounded-xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isProcessing) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ghost-resolver-title"
+        className="bg-bg-surface border border-border-default w-full max-w-5xl h-[88vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+      >
         {/* ヘッダー */}
-        <div className="flex items-center justify-between px-6 py-3.5 border-b border-zinc-800 bg-zinc-950 shrink-0">
+        <div className="flex items-center justify-between px-6 py-3.5 border-b border-border-subtle bg-bg-sunken shrink-0">
           <div className="flex items-center gap-2.5 text-amber-400 font-semibold text-base">
             <AlertTriangle className="w-5 h-5 text-amber-400" />
-            <span>{t('ghost.title')}</span>
+            <h2 id="ghost-resolver-title" className="text-text-primary font-bold">
+              {t('ghost.title')}
+            </h2>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -277,15 +292,17 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
               onClick={handleFullRefresh}
               disabled={isLoading || isProcessing}
               title={t('ghost.rescanTitle')}
-              className="px-2.5 py-1.5 hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              className="px-2.5 py-1.5 hover:bg-bg-raised rounded-lg text-text-muted hover:text-text-primary text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               <span>{t('dup.rescan')}</span>
             </button>
             <button
               type="button"
+              disabled={isProcessing}
               onClick={onClose}
-              className="p-1.5 hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-colors cursor-pointer"
+              aria-label={t('common.close')}
+              className="p-1.5 hover:bg-bg-raised rounded-lg text-text-muted hover:text-text-primary transition-colors cursor-pointer disabled:opacity-50"
             >
               <X className="w-5 h-5" />
             </button>
@@ -312,7 +329,8 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
             <button
               type="button"
               onClick={() => setFeedbackMsg(null)}
-              className="text-zinc-400 hover:text-white ml-2 text-xs"
+              aria-label={t('common.close')}
+              className="text-text-muted hover:text-text-primary ml-2 text-xs cursor-pointer"
             >
               ×
             </button>
@@ -320,23 +338,23 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
         )}
 
         {/* メイン 2 カラムエリア */}
-        <div className="flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-zinc-800 overflow-hidden min-h-0">
+        <div className="flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border-subtle overflow-hidden min-h-0">
           {/* 左カラム: 実体なしゴースト一覧 */}
-          <div className="flex flex-col h-full overflow-hidden bg-zinc-900/60">
-            <div className="px-4 py-2.5 bg-zinc-950/80 border-b border-zinc-800 flex items-center justify-between shrink-0">
-              <span className="text-xs font-semibold text-rose-400">
+          <div className="flex flex-col h-full overflow-hidden bg-bg-surface">
+            <div className="px-4 py-2.5 bg-bg-sunken border-b border-border-subtle flex items-center justify-between shrink-0">
+              <span className="text-xs font-semibold text-rose-400 tabular-nums-ui">
                 {t('ghost.step1Heading', { count: ghosts.length })}
               </span>
-              <span className="text-[11px] text-zinc-500">{t('ghost.clickToSelect')}</span>
+              <span className="text-[11px] text-text-muted">{t('ghost.clickToSelect')}</span>
             </div>
-            <div className="flex-1 overflow-y-auto overscroll-y-contain p-3 space-y-2">
+            <div className="flex-1 overflow-y-auto overscroll-y-contain p-3 space-y-2 custom-scrollbar">
               {isLoading && ghosts.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-zinc-500 text-xs gap-2">
+                <div className="flex flex-col items-center justify-center py-16 text-text-muted text-xs gap-2">
                   <RefreshCw className="w-5 h-5 animate-spin text-amber-500" />
                   <span>{t('ghost.scanning')}</span>
                 </div>
               ) : ghosts.length === 0 ? (
-                <div className="text-center py-16 text-zinc-500 text-xs">
+                <div className="text-center py-16 text-text-muted text-xs">
                   {t('ghost.empty')}
                 </div>
               ) : (
@@ -348,21 +366,23 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                       onClick={() => setSelectedGhost(ghost)}
                       className={`p-3 rounded-lg border cursor-pointer transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
                         isSelected
-                          ? 'bg-rose-950/40 border-rose-500 text-white shadow-lg ring-1 ring-rose-500/50'
-                          : 'bg-zinc-950/80 border-zinc-800 hover:border-zinc-700 text-zinc-300'
+                          ? 'bg-rose-950/40 border-rose-500 text-text-primary shadow-lg ring-1 ring-rose-500/50'
+                          : 'bg-bg-sunken border-border-default hover:border-border-strong text-text-secondary'
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-mono font-bold text-rose-400">ID: #{ghost.id}</span>
+                        <span className="text-xs font-mono tabular-nums-ui font-bold text-rose-400">
+                          ID: #{ghost.id}
+                        </span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-900/40 text-rose-300 border border-rose-800/50 font-medium">
                           {t('ghost.missingBadge')}
                         </span>
                       </div>
-                      <div className="text-xs font-mono truncate mt-1 text-zinc-200" title={ghost.filename}>
+                      <div className="text-xs font-mono truncate mt-1 text-text-primary" title={ghost.filename}>
                         {ghost.filename}
                       </div>
                       {ghost.original_name && ghost.original_name !== ghost.filename && (
-                        <div className="text-[11px] text-zinc-400 truncate mt-0.5 font-sans" title={ghost.original_name}>
+                        <div className="text-[11px] text-text-muted truncate mt-0.5 font-sans" title={ghost.original_name}>
                           {t('ghost.origNamePrefix', { name: ghost.original_name })}
                         </div>
                       )}
@@ -386,7 +406,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                             </span>
                           ))
                         ) : (
-                          <span className="text-[10px] text-zinc-500">{t('dup.noTags')}</span>
+                          <span className="text-[10px] text-text-muted">{t('dup.noTags')}</span>
                         )}
                       </div>
                     </div>
@@ -397,27 +417,29 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
           </div>
 
           {/* 右カラム: 統合先の実体ファイル一覧 */}
-          <div className="flex flex-col h-full overflow-hidden bg-zinc-900/60">
-            <div className="px-4 py-2 bg-zinc-950/80 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0">
-              <span className="text-xs font-semibold text-emerald-400 shrink-0">
+          <div className="flex flex-col h-full overflow-hidden bg-bg-surface">
+            <div className="px-4 py-2 bg-bg-sunken border-b border-border-subtle flex items-center justify-between gap-3 shrink-0">
+              <span className="text-xs font-semibold text-emerald-400 shrink-0 tabular-nums-ui">
                 {t('ghost.step2Heading', { count: validFiles.length })}
               </span>
               <div className="relative flex-1 max-w-[240px]">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-zinc-500 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-text-muted pointer-events-none" />
                 <input
                   type="text"
+                  aria-label={t('ghost.searchPlaceholder')}
                   placeholder={t('ghost.searchPlaceholder')}
                   value={searchTargetQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
-                  className="w-full bg-zinc-900 border border-zinc-700 rounded-md pl-8 pr-7 py-1 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-blue-500"
+                  className="w-full bg-bg-canvas border border-border-input rounded-md pl-8 pr-7 py-1 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-solid/75 focus:border-accent-solid"
                 />
                 {isValidFilesLoading ? (
-                  <RefreshCw className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-zinc-500 animate-spin pointer-events-none" />
+                  <RefreshCw className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-text-muted animate-spin pointer-events-none" />
                 ) : searchTargetQuery ? (
                   <button
                     type="button"
                     onClick={handleClearSearch}
-                    className="absolute right-2 top-2 p-0.5 text-zinc-400 hover:text-white rounded hover:bg-zinc-800 transition-colors cursor-pointer"
+                    aria-label={t('ghost.clearSearch')}
+                    className="absolute right-2 top-2 p-0.5 text-text-muted hover:text-text-primary rounded hover:bg-bg-raised transition-colors cursor-pointer"
                     title={t('ghost.clearSearch')}
                   >
                     <X className="w-3.5 h-3.5" />
@@ -425,14 +447,14 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                 ) : null}
               </div>
             </div>
-            <div className="flex-1 overflow-y-auto overscroll-y-contain p-3 space-y-2">
+            <div className="flex-1 overflow-y-auto overscroll-y-contain p-3 space-y-2 custom-scrollbar">
               {isValidFilesLoading && validFiles.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-zinc-500 text-xs gap-2">
+                <div className="flex flex-col items-center justify-center py-16 text-text-muted text-xs gap-2">
                   <RefreshCw className="w-5 h-5 animate-spin text-emerald-500" />
                   <span>{t('ghost.loadingValid')}</span>
                 </div>
               ) : validFiles.length === 0 ? (
-                <div className="text-center py-16 text-zinc-500 text-xs">
+                <div className="text-center py-16 text-text-muted text-xs">
                   {searchTargetQuery ? t('ghost.noValidMatch') : t('ghost.noValidFiles')}
                 </div>
               ) : (
@@ -446,11 +468,11 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                       onClick={() => setSelectedTarget(file)}
                       className={`p-2.5 rounded-lg border cursor-pointer transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] flex items-center gap-3 ${
                         isSelected
-                          ? 'bg-blue-950/40 border-blue-500 text-white shadow-lg ring-1 ring-blue-500/50'
-                          : 'bg-zinc-950/80 border-zinc-800 hover:border-zinc-700 text-zinc-300'
+                          ? 'bg-accent-subtle border-accent-border text-text-primary shadow-lg ring-1 ring-accent-border'
+                          : 'bg-bg-sunken border-border-default hover:border-border-strong text-text-secondary'
                       }`}
                     >
-                      <div className="w-12 h-12 rounded bg-zinc-900 border border-zinc-800 overflow-hidden shrink-0 flex items-center justify-center relative">
+                      <div className="w-12 h-12 rounded bg-bg-canvas border border-border-subtle overflow-hidden shrink-0 flex items-center justify-center relative">
                         <img
                           src={thumbUrl}
                           alt=""
@@ -466,17 +488,19 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
                             }
                           }}
                         />
-                        <ImageIcon className="w-4 h-4 text-zinc-600 absolute pointer-events-none -z-10" />
+                        <ImageIcon className="w-4 h-4 text-text-muted absolute pointer-events-none -z-10" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-mono font-bold text-emerald-400">ID: #{file.id}</span>
-                          <span className="text-[11px] text-zinc-400 font-mono truncate" title={file.filename}>
+                          <span className="text-xs font-mono tabular-nums-ui font-bold text-emerald-400">
+                            ID: #{file.id}
+                          </span>
+                          <span className="text-[11px] text-text-muted font-mono truncate" title={file.filename}>
                             {file.filename}
                           </span>
                         </div>
                         {file.original_name && file.original_name !== file.filename && (
-                          <div className="text-[11px] text-zinc-400 truncate mt-0.5 font-sans" title={file.original_name}>
+                          <div className="text-[11px] text-text-muted truncate mt-0.5 font-sans" title={file.original_name}>
                             {t('ghost.origNamePrefix', { name: file.original_name })}
                           </div>
                         )}
@@ -490,30 +514,30 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
         </div>
 
         {/* フッター操作アクション */}
-        <div className="p-4 border-t border-zinc-800 bg-zinc-950 flex flex-col md:flex-row items-center justify-between gap-4 shrink-0">
-          <div className="text-xs text-zinc-300 flex items-center gap-2 flex-wrap min-w-0">
+        <div className="p-4 border-t border-border-subtle bg-bg-sunken flex flex-col md:flex-row items-center justify-between gap-4 shrink-0">
+          <div className="text-xs text-text-secondary flex items-center gap-2 flex-wrap min-w-0">
             {selectedGhost ? (
               <>
-                <span className="font-mono text-rose-400 font-medium">
+                <span className="font-mono tabular-nums-ui text-rose-400 font-medium">
                   {t('ghost.footerGhost', {
                     id: selectedGhost.id,
                     count: selectedGhost.tags?.length || 0,
                   })}
                 </span>
-                <ArrowRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                <ArrowRight className="w-4 h-4 text-text-muted shrink-0" />
                 {selectedTarget ? (
-                  <span className="font-mono text-emerald-400 font-medium truncate max-w-[280px]">
+                  <span className="font-mono tabular-nums-ui text-emerald-400 font-medium truncate max-w-[280px]">
                     {t('ghost.footerTarget', {
                       id: selectedTarget.id,
                       name: selectedTarget.filename,
                     })}
                   </span>
                 ) : (
-                  <span className="text-zinc-500 italic">{t('ghost.footerSelectTarget')}</span>
+                  <span className="text-text-muted italic">{t('ghost.footerSelectTarget')}</span>
                 )}
               </>
             ) : (
-              <span className="text-zinc-500">{t('ghost.footerSelectGhost')}</span>
+              <span className="text-text-muted">{t('ghost.footerSelectGhost')}</span>
             )}
           </div>
 
@@ -522,7 +546,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
               type="button"
               disabled={!selectedGhost || !selectedTarget || isProcessing}
               onClick={() => handleExecute('merge')}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="px-4 py-2 bg-accent-solid hover:bg-accent-solid-hover disabled:opacity-40 disabled:hover:bg-accent-solid text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <Check className="w-4 h-4" />
               <span>{t('ghost.mergeBtn')}</span>
@@ -531,7 +555,7 @@ export const GhostRecordResolverModal: React.FC<GhostRecordResolverModalProps> =
               type="button"
               disabled={!selectedGhost || isProcessing}
               onClick={() => handleExecute('delete_only')}
-              className="px-3.5 py-2 bg-zinc-800 hover:bg-rose-950 hover:text-rose-300 hover:border-rose-800/60 border border-transparent disabled:opacity-40 text-zinc-300 rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="px-3.5 py-2 bg-bg-raised hover:bg-rose-950 hover:text-rose-300 hover:border-rose-800/60 border border-border-default disabled:opacity-40 text-text-secondary rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               <Trash2 className="w-4 h-4 text-rose-400" />
               <span>{t('ghost.deleteOnlyBtn')}</span>

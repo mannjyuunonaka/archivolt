@@ -1,6 +1,6 @@
 # Archivolt FAQ & Known Issues
 
-Last updated: 2026-12-23
+Last updated: 2027-01-01
 
 ---
 
@@ -19,6 +19,9 @@ A. Archivolt's offline-drive guard preserves your indexed records, tags, and PDF
 
 **Q. How do I back up my tags and library database?**  
 A. Archivolt includes automatic SQLite backup rotation under `<ARCHIVOLT_DATA_DIR>/backups/` and manual backup controls inside Maintenance settings. Backing up `library.sqlite` preserves all tags, hierarchy, Smart Lists, stacks, and Bookshelf metadata.
+
+**Q. Can I switch between English and Japanese?**  
+A. Yes. Archivolt includes full bilingual English and Japanese localization across both the web UI and server API responses. Your browser language is auto-detected on first visit, can be toggled live in the UI (persisted via `localStorage` and the `archivolt_lang` cookie), and `ARCHIVOLT_LOCALE` (`en` or `ja`) sets the server default.
 
 ---
 
@@ -54,6 +57,5 @@ A. Yes. The full feature set in this repository is open source under the **GNU A
 1. **Native dependency (`better-sqlite3`) on brand-new Node.js releases**: If a freshly released Node.js major version does not yet have prebuilt binaries for `better-sqlite3`, `npm install` may require C++ build tools. Using an LTS Node.js release (such as **Node 22 LTS**) avoids native compilation issues.
 2. **Initial scan of very large libraries (10,000+ files)**: First-time thumbnail generation can take several minutes. Completed items appear immediately in the grid, and subsequent scans only process changes.
 3. **Port 3000 already in use**: Set a different port via environment variable (e.g., `PORT=3001 npm start`).
-4. **UI Language**: The web interface is currently Japanese-only; English UI localization (`i18n`) is planned.
 
 For bug reports or ideas, please open an issue on [GitHub Issues](https://github.com/mannjyuunonaka/archivolt/issues).

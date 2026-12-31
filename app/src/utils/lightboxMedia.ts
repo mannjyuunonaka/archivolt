@@ -70,17 +70,32 @@ export function isRecentTagToggleAutoAdvance(
   now: number,
   windowMs: number = 1000
 ): boolean {
+  if (!Number.isFinite(lastTagToggleAt) || !Number.isFinite(now) || !Number.isFinite(windowMs) || windowMs < 0) {
+    return false;
+  }
   return lastTagToggleAt > 0 && now >= lastTagToggleAt && now - lastTagToggleAt <= windowMs;
 }
 
+const inFlightStackPrefetches = new Set<number>();
+
 export function prefetchStackFiles(stackId: number): void {
-  if (getStackCache(stackId)) return;
-  fetch(`/api/stacks/${stackId}/files`)
-    .then((res) => (res.ok ? res.json() : null))
-    .then((data) => {
-      if (data && Array.isArray(data.files)) {
-        setStackCache(stackId, data.files);
-      }
-    })
-    .catch(() => {});
+  if (!Number.isInteger(stackId) || stackId <= 0) return;
+  if (getStackCache(stackId) || inFlightStackPrefetches.has(stackId)) return;
+
+  inFlightStackPrefetches.add(stackId);
+  try {
+    void fetch(`/api/stacks/${stackId}/files`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.files) && !getStackCache(stackId)) {
+          setStackCache(stackId, data.files);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        inFlightStackPrefetches.delete(stackId);
+      });
+  } catch {
+    inFlightStackPrefetches.delete(stackId);
+  }
 }

@@ -70,23 +70,24 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
   };
 
   return (
-    <div className={`space-y-5 text-zinc-200 ${className}`}>
+    <div className={`space-y-5 text-text-secondary ${className}`}>
       {/* 1. Favorite Toggle */}
       {onToggleFavorite && (
-        <div className="flex items-center justify-between pb-3 border-b border-[#2e2e34]">
-          <span className="text-xs font-semibold text-zinc-400">{t('lightbox.favorite')}</span>
+        <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
+          <span className="text-xs font-semibold text-text-muted">{t('lightbox.favorite')}</span>
           <button
             type="button"
+            aria-pressed={Boolean(file.is_favorite)}
             onClick={() => void onToggleFavorite(file.id, !Boolean(file.is_favorite))}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
               file.is_favorite
                 ? 'bg-amber-500/20 text-amber-300 border border-amber-400/50'
-                : 'bg-[#22222a] text-zinc-300 hover:bg-[#2c2c36] border border-[#363642]'
+                : 'bg-bg-raised text-text-secondary hover:bg-bg-raised-hover border border-border-default'
             }`}
           >
             <Star
               className={`w-4 h-4 ${
-                file.is_favorite ? 'text-amber-400 fill-amber-400' : 'text-zinc-400'
+                file.is_favorite ? 'text-amber-400 fill-amber-400' : 'text-text-muted'
               }`}
             />
             <span>{file.is_favorite ? t('inspector.favorited') : t('inspector.addFavorite')}</span>
@@ -108,11 +109,12 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
                 <button
                   key={tag.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => void handleToggleSingleTag(tag.id)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 ${
                     active
                       ? 'text-white ring-2 ring-white shadow-md'
-                      : 'bg-[#18181b] text-zinc-300 hover:bg-[#28282e] border border-[#2e2e34]'
+                      : 'bg-bg-sunken text-text-secondary hover:bg-bg-surface-hover border border-border-default'
                   }`}
                   style={active ? { backgroundColor: tag.color } : undefined}
                 >
@@ -131,12 +133,13 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
       {/* 3. Attached Tags Summary & Add Tag Button */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <div className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
+          <div className="text-xs font-semibold text-text-secondary flex items-center gap-1.5">
             <TagIcon className="w-3.5 h-3.5 text-blue-400" />
-            <span>{t('inspector.attachedTagsHeading', { count: file.tags?.length || 0 })}</span>
+            <span className="tabular-nums-ui">{t('inspector.attachedTagsHeading', { count: file.tags?.length || 0 })}</span>
           </div>
           <button
             type="button"
+            aria-expanded={showTagPicker}
             onClick={() => setShowTagPicker((prev) => !prev)}
             className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 text-xs font-semibold flex items-center gap-1 transition-colors shadow-xs"
           >
@@ -146,7 +149,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
         </div>
 
         {/* 付与中タグ一覧 */}
-        <div className="flex flex-wrap gap-1.5 min-h-[30px] p-2 rounded-xl bg-[#16161a] border border-[#2e2e34]">
+        <div className="flex flex-wrap gap-1.5 min-h-[30px] p-2 rounded-xl bg-bg-sunken border border-border-subtle">
           {sortedAttachedTags.length > 0 ? (
             sortedAttachedTags.map((tag) => (
               <button
@@ -165,7 +168,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
               </button>
             ))
           ) : (
-            <span className="text-xs text-zinc-500 italic py-1 px-1">
+            <span className="text-xs text-text-muted italic py-1 px-1">
               {t('inspector.noTagsAssigned')}
             </span>
           )}
@@ -187,17 +190,17 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
       </div>
 
       {/* 4. File Metadata (PC横画面向け・縦画面/モバイルでは非表示) */}
-      <div className="pt-3 border-t border-[#2e2e34] space-y-2 text-xs text-zinc-400 max-lg:hidden portrait:hidden">
-        <div className="font-semibold text-zinc-300">{t('inspector.fileInfo')}</div>
+      <div className="pt-3 border-t border-border-subtle space-y-2 text-xs text-text-muted max-lg:hidden portrait:hidden">
+        <div className="font-semibold text-text-secondary">{t('inspector.fileInfo')}</div>
         <div className="flex items-center gap-2">
-          <Folder className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+          <Folder className="w-3.5 h-3.5 text-text-muted shrink-0" />
           <span className="truncate" title={file.relative_path}>
             {file.folder_name ? `${file.folder_name} / ` : ''}{file.relative_path}
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <Maximize2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-          <span>
+          <Maximize2 className="w-3.5 h-3.5 text-text-muted shrink-0" />
+          <span className="tabular-nums-ui">
             {file.width} × {file.height} px
             {file.aspect_ratio ? ` (${t('inspector.aspectRatio', { ratio: file.aspect_ratio })})` : ''}
             {file.media_type === 'video' && file.duration ? ` • ${formatDuration(file.duration)}` : ''}
@@ -205,8 +208,8 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
         </div>
         {file.file_hash && (
           <div className="flex items-center gap-2">
-            <Fingerprint className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-            <span className="font-mono text-[11px] text-zinc-500 truncate">
+            <Fingerprint className="w-3.5 h-3.5 text-text-muted shrink-0" />
+            <span className="font-mono text-[11px] text-text-muted truncate">
               Hash: {file.file_hash}
             </span>
           </div>
@@ -215,7 +218,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
 
       {/* AI Visual Similarity Search */}
       {file.media_type === 'image' && onOpenAiSimilar && (
-        <div className="pt-3 border-t border-[#2e2e34]">
+        <div className="pt-3 border-t border-border-subtle">
           <button
             type="button"
             onClick={() => onOpenAiSimilar(file)}
@@ -229,7 +232,7 @@ export const MediaInspector: React.FC<MediaInspectorProps> = ({
 
       {/* 5. Danger Zone / Actions */}
       {onTrashSingle && (
-        <div className="pt-3 border-t border-[#2e2e34]">
+        <div className="pt-3 border-t border-border-subtle">
           <button
             type="button"
             onClick={() => void onTrashSingle(file.id)}

@@ -86,11 +86,10 @@ export function buildTagTree(tags: TagItem[], options?: BuildTagTreeOptions): Ta
     map.set(t.id, { ...t, children: [], depth: 0 });
   }
 
-  // 1. 親子関係のツリー構造（children配列）を構築（自己参照を除外）
-  for (const t of tags) {
-    const node = map.get(t.id)!;
-    if (t.parent_id !== null && t.parent_id !== t.id && map.has(t.parent_id)) {
-      const parent = map.get(t.parent_id)!;
+  // 1. 親子関係のツリー構造（children配列）を構築（重複ID・自己参照を除外）
+  for (const node of map.values()) {
+    if (node.parent_id != null && node.parent_id !== node.id && map.has(node.parent_id)) {
+      const parent = map.get(node.parent_id)!;
       parent.children.push(node);
     } else {
       roots.push(node);
@@ -98,6 +97,7 @@ export function buildTagTree(tags: TagItem[], options?: BuildTagTreeOptions): Ta
   }
 
   // 循環参照で roots から到達不能になったノードが残らないよう保護
+  // 循環にぶら下がる通常の子ノードを誤ってルート昇格しないよう、parent_id を辿って循環上のノードを特定して切断する
   const reachable = new Set<number>();
   const markReachable = (nodes: TagTreeNode[]) => {
     for (const n of nodes) {
@@ -109,13 +109,26 @@ export function buildTagTree(tags: TagItem[], options?: BuildTagTreeOptions): Ta
     }
   };
   markReachable(roots);
-  for (const t of tags) {
-    if (!reachable.has(t.id)) {
-      const node = map.get(t.id)!;
-      node.children = node.children.filter((c) => !reachable.has(c.id));
-      roots.push(node);
-      markReachable([node]);
+  for (const node of map.values()) {
+    if (reachable.has(node.id)) continue;
+
+    // 親チェーンを遡り、循環を構成する先頭ノードを特定する
+    const chainVisited = new Set<number>();
+    let curr: TagTreeNode | undefined = node;
+    while (curr && !chainVisited.has(curr.id) && !reachable.has(curr.id)) {
+      chainVisited.add(curr.id);
+      curr = curr.parent_id != null ? map.get(curr.parent_id) : undefined;
     }
+
+    const cycleEntry = curr && !reachable.has(curr.id) ? curr : node;
+    if (cycleEntry.parent_id != null) {
+      const cycleParent = map.get(cycleEntry.parent_id);
+      if (cycleParent) {
+        cycleParent.children = cycleParent.children.filter((c) => c.id !== cycleEntry.id);
+      }
+    }
+    roots.push(cycleEntry);
+    markReachable([cycleEntry]);
   }
 
   // 2. 各親ノードの children を親の sort_rule に基づいて整列（循環ガード付き再帰）
@@ -210,7 +223,8 @@ export function syncFrozenTagSortCounts(
  */
 export function hasPendingCountSortDifference(
   tags: readonly TagItem[],
-  sortCountOverrides?: ReadonlyMap<number, number>
+  sortCountOverrides?: ReadonlyMap<number, number>,
+  locale?: AppLocale
 ): boolean {
   if (!sortCountOverrides || sortCountOverrides.size === 0) return false;
   const hasCountSortParent = tags.some(
@@ -218,8 +232,8 @@ export function hasPendingCountSortDifference(
   );
   if (!hasCountSortParent) return false;
 
-  const frozenTree = buildTagTree(tags as TagItem[], { sortCountOverrides });
-  const liveTree = buildTagTree(tags as TagItem[]);
+  const frozenTree = buildTagTree(tags as TagItem[], { sortCountOverrides, locale });
+  const liveTree = buildTagTree(tags as TagItem[], { locale });
 
   const treesDiffer = (a: TagTreeNode[], b: TagTreeNode[]): boolean => {
     if (a.length !== b.length) return true;

@@ -95,16 +95,17 @@ export function buildGalleryFilterMatcher(
   let aiExcludeMatchedBranches: Set<number>[] = [];
 
   if (aiActive && aiContext) {
+    const matchedTagIds = aiContext.matchedTagIds ?? [];
     aiExplicitNegativeBranches = (aiContext.explicitNegativeTagIds ?? []).map((tid) =>
       collectBranch(Number(tid))
     );
 
-    if (!aiContext.includeAlreadyTagged && aiContext.matchedTagIds.length > 0) {
-      aiExcludeMatchedBranches = aiContext.matchedTagIds.map((tid) => collectBranch(Number(tid)));
+    if (!aiContext.includeAlreadyTagged && matchedTagIds.length > 0) {
+      aiExcludeMatchedBranches = matchedTagIds.map((tid) => collectBranch(Number(tid)));
     }
 
     // server/tagAiSearch.ts (resolveExclusiveSiblingNegatives) と同一仕様の排他兄弟ルール
-    const positiveTagIdSet = new Set(aiContext.matchedTagIds.map(Number));
+    const positiveTagIdSet = new Set(matchedTagIds.map(Number));
     const coveredSiblingIds = new Set<number>();
     const allPositiveUnion = new Set<number>();
 
@@ -130,6 +131,7 @@ export function buildGalleryFilterMatcher(
           for (const sibId of branchChildren) {
             if (sibId === childId || positiveTagIdSet.has(sibId)) continue;
             const sibBranch = collectBranch(sibId);
+            if (hasAnyTagInBranch(positiveTagIdSet, sibBranch)) continue;
             for (const id of sibBranch) {
               siblingIds.add(id);
               coveredSiblingIds.add(id);
@@ -154,6 +156,7 @@ export function buildGalleryFilterMatcher(
       const sibId = Number(rawSibId);
       if (coveredSiblingIds.has(sibId) || positiveTagIdSet.has(sibId)) continue;
       const sibBranch = collectBranch(sibId);
+      if (hasAnyTagInBranch(positiveTagIdSet, sibBranch)) continue;
       for (const id of sibBranch) {
         serverFallbackSiblings.add(id);
       }
@@ -190,7 +193,7 @@ export function matchesGalleryFilter(
   matcher: CompiledGalleryFilterMatcher,
   overrideTags?: readonly (TagItem | FileTagBadge)[]
 ): boolean {
-  if (!matcher.isDeletedView && file.is_deleted) return false;
+  if (matcher.isDeletedView ? !file.is_deleted : Boolean(file.is_deleted)) return false;
   if (matcher.favoriteOnly && !file.is_favorite && file.rating !== 1) return false;
   if (matcher.folderId !== null && file.folder_id !== matcher.folderId) return false;
 
@@ -246,7 +249,7 @@ export function filterGalleryItemsWithSelectionPin<
   T extends Pick<MediaFileItem, 'id' | 'is_deleted' | 'is_favorite' | 'rating' | 'folder_id' | 'tags'>
 >(items: readonly T[], matcher: CompiledGalleryFilterMatcher, selectedIds: ReadonlySet<number>): T[] {
   return items.filter((item) => {
-    if (!matcher.isDeletedView && item.is_deleted) return false;
+    if (matcher.isDeletedView ? !item.is_deleted : Boolean(item.is_deleted)) return false;
     return selectedIds.has(item.id) || matchesGalleryFilter(item, matcher);
   });
 }
@@ -302,7 +305,12 @@ export function computeOptimisticNextTags(params: {
   const targetTagId = Number(tagId);
 
   if (action === 'add') {
-    if (currentTags.some((t) => descendantSet.has(Number(t.id)))) {
+    if (
+      currentTags.some((t) => {
+        const tid = Number(t.id);
+        return tid !== targetTagId && descendantSet.has(tid);
+      })
+    ) {
       return {
         nextTags: currentTags as FileTagBadge[],
         added: false,
@@ -314,7 +322,7 @@ export function computeOptimisticNextTags(params: {
     const removedAncestorIds: number[] = [];
     const filtered = currentTags.filter((t) => {
       const tid = Number(t.id);
-      if (ancestorSet.has(tid)) {
+      if (tid !== targetTagId && ancestorSet.has(tid)) {
         removedAncestorIds.push(tid);
         return false;
       }

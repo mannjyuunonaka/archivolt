@@ -170,6 +170,7 @@ export const GalleryTopHeader = React.memo<GalleryTopHeaderProps>(function Galle
           <button
             type="button"
             aria-pressed={isAiTextSearchMode}
+            aria-label={t('header.aiSearch')}
             onClick={onToggleAiTextSearchMode}
             title={
               isAiTextSearchMode
@@ -295,6 +296,7 @@ export const GalleryTopHeader = React.memo<GalleryTopHeaderProps>(function Galle
               onGridModeChange('square');
             }}
             aria-pressed={gridMode === 'square'}
+            aria-label={t('header.squareMode')}
             title={t('header.squareModeTitle')}
             className={`px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition-colors shrink-0 cursor-pointer ${
               gridMode === 'square'
@@ -312,6 +314,7 @@ export const GalleryTopHeader = React.memo<GalleryTopHeaderProps>(function Galle
               onGridModeChange('aspect');
             }}
             aria-pressed={gridMode === 'aspect'}
+            aria-label={t('header.aspectMode')}
             title={t('header.aspectModeTitle')}
             className={`px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition-colors shrink-0 cursor-pointer ${
               gridMode === 'aspect'
@@ -355,6 +358,7 @@ export const GalleryTopHeader = React.memo<GalleryTopHeaderProps>(function Galle
               setQuery((prev) => ({ ...prev, sortBy: 'custom', sortOrder: 'asc' }));
             }}
             aria-pressed={query.sortBy === 'custom'}
+            aria-label={t('header.sortCustom')}
             title={t('header.sortCustomTitle')}
             className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
               query.sortBy === 'custom'
@@ -377,6 +381,11 @@ export const GalleryTopHeader = React.memo<GalleryTopHeaderProps>(function Galle
               }));
             }}
             aria-pressed={query.sortBy === 'taken_at'}
+            aria-label={
+              query.sortBy === 'taken_at' && query.sortOrder === 'asc'
+                ? t('header.sortOldest')
+                : t('header.sortDate')
+            }
             title={t('header.sortDateTitle')}
             className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
               query.sortBy === 'taken_at'
@@ -402,6 +411,7 @@ export const GalleryTopHeader = React.memo<GalleryTopHeaderProps>(function Galle
               }
             }}
             aria-pressed={query.sortBy === 'random'}
+            aria-label={query.sortBy === 'random' ? t('header.sortShuffle') : t('header.sortRandom')}
             title={query.sortBy === 'random' ? t('header.sortReshuffleTitle') : t('header.sortRandomTitle')}
             className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
               query.sortBy === 'random'
@@ -474,6 +484,7 @@ export const GalleryTopHeader = React.memo<GalleryTopHeaderProps>(function Galle
               }));
             }}
             aria-pressed={query.collapseStacks !== false}
+            aria-label={query.collapseStacks !== false ? t('header.stacksOn') : t('header.stacksOff')}
             title={
               query.collapseStacks !== false
                 ? t('header.stacksOnTitle')
@@ -503,6 +514,7 @@ export const GalleryTopHeader = React.memo<GalleryTopHeaderProps>(function Galle
               setIsBookshelfMode((v) => !v);
             }}
             aria-pressed={isBookshelfMode}
+            aria-label={t('header.bookshelf')}
             title={
               isBookshelfMode
                 ? t('header.bookshelfOnTitle')

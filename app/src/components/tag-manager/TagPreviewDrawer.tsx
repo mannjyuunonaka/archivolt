@@ -97,6 +97,19 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
     };
   }, []);
 
+  useEffect(() => {
+    if (!previewZoomMedia) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPreviewZoomMedia(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [previewZoomMedia]);
+
   if (!previewTag && !previewZoomMedia) {
     return null;
   }
@@ -105,8 +118,8 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
     <>
       {/* 右サイドスライド・タグメディアプレビューパネル */}
       {previewTag && (
-        <aside className="fixed inset-y-0 right-0 z-40 w-80 sm:w-96 bg-[#18181b]/95 border-l border-[#2e2e34] shadow-2xl backdrop-blur-md flex flex-col animate-in slide-in-from-right duration-200">
-          <div className="h-14 px-4 border-b border-[#2e2e34] flex items-center justify-between shrink-0 bg-[#141417]">
+        <aside className="fixed inset-y-0 right-0 z-40 w-80 sm:w-96 bg-bg-surface/95 border-l border-border-default shadow-2xl backdrop-blur-md flex flex-col animate-in slide-in-from-right duration-200">
+          <div className="h-14 px-4 border-b border-border-default flex items-center justify-between shrink-0 bg-bg-sunken">
             <div className="flex items-center gap-2 min-w-0">
               {previewTag.thumbnail_url ? (
                 <span
@@ -116,7 +129,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                   <img
                     src={previewTag.thumbnail_url}
                     alt={previewTag.name}
-                    className="w-full h-full rounded-full object-cover bg-zinc-900"
+                    className="w-full h-full rounded-full object-cover bg-bg-surface"
                     loading="lazy"
                   />
                 </span>
@@ -129,8 +142,8 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                 />
               )}
               <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">#{previewTag.name}</div>
-                <div className="text-[10px] text-zinc-400 font-mono">
+                <div className="text-xs font-bold text-text-primary truncate">#{previewTag.name}</div>
+                <div className="text-[10px] text-text-muted font-mono tabular-nums-ui">
                   {isLoadingPreview
                     ? t('tagPreview.loading')
                     : t('tagPreview.mediaCount', {
@@ -173,7 +186,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                       prev ? { ...prev, thumbnail_file_id: null, thumbnail_url: null } : null
                     );
                   }}
-                  className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-rose-300 text-[11px] font-medium transition-colors cursor-pointer"
+                  className="px-2 py-1 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-rose-300 text-[11px] font-medium transition-colors cursor-pointer"
                   title={t('tagPreview.removeIconTitle')}
                 >
                   {t('tagPreview.removeIcon')}
@@ -182,7 +195,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => onOpenTagInGallery(previewTag.id)}
-                className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-2.5 py-1 rounded-lg bg-accent-subtle hover:bg-accent-solid/30 text-accent-text border border-accent-border text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                 title={t('tagPreview.openGalleryTitle')}
               >
                 <span>{t('tagPreview.gallery')}</span>
@@ -191,7 +204,8 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                aria-label={t('tagPreview.close')}
+                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-raised cursor-pointer transition-colors"
                 title={t('tagPreview.close')}
               >
                 <X className="w-4 h-4" />
@@ -201,13 +215,13 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
 
           <div className="flex-1 overflow-y-auto overscroll-y-contain p-3 custom-scrollbar">
             {isLoadingPreview ? (
-              <div className="h-40 flex flex-col items-center justify-center text-zinc-500 gap-2">
-                <RefreshCw className="w-5 h-5 animate-spin text-blue-400" />
+              <div className="h-40 flex flex-col items-center justify-center text-text-muted gap-2">
+                <RefreshCw className="w-5 h-5 animate-spin text-accent-text" />
                 <span className="text-xs">{t('tagPreview.loadingThumbs')}</span>
               </div>
             ) : previewFiles.length === 0 ? (
-              <div className="h-40 flex flex-col items-center justify-center text-zinc-500 gap-1.5 text-xs text-center">
-                <ImageIcon className="w-6 h-6 text-zinc-600" />
+              <div className="h-40 flex flex-col items-center justify-center text-text-muted gap-1.5 text-xs text-center">
+                <ImageIcon className="w-6 h-6 text-text-muted" />
                 <span>{t('tagPreview.empty')}</span>
               </div>
             ) : (
@@ -246,7 +260,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                         }
                         setHoveredPreviewVideoId((prev) => (prev === f.id ? null : prev));
                       }}
-                      className="aspect-square rounded-md overflow-hidden bg-[#121214] border border-[#28282e] relative group cursor-pointer hover:border-blue-500 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] hover:scale-[1.03]"
+                      className="aspect-square rounded-md overflow-hidden bg-bg-canvas border border-border-subtle relative group cursor-pointer hover:border-accent-solid transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] hover:scale-[1.03]"
                     >
                       <img
                         src={isHovered ? animUrl : thumbUrl}
@@ -262,7 +276,7 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                         }}
                       />
                       {isVideo && (
-                        <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/75 text-[9px] text-zinc-200 flex items-center gap-0.5 font-mono">
+                        <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/75 text-[9px] text-text-primary flex items-center gap-0.5 font-mono tabular-nums-ui">
                           <span>🎬</span>
                           {f.duration ? `${Math.round(f.duration)}s` : ''}
                           {isHovered && (
@@ -280,7 +294,8 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                             onOpenTagCropModal(previewTag, thumbUrl, f.id);
                           }}
                           title={t('tagPreview.cropIconTitle')}
-                          className="absolute top-1 right-8 p-1 rounded-md bg-black/70 hover:bg-purple-600 text-zinc-300 hover:text-white opacity-0 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-md cursor-pointer"
+                          aria-label={t('tagPreview.cropIconTitle')}
+                          className="absolute top-1 right-8 p-1 rounded-md bg-black/70 hover:bg-purple-600 text-text-secondary hover:text-white opacity-0 group-hover:opacity-100 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-md cursor-pointer"
                         >
                           <Crop className="w-3.5 h-3.5" />
                         </button>
@@ -307,10 +322,16 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
                             ? t('tagPreview.currentIconTitle')
                             : t('tagPreview.setIconTitle')
                         }
-                        className={`absolute top-1 right-1 p-1 rounded-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+                        aria-label={
                           previewTag.thumbnail_file_id === f.id
-                            ? 'bg-blue-600 text-white shadow-md'
-                            : 'bg-black/70 hover:bg-blue-600 text-zinc-300 hover:text-white opacity-0 group-hover:opacity-100'
+                            ? t('tagPreview.currentIconTitle')
+                            : t('tagPreview.setIconTitle')
+                        }
+                        aria-pressed={previewTag.thumbnail_file_id === f.id}
+                        className={`absolute top-1 right-1 p-1 rounded-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
+                          previewTag.thumbnail_file_id === f.id
+                            ? 'bg-accent-solid text-white shadow-md'
+                            : 'bg-black/70 hover:bg-accent-solid text-text-secondary hover:text-white opacity-0 group-hover:opacity-100'
                         }`}
                       >
                         <TagIcon className="w-3 h-3" />
@@ -331,17 +352,21 @@ export const TagPreviewDrawer: React.FC<TagPreviewDrawerProps> = React.memo(({
           onClick={() => setPreviewZoomMedia(null)}
         >
           <div
-            className="max-w-3xl max-h-[85vh] bg-[#18181b] border border-zinc-800 rounded-xl overflow-hidden flex flex-col shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label={previewZoomMedia.original_name || previewZoomMedia.filename}
+            className="max-w-3xl max-h-[85vh] bg-bg-surface border border-border-default rounded-xl overflow-hidden flex flex-col shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-2.5 border-b border-zinc-800 flex items-center justify-between text-xs text-zinc-300">
+            <div className="p-2.5 border-b border-border-default flex items-center justify-between text-xs text-text-secondary">
               <span className="truncate max-w-md font-semibold">
                 {previewZoomMedia.original_name || previewZoomMedia.filename}
               </span>
               <button
                 type="button"
                 onClick={() => setPreviewZoomMedia(null)}
-                className="p-1 hover:bg-zinc-800 rounded text-zinc-400 hover:text-white cursor-pointer"
+                aria-label={t('tagPreview.close')}
+                className="p-1 hover:bg-bg-raised rounded text-text-muted hover:text-text-primary cursor-pointer"
                 title={t('tagPreview.close')}
               >
                 <X className="w-4 h-4" />

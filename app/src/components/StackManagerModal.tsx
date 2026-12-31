@@ -351,23 +351,23 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="stack-manager-title"
-        className="w-full max-w-4xl max-h-[92vh] bg-[#16161a] border border-zinc-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-zinc-200 animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-4xl max-h-[92vh] bg-bg-surface border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden text-text-primary animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-3 bg-[#131316]">
+        <div className="px-5 py-3.5 border-b border-border-subtle flex items-center justify-between gap-3 bg-bg-sunken">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center shrink-0">
               <Layers className="w-4 h-4" />
             </div>
             <div>
-              <h2 id="stack-manager-title" className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <h2 id="stack-manager-title" className="text-sm sm:text-base font-bold text-text-primary flex items-center gap-2">
                 <span>{t('stackMgr.title')}</span>
-                <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-semibold">
+                <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-semibold tabular-nums-ui">
                   {t('stackMgr.countBadge', { count: stackFiles.length })}
                 </span>
               </h2>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
+              <p className="text-[11px] text-text-muted mt-0.5">
                 {t('stackMgr.subtitle')}
               </p>
             </div>
@@ -375,14 +375,15 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
 
           <div className="flex items-center gap-2">
             {/* 1列縦スクロール / 2列カード 切り替え */}
-            <div className="flex items-center p-0.5 rounded-lg bg-[#202025] border border-zinc-800 text-xs">
+            <div className="flex items-center p-0.5 rounded-lg bg-bg-canvas border border-border-default text-xs">
               <button
                 type="button"
+                aria-pressed={viewLayout === 'single'}
                 onClick={() => setViewLayout('single')}
                 className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 transition-colors cursor-pointer ${
                   viewLayout === 'single'
                     ? 'bg-indigo-600 text-white font-bold shadow-xs'
-                    : 'text-zinc-400 hover:text-white'
+                    : 'text-text-muted hover:text-text-primary'
                 }`}
                 title={t('stackMgr.layoutSingleTitle')}
               >
@@ -391,11 +392,12 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
               </button>
               <button
                 type="button"
+                aria-pressed={viewLayout === 'grid'}
                 onClick={() => setViewLayout('grid')}
                 className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 transition-colors cursor-pointer ${
                   viewLayout === 'grid'
                     ? 'bg-indigo-600 text-white font-bold shadow-xs'
-                    : 'text-zinc-400 hover:text-white'
+                    : 'text-text-muted hover:text-text-primary'
                 }`}
                 title={t('stackMgr.layoutGridTitle')}
               >
@@ -406,8 +408,9 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+              onClick={handleClose}
+              aria-label={t('common.close')}
+              className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-raised transition-colors cursor-pointer"
               title={`${t('tagPreview.close')} (Esc)`}
             >
               <X className="w-5 h-5" />
@@ -416,9 +419,9 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
         </div>
 
         {/* 一括並べ替えツールバー (ワンクリックで即時保存) */}
-        <div className="px-5 py-2.5 bg-[#17171c] border-b border-zinc-800 flex items-center justify-between gap-2 flex-wrap">
+        <div className="px-5 py-2.5 bg-bg-sunken/70 border-b border-border-subtle flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] text-zinc-400 font-semibold mr-1 flex items-center gap-1">
+            <span className="text-[11px] text-text-muted font-semibold mr-1 flex items-center gap-1">
               <ArrowDownUp className="w-3.5 h-3.5 text-indigo-400" />
               <span>{t('stackMgr.batchSortLabel')}</span>
             </span>
@@ -427,7 +430,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
             <button
               type="button"
               onClick={() => void handleSortAndSave('reverse')}
-              className="px-2.5 py-1 rounded-lg bg-[#222228] hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-zinc-700/60 text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
+              className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-border-default text-text-secondary hover:text-text-primary text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
               title={t('stackMgr.reverseTitle')}
             >
               <ArrowUpDown className="w-3.5 h-3.5 text-indigo-400" />
@@ -438,7 +441,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
             <button
               type="button"
               onClick={() => void handleSortAndSave('name_asc')}
-              className="px-2.5 py-1 rounded-lg bg-[#222228] hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-zinc-700/60 text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
+              className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-border-default text-text-secondary hover:text-text-primary text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
               title={t('stackMgr.nameAscTitle')}
             >
               <span>{t('stackMgr.nameAscBtn')}</span>
@@ -448,7 +451,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
             <button
               type="button"
               onClick={() => void handleSortAndSave('date_asc')}
-              className="px-2.5 py-1 rounded-lg bg-[#222228] hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-zinc-700/60 text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
+              className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-border-default text-text-secondary hover:text-text-primary text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
               title={t('stackMgr.dateAscTitle')}
             >
               <Clock className="w-3.5 h-3.5 text-amber-400" />
@@ -459,14 +462,14 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
             <button
               type="button"
               onClick={() => void handleSortAndSave('date_desc')}
-              className="px-2.5 py-1 rounded-lg bg-[#222228] hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-zinc-700/60 text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
+              className="px-2.5 py-1 rounded-lg bg-bg-raised hover:bg-indigo-600/30 hover:border-indigo-500/50 border border-border-default text-text-secondary hover:text-text-primary text-xs font-medium flex items-center gap-1.5 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] active:scale-95 cursor-pointer shadow-xs"
               title={t('stackMgr.dateDescTitle')}
             >
               <span>{t('stackMgr.dateDescBtn')}</span>
             </button>
           </div>
 
-          <div className="text-[11px] text-zinc-500 hidden sm:block">
+          <div className="text-[11px] text-text-muted hidden sm:block">
             {t('stackMgr.autoSavedHint')}
           </div>
         </div>
@@ -485,15 +488,15 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
           onDragOver={(e) => {
             checkAutoScroll(e.clientX, e.clientY);
           }}
-          className="flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-5 custom-scrollbar"
+          className="flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-5 custom-scrollbar bg-bg-canvas"
         >
           {isLoading && stackFiles.length === 0 ? (
-            <div className="py-16 flex flex-col items-center justify-center text-zinc-400 text-xs gap-2">
+            <div className="py-16 flex flex-col items-center justify-center text-text-muted text-xs gap-2">
               <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
               <span>{t('stackMgr.loading')}</span>
             </div>
           ) : stackFiles.length === 0 ? (
-            <div className="py-16 text-center text-zinc-500 text-xs">
+            <div className="py-16 text-center text-text-muted text-xs">
               {t('stackMgr.empty')}
             </div>
           ) : (
@@ -527,14 +530,14 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                       setDraggedFileId(null);
                       setDragOverFileId(null);
                     }}
-                    className={`group relative rounded-xl border overflow-hidden flex flex-col bg-[#1f1f24] transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
+                    className={`group relative rounded-xl border overflow-hidden flex flex-col bg-bg-surface transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] ${
                       isDraggingThis
                         ? 'opacity-35 border-dashed border-indigo-400'
                         : isDragOverThis
                         ? 'border-indigo-500 ring-2 ring-indigo-500/60 shadow-xl translate-y-0.5'
                         : isCover
                         ? 'border-indigo-500/60 ring-1 ring-indigo-500/40 shadow-md'
-                        : 'border-zinc-800 hover:border-zinc-700 shadow'
+                        : 'border-border-default hover:border-border-strong shadow'
                     }`}
                   >
                     {/* Main Image Display Box */}
@@ -555,12 +558,12 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                       />
 
                       {/* Top-Left: Page Number Badge & Drag Grip */}
-                      <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-white/20 text-white shadow-md z-10">
-                        <GripVertical className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white cursor-grab active:cursor-grabbing" />
+                      <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-white/20 text-white shadow-md z-10 tabular-nums-ui">
+                        <GripVertical className="w-3.5 h-3.5 text-text-muted group-hover:text-white cursor-grab active:cursor-grabbing" />
                         <span className="text-xs font-mono font-bold">
                           #{idx + 1}
                         </span>
-                        <span className="text-[10px] text-zinc-400">
+                        <span className="text-[10px] text-text-muted">
                           ({idx + 1}/{stackFiles.length})
                         </span>
                       </div>
@@ -579,7 +582,8 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                             e.stopPropagation();
                             void handleRemoveFromStack(file.id);
                           }}
-                          className="p-1.5 rounded-lg bg-black/70 hover:bg-rose-600/90 text-zinc-400 hover:text-white border border-white/15 backdrop-blur-md transition-colors cursor-pointer"
+                          aria-label={t('stackMgr.unstackTitle')}
+                          className="p-1.5 rounded-lg bg-black/70 hover:bg-rose-600/90 text-text-muted hover:text-white border border-white/15 backdrop-blur-md transition-colors cursor-pointer"
                           title={t('stackMgr.unstackTitle')}
                         >
                           <Unlink className="w-4 h-4" />
@@ -597,7 +601,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                           onClick={() => handleMoveOrderItem(file.id, 'prev')}
                           className={`px-2.5 py-1.5 rounded-lg flex items-center gap-1 text-xs font-bold border backdrop-blur-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-md cursor-pointer ${
                             idx === 0
-                              ? 'bg-black/40 text-zinc-600 border-white/5 cursor-not-allowed opacity-40'
+                              ? 'bg-black/40 text-text-muted border-white/5 cursor-not-allowed opacity-40'
                               : 'bg-black/80 hover:bg-indigo-600 text-white border-white/20 hover:border-indigo-400 active:scale-95'
                           }`}
                           title={t('stackMgr.prevTitle')}
@@ -612,7 +616,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                           onClick={() => handleMoveOrderItem(file.id, 'next')}
                           className={`px-2.5 py-1.5 rounded-lg flex items-center gap-1 text-xs font-bold border backdrop-blur-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] shadow-md cursor-pointer ${
                             idx === stackFiles.length - 1
-                              ? 'bg-black/40 text-zinc-600 border-white/5 cursor-not-allowed opacity-40'
+                              ? 'bg-black/40 text-text-muted border-white/5 cursor-not-allowed opacity-40'
                               : 'bg-black/80 hover:bg-indigo-600 text-white border-white/20 hover:border-indigo-400 active:scale-95'
                           }`}
                           title={t('stackMgr.nextTitle')}
@@ -631,7 +635,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                           <button
                             type="button"
                             onClick={() => void handleSetCover(file.id)}
-                            className="px-2.5 py-1.5 rounded-lg bg-black/80 hover:bg-amber-500/25 text-zinc-200 hover:text-amber-300 border border-white/20 hover:border-amber-500/40 text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer shadow-md active:scale-95"
+                            className="px-2.5 py-1.5 rounded-lg bg-black/80 hover:bg-amber-500/25 text-text-primary hover:text-amber-300 border border-white/20 hover:border-amber-500/40 text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer shadow-md active:scale-95"
                             title={t('stackMgr.setCoverTitle')}
                           >
                             <Crown className="w-3.5 h-3.5 text-amber-400" />
@@ -647,12 +651,12 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                     </div>
 
                     {/* Bottom Metadata Bar */}
-                    <div className="px-3.5 py-2.5 bg-[#17171b] border-t border-zinc-800 flex items-center justify-between gap-2 text-xs">
+                    <div className="px-3.5 py-2.5 bg-bg-sunken border-t border-border-subtle flex items-center justify-between gap-2 text-xs">
                       <div className="min-w-0 flex-1">
-                        <div className="font-semibold text-zinc-200 truncate" title={file.filename}>
+                        <div className="font-semibold text-text-primary truncate" title={file.filename}>
                           {file.filename}
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] text-zinc-400 mt-0.5">
+                        <div className="flex items-center gap-2 text-[11px] text-text-muted mt-0.5 tabular-nums-ui">
                           <span>
                             {file.width && file.height ? `${file.width} × ${file.height}` : file.ext.toUpperCase()}
                           </span>
@@ -672,7 +676,8 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectFile?.(file)}
-                        className="p-1.5 rounded-lg bg-[#24242a] hover:bg-zinc-700 text-zinc-400 hover:text-white transition-colors shrink-0"
+                        aria-label={t('stackMgr.lightboxPreviewTitle')}
+                        className="p-1.5 rounded-lg bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-text-muted hover:text-text-primary transition-colors shrink-0 cursor-pointer"
                         title={t('stackMgr.lightboxPreviewTitle')}
                       >
                         <Maximize2 className="w-3.5 h-3.5" />
@@ -686,7 +691,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 py-3 border-t border-zinc-800 bg-[#131316] flex items-center justify-between gap-3">
+        <div className="px-5 py-3 border-t border-border-subtle bg-bg-sunken flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => void handleDissolveStack()}
@@ -712,7 +717,7 @@ export const StackManagerModal: React.FC<StackManagerModalProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="px-5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
             >
               {t('stackMgr.done')}

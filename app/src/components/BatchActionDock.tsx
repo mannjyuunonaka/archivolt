@@ -377,7 +377,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
               ariaLabel={t('dock.presetsAria')}
               className="gap-1.5 pb-0.5"
             >
-              <span className="text-[10px] font-semibold text-zinc-400 flex items-center gap-1 shrink-0">
+              <span className="text-[10px] font-semibold text-text-muted flex items-center gap-1 shrink-0">
                 <Sparkles className="w-3 h-3 text-amber-400" />
                 <span>{t('dock.presetsLabel')}</span>
               </span>
@@ -387,12 +387,13 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   <button
                     key={p.id}
                     type="button"
+                    aria-pressed={isActive}
                     onClick={() => void onApplyTagPreset?.(p.id)}
                     title={t('dock.switchPresetTitle', { name: p.name })}
                     className={`px-2 py-0.5 rounded-md text-[11px] font-semibold flex items-center gap-1 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer ${
                       isActive
-                        ? 'bg-amber-500 text-zinc-950 shadow-xs'
-                        : 'bg-[#22222a] text-zinc-300 hover:bg-[#2c2c36] hover:text-white border border-zinc-700/60'
+                        ? 'bg-amber-500 text-slate-975 shadow-xs'
+                        : 'bg-bg-raised text-text-secondary hover:bg-bg-raised-hover hover:text-text-primary border border-border-default/80'
                     }`}
                   >
                     <span className="truncate max-w-[110px]">{p.name}</span>
@@ -424,6 +425,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                 <button
                   key={`pin-${tag.id}`}
                   type="button"
+                  aria-pressed={allHaveIt}
                   onClick={() => void handleQuickTagTap(tag.id)}
                   title={
                     allHaveIt
@@ -434,8 +436,8 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                     allHaveIt
                       ? 'font-bold ring-2 ring-white shadow-md'
                       : someHaveIt
-                      ? 'font-semibold bg-[#282832] text-white border border-dashed border-amber-400/70'
-                      : 'font-medium bg-[#18181b] text-zinc-300 hover:text-white hover:bg-[#28282e] border border-[#2e2e34]'
+                      ? 'font-semibold bg-bg-raised text-text-primary border border-dashed border-amber-400/70'
+                      : 'font-medium bg-bg-sunken text-text-secondary hover:text-text-primary hover:bg-bg-surface-hover border border-border-default'
                   }`}
                   style={
                     allHaveIt
@@ -459,7 +461,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
                   )}
                   <span>#{tag.name}</span>
                   {someHaveIt && (
-                    <span className="text-[10px] font-mono text-amber-300">
+                    <span className="text-[10px] font-mono tabular-nums-ui text-amber-300">
                       ({count}/{selectedIds.size})
                     </span>
                   )}
@@ -471,7 +473,7 @@ export const BatchActionDock: React.FC<BatchActionDockProps> = React.memo(({
             {/* 2. 選択中メディアすべてに付与されている共通タグ（未ピン留めタグ） */}
             {commonUnpinnedTags.length > 0 && (
               <>
-                <div className="h-4 w-px bg-zinc-700/80 mx-1 shrink-0" />
+                <div className="h-4 w-px bg-border-default mx-1 shrink-0" />
                 <span className="text-[10px] font-semibold text-blue-300 flex items-center gap-1 shrink-0">
                   <TagIcon className="w-3 h-3 text-blue-400" />
                   <span>{t('dock.commonTags')}</span>

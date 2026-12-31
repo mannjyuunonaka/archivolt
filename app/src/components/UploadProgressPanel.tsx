@@ -65,17 +65,17 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
   return (
     <div className="flex flex-col gap-3 min-h-0 flex-1">
       {/* Overall Summary Progress Card */}
-      <div className="p-3 sm:p-3.5 rounded-xl bg-[#18181c] border border-[#2e2e34] space-y-2 shrink-0">
+      <div className="p-3 sm:p-3.5 rounded-xl bg-bg-sunken border border-border-default space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">
             {summary.isUploading ? (
-              <Loader2 className="w-4 h-4 text-blue-400 animate-spin shrink-0" />
+              <Loader2 className="w-4 h-4 text-accent-text animate-spin shrink-0" />
             ) : summary.failedCount > 0 ? (
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             ) : (
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             )}
-            <span className="text-xs sm:text-sm font-bold text-white truncate">
+            <span className="text-xs sm:text-sm font-bold text-text-primary truncate tabular-nums-ui">
               {summary.isUploading
                 ? summary.currentItem?.status === 'processing'
                   ? t('upload.serverProcessing', { done: summary.doneCount, total: summary.totalCount })
@@ -87,19 +87,19 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
                 : t('upload.allDone', { done: summary.doneCount })}
             </span>
           </div>
-          <span className="text-xs font-mono font-bold text-blue-300 tabular-nums-ui shrink-0">
+          <span className="text-xs font-mono font-bold text-accent-text tabular-nums-ui shrink-0">
             {summary.overallPercent}%
           </span>
         </div>
 
         {/* Overall Progress Bar */}
-        <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+        <div className="w-full h-2 rounded-full bg-bg-raised overflow-hidden">
           <div
             className={`h-full rounded-full transition-[width] duration-150 ${
               summary.failedCount > 0 && !summary.isUploading
                 ? 'bg-amber-500'
                 : summary.isUploading
-                ? 'bg-blue-500'
+                ? 'bg-accent-solid'
                 : 'bg-emerald-500'
             }`}
             style={{ width: `${summary.overallPercent}%` }}
@@ -107,13 +107,13 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
         </div>
 
         {/* Size / Speed / ETA & Batch Controls */}
-        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-zinc-400">
+        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-text-muted">
           <div className="flex items-center gap-2 flex-wrap tabular-nums-ui">
             <span>
               {formatDownloadBytes(summary.loadedBytes)} / {formatDownloadBytes(summary.totalBytes)}
             </span>
-            {speedText && <span className="text-zinc-300 font-medium">{speedText}</span>}
-            {etaText && <span className="text-blue-300">{etaText}</span>}
+            {speedText && <span className="text-text-secondary font-medium">{speedText}</span>}
+            {etaText && <span className="text-accent-text">{etaText}</span>}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -141,7 +141,7 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
               <button
                 type="button"
                 onClick={clearFinished}
-                className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+                className="px-2 py-1 rounded-md bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-text-secondary hover:text-text-primary text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3 h-3" />
                 {t('upload.clearHistory')}
@@ -151,7 +151,7 @@ export const UploadQueueListView: React.FC<UploadQueueListViewProps> = ({
         </div>
 
         {summary.isUploading && (
-          <p className="text-[10px] text-zinc-400/90 leading-relaxed">
+          <p className="text-[10px] text-text-muted leading-relaxed">
             {t('upload.backgroundHint')}
           </p>
         )}
@@ -191,13 +191,13 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
     switch (item.status) {
       case 'queued':
         return (
-          <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-medium shrink-0">
+          <span className="px-1.5 py-0.5 rounded bg-bg-raised text-text-muted text-[10px] font-medium shrink-0">
             {t('upload.status.queued')}
           </span>
         );
       case 'uploading':
         return (
-          <span className="px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px] font-mono font-bold tabular-nums-ui shrink-0">
+          <span className="px-1.5 py-0.5 rounded bg-accent-subtle text-accent-text text-[10px] font-mono font-bold tabular-nums-ui shrink-0">
             {t('upload.status.uploading', { pct: item.progress })}
           </span>
         );
@@ -224,7 +224,7 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
         );
       case 'canceled':
         return (
-          <span className="px-1.5 py-0.5 rounded bg-zinc-700/70 text-zinc-300 text-[10px] font-medium shrink-0">
+          <span className="px-1.5 py-0.5 rounded bg-bg-raised text-text-secondary text-[10px] font-medium shrink-0">
             {t('upload.status.canceled')}
           </span>
         );
@@ -235,19 +235,19 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
     <div
       className={`p-2.5 rounded-lg border transition-colors ${
         item.status === 'uploading' || item.status === 'processing'
-          ? 'bg-blue-950/25 border-blue-500/40'
+          ? 'bg-accent-subtle border-accent-border'
           : item.status === 'error'
           ? 'bg-rose-950/20 border-rose-500/35'
-          : 'bg-[#18181b] border-[#2b2b32]'
+          : 'bg-bg-sunken border-border-subtle'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {getFileTypeIcon(item.filename)}
-          <span className="text-xs text-zinc-100 truncate font-medium" title={item.filename}>
+          <span className="text-xs text-text-primary truncate font-medium" title={item.filename}>
             {item.filename}
           </span>
-          <span className="text-[10px] text-zinc-500 font-mono tabular-nums-ui shrink-0">
+          <span className="text-[10px] text-text-muted font-mono tabular-nums-ui shrink-0">
             {formatDownloadBytes(item.size)}
           </span>
         </div>
@@ -260,7 +260,7 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
               onClick={onCancel}
               title={t('upload.cancelFileTitle')}
               aria-label={t('upload.cancelFileAria', { name: item.filename })}
-              className="p-1 rounded bg-zinc-800 hover:bg-rose-500/30 text-zinc-400 hover:text-rose-200 transition-colors cursor-pointer"
+              className="p-1 rounded bg-bg-raised hover:bg-rose-500/30 text-text-muted hover:text-rose-200 transition-colors cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -283,17 +283,17 @@ const UploadQueueRow: React.FC<UploadQueueRowProps> = React.memo(({ item, onCanc
       {/* Per-file bar for uploading / processing */}
       {(item.status === 'uploading' || item.status === 'processing') && (
         <div className="mt-1.5 space-y-1">
-          <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+          <div className="w-full h-1.5 rounded-full bg-bg-raised overflow-hidden">
             <div
               className={`h-full rounded-full transition-[width] duration-150 ${
                 item.status === 'processing'
                   ? 'bg-violet-400 animate-pulse'
-                  : 'bg-blue-400'
+                  : 'bg-accent-solid'
               }`}
               style={{ width: `${item.status === 'processing' ? 100 : item.progress}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] text-zinc-400 tabular-nums-ui">
+          <div className="flex items-center justify-between text-[10px] text-text-muted tabular-nums-ui">
             <span>
               {item.status === 'processing'
                 ? t('upload.processingDetail')
@@ -366,12 +366,12 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
       {!isExpanded ? (
         /* Compact Pill (PC & iPad friendly, non-blocking) */
         <div
-          className={`rounded-xl border shadow-2xl backdrop-blur-xl overflow-hidden ${
+          className={`rounded-xl border shadow-2xl backdrop-blur-xl overflow-hidden bg-bg-surface/95 ${
             summary.isUploading
-              ? 'bg-[#1a1d26]/95 border-blue-500/50'
+              ? 'border-accent-border'
               : hasIssues
-              ? 'bg-[#261a1c]/95 border-rose-500/50'
-              : 'bg-[#17261f]/95 border-emerald-500/50'
+              ? 'border-rose-500/50'
+              : 'border-emerald-500/50'
           }`}
         >
           <div className="flex items-center gap-2 px-3 py-2">
@@ -382,7 +382,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
               title={t('upload.pillTitle')}
             >
               {summary.isUploading ? (
-                <Loader2 className="w-4 h-4 text-blue-400 animate-spin shrink-0" />
+                <Loader2 className="w-4 h-4 text-accent-text animate-spin shrink-0" />
               ) : hasIssues ? (
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
               ) : (
@@ -390,7 +390,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
               )}
 
               <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate tabular-nums-ui">
+                <div className="text-xs font-bold text-text-primary truncate tabular-nums-ui">
                   {summary.isUploading
                     ? t('upload.pillUploading', { done: summary.doneCount, total: summary.totalCount, pct: summary.overallPercent })
                     : summary.failedCount > 0
@@ -400,12 +400,12 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
                     : t('upload.pillDone', { done: summary.doneCount })}
                 </div>
                 {summary.isUploading && summary.currentItem && (
-                  <div className="text-[10px] text-zinc-400 truncate max-w-[190px] sm:max-w-[240px]">
+                  <div className="text-[10px] text-text-muted truncate max-w-[190px] sm:max-w-[240px]">
                     {summary.currentItem.filename}
                   </div>
                 )}
               </div>
-              <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-text-muted shrink-0" />
             </button>
 
             {!summary.isUploading && hasIssues && (
@@ -423,7 +423,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
                 type="button"
                 onClick={clearFinished}
                 aria-label={t('upload.dismissNotification')}
-                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+                className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-bg-raised shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -431,9 +431,9 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
           </div>
 
           {summary.isUploading && (
-            <div className="h-1 w-full bg-zinc-800/90">
+            <div className="h-1 w-full bg-bg-raised">
               <div
-                className="h-full bg-blue-400 transition-[width] duration-150"
+                className="h-full bg-accent-solid transition-[width] duration-150"
                 style={{ width: `${summary.overallPercent}%` }}
               />
             </div>
@@ -441,10 +441,10 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
         </div>
       ) : (
         /* Expanded Floating Card */
-        <div className="rounded-2xl bg-[#1d1d22]/96 backdrop-blur-2xl border border-[#32323c] shadow-2xl p-3.5 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#2c2c34]">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-              <Upload className="w-3.5 h-3.5 text-blue-400" />
+        <div className="rounded-2xl bg-bg-surface/95 backdrop-blur-2xl border border-border-default shadow-2xl p-3.5 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2 pb-1 border-b border-border-subtle">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
+              <Upload className="w-3.5 h-3.5 text-accent-text" />
               <span>{t('upload.bgPanelTitle')}</span>
             </div>
             <div className="flex items-center gap-1">
@@ -455,7 +455,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
                   onOpenModal();
                 }}
                 title={t('upload.openWindowTitle')}
-                className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+                className="px-2 py-1 rounded-md bg-bg-raised hover:bg-bg-raised-hover border border-border-default text-text-secondary hover:text-text-primary text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <Maximize2 className="w-3 h-3" />
                 <span>{t('upload.openWindowLabel')}</span>
@@ -465,7 +465,7 @@ export const FloatingUploadWidget: React.FC<FloatingUploadWidgetProps> = ({
                 onClick={() => setIsExpanded(false)}
                 aria-label={t('upload.collapseAria')}
                 title={t('upload.collapseTitle')}
-                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                className="p-1 rounded-md text-text-muted hover:text-text-primary hover:bg-bg-raised transition-colors cursor-pointer"
               >
                 <ChevronUp className="w-4 h-4" />
               </button>

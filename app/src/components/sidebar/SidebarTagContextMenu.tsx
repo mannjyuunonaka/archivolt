@@ -95,8 +95,10 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
 
   return (
     <div
+      role="menu"
+      aria-label={contextMenu.tag.name}
       data-sidebar-context-menu="true"
-      className="fixed z-50 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 min-w-[210px] max-w-[260px] text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
+      className="fixed z-50 bg-bg-surface border border-border-default rounded-xl shadow-2xl py-1 min-w-[210px] max-w-[260px] text-xs text-text-secondary animate-in fade-in zoom-in-95 duration-100 backdrop-blur-md select-none"
       style={{
         top: `${Math.max(
           12,
@@ -119,7 +121,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Header: Tag info */}
-      <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-400 border-b border-zinc-800 flex items-center gap-2">
+      <div className="px-3 py-1.5 text-[11px] font-semibold text-text-muted border-b border-border-subtle flex items-center gap-2">
         <span
           className={`w-2.5 h-2.5 rounded-full shrink-0 shadow-xs ${getColorVisibilityClass(
             contextMenu.tag.color || '#3b82f6'
@@ -127,7 +129,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           style={{ backgroundColor: contextMenu.tag.color || '#3b82f6' }}
         />
         <span className="truncate max-w-[140px]">#{contextMenu.tag.name}</span>
-        <span className="text-[10px] text-zinc-500 font-mono ml-auto">
+        <span className="text-[10px] text-text-muted font-mono tabular-nums-ui ml-auto">
           {t('tagMenu.count', { count: contextMenu.tag.recursive_count ?? 0 })}
         </span>
       </div>
@@ -136,6 +138,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
         {/* 1. 最頻出: サイドバー上部にピン留め */}
         <button
           type="button"
+          role="menuitem"
           className="w-full px-3 py-1.5 text-left hover:bg-amber-600 hover:text-white flex items-center justify-between cursor-pointer transition-colors"
           onMouseEnter={() => setActiveSubMenu('none')}
           onClick={async () => {
@@ -147,7 +150,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           <div className="flex items-center gap-2">
             <Pin
               className={`w-3.5 h-3.5 ${
-                contextMenu.tag.is_pinned === 1 ? 'text-amber-400 fill-amber-400' : 'text-zinc-400'
+                contextMenu.tag.is_pinned === 1 ? 'text-amber-400 fill-amber-400' : 'text-text-muted'
               }`}
             />
             <span>
@@ -162,6 +165,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
         {/* 2. 最頻出: 除外 (NOT) 切り替え */}
         <button
           type="button"
+          role="menuitem"
           className={`w-full px-3 py-1.5 text-left hover:bg-rose-600 hover:text-white flex items-center justify-between cursor-pointer transition-colors ${
             query.excludeTagIds.includes(contextMenu.tag.id)
               ? 'text-rose-300 font-semibold bg-rose-600/10'
@@ -191,6 +195,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           !query.includeTagIds.includes(contextMenu.tag.id) && (
             <button
               type="button"
+              role="menuitem"
               className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
               onMouseEnter={() => setActiveSubMenu('none')}
               onClick={() => {
@@ -210,6 +215,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
             <>
               <button
                 type="button"
+                role="menuitem"
                 className="w-full px-3 py-1.5 text-left hover:bg-amber-600 hover:text-white flex items-center justify-between gap-2 cursor-pointer transition-colors"
                 onMouseEnter={() => setActiveSubMenu('none')}
                 onClick={() => {
@@ -233,7 +239,8 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
                 return (
                   <button
                     type="button"
-                    className="w-full px-3 py-1.5 text-left hover:bg-zinc-700 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
+                    role="menuitem"
+                    className="w-full px-3 py-1.5 text-left hover:bg-bg-raised-hover hover:text-text-primary flex items-center gap-2 cursor-pointer transition-colors"
                     onMouseEnter={() => setActiveSubMenu('none')}
                     onClick={() => {
                       void onUpdateTag(contextMenu.tag.id, {
@@ -249,7 +256,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
                       </>
                     ) : (
                       <>
-                        <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
+                        <EyeOff className="w-3.5 h-3.5 text-text-muted" />
                         <span>{t('tagMenu.hideUnclassifiedBadge')}</span>
                       </>
                     )}
@@ -263,6 +270,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
         {onAiSearchWithTag && (
           <button
             type="button"
+            role="menuitem"
             className="w-full px-3 py-1.5 text-left hover:bg-violet-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
             onMouseEnter={() => setActiveSubMenu('none')}
             onClick={() => {
@@ -276,11 +284,12 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           </button>
         )}
 
-        <div className="my-1 border-t border-zinc-800" />
+        <div className="my-1 border-t border-border-subtle" role="separator" />
 
         {/* 4. 子タグを作成（一本化） */}
         <button
           type="button"
+          role="menuitem"
           className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
           onMouseEnter={() => setActiveSubMenu('none')}
           onClick={() => {
@@ -295,6 +304,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
         {/* 5. タグを編集 / 移動 */}
         <button
           type="button"
+          role="menuitem"
           className="w-full px-3 py-1.5 text-left hover:bg-blue-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
           onMouseEnter={() => setActiveSubMenu('none')}
           onClick={() => {
@@ -302,11 +312,11 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
             onClose();
           }}
         >
-          <Edit3 className="w-3.5 h-3.5 text-zinc-300" />
+          <Edit3 className="w-3.5 h-3.5 text-text-secondary" />
           <span>{t('tagMenu.editMove')}</span>
         </button>
 
-        <div className="my-1 border-t border-zinc-800" />
+        <div className="my-1 border-t border-border-subtle" role="separator" />
 
         {/* 6. サブメニュー: 階層内の位置固定 (例外指定) */}
         <div
@@ -315,10 +325,13 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
         >
           <button
             type="button"
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={activeSubMenu === 'pin_position'}
             className={`w-full px-3 py-1.5 text-left flex items-center justify-between cursor-pointer transition-colors ${
               activeSubMenu === 'pin_position'
-                ? 'bg-blue-600 text-white font-medium'
-                : 'hover:bg-zinc-800 text-zinc-300'
+                ? 'bg-accent-solid text-white font-medium'
+                : 'hover:bg-bg-surface-hover text-text-secondary'
             }`}
             onClick={() =>
               setActiveSubMenu((prev) => (prev === 'pin_position' ? 'none' : 'pin_position'))
@@ -328,7 +341,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               <Pin className="w-3.5 h-3.5 text-amber-400" />
               <span>{t('tagMenu.pinPosition')}</span>
             </div>
-            <div className="flex items-center gap-1 text-[10px] text-zinc-400">
+            <div className="flex items-center gap-1 text-[10px] text-text-muted">
               <span>
                 {contextMenu.tag.pin_position === 'top'
                   ? t('tagMenu.posTopShort')
@@ -343,23 +356,26 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           {/* 位置固定サブメニュー（右または左にホバー展開） */}
           {activeSubMenu === 'pin_position' && (
             <div
-              className={`absolute z-50 w-44 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 text-xs text-zinc-200 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 ${
+              role="menu"
+              aria-label={t('tagMenu.pinPosition')}
+              className={`absolute z-50 w-44 bg-bg-surface border border-border-default rounded-xl shadow-2xl py-1 text-xs text-text-secondary backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 ${
                 isNearBottomEdge ? 'bottom-0' : 'top-0'
               } ${isNearRightEdge ? 'right-full mr-1' : 'left-full ml-1'}`}
             >
-              <div className="px-3 py-1 text-[10px] text-zinc-500 font-semibold border-b border-zinc-800">
+              <div className="px-3 py-1 text-[10px] text-text-muted font-semibold border-b border-border-subtle">
                 {t('tagMenu.posHeader')}
               </div>
               <button
                 type="button"
+                role="menuitem"
                 onClick={async () => {
                   await onUpdateTag(contextMenu.tag.id, { pin_position: 'none' });
                   onClose();
                 }}
-                className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-blue-600 hover:text-white transition-colors cursor-pointer ${
+                className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-accent-solid hover:text-white transition-colors cursor-pointer ${
                   (contextMenu.tag.pin_position ?? 'none') === 'none'
                     ? 'text-blue-400 font-bold bg-blue-600/10'
-                    : 'text-zinc-300'
+                    : 'text-text-secondary'
                 }`}
               >
                 <span>{t('tagMenu.posNormal')}</span>
@@ -369,14 +385,15 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               </button>
               <button
                 type="button"
+                role="menuitem"
                 onClick={async () => {
                   await onUpdateTag(contextMenu.tag.id, { pin_position: 'top' });
                   onClose();
                 }}
-                className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-blue-600 hover:text-white transition-colors cursor-pointer ${
+                className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-accent-solid hover:text-white transition-colors cursor-pointer ${
                   contextMenu.tag.pin_position === 'top'
                     ? 'text-amber-400 font-bold bg-amber-500/10'
-                    : 'text-zinc-300'
+                    : 'text-text-secondary'
                 }`}
               >
                 <span className="flex items-center gap-1.5">
@@ -389,14 +406,15 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
               </button>
               <button
                 type="button"
+                role="menuitem"
                 onClick={async () => {
                   await onUpdateTag(contextMenu.tag.id, { pin_position: 'bottom' });
                   onClose();
                 }}
-                className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-blue-600 hover:text-white transition-colors cursor-pointer ${
+                className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-accent-solid hover:text-white transition-colors cursor-pointer ${
                   contextMenu.tag.pin_position === 'bottom'
                     ? 'text-purple-400 font-bold bg-purple-500/10'
-                    : 'text-zinc-300'
+                    : 'text-text-secondary'
                 }`}
               >
                 <span className="flex items-center gap-1.5">
@@ -419,10 +437,13 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           >
             <button
               type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={activeSubMenu === 'sort_rule'}
               className={`w-full px-3 py-1.5 text-left flex items-center justify-between cursor-pointer transition-colors ${
                 activeSubMenu === 'sort_rule'
-                  ? 'bg-blue-600 text-white font-medium'
-                  : 'hover:bg-zinc-800 text-zinc-300'
+                  ? 'bg-accent-solid text-white font-medium'
+                  : 'hover:bg-bg-surface-hover text-text-secondary'
               }`}
               onClick={() =>
                 setActiveSubMenu((prev) => (prev === 'sort_rule' ? 'none' : 'sort_rule'))
@@ -432,7 +453,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
                 <ArrowUpDown className="w-3.5 h-3.5 text-blue-400" />
                 <span>{t('tagMenu.autoSort')}</span>
               </div>
-              <div className="flex items-center gap-1 text-[10px] text-zinc-400">
+              <div className="flex items-center gap-1 text-[10px] text-text-muted">
                 <span>
                   {contextMenu.tag.sort_rule === 'name-asc'
                     ? t('tagMenu.sortShort.nameAsc')
@@ -451,13 +472,15 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
             {/* 自動整列サブメニュー（右または左にホバー展開） */}
             {activeSubMenu === 'sort_rule' && (
               <div
-                className={`absolute z-50 w-52 bg-[#1e1e24] border border-zinc-700/80 rounded-xl shadow-2xl py-1 text-xs text-zinc-200 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 ${
+                role="menu"
+                aria-label={t('tagMenu.autoSort')}
+                className={`absolute z-50 w-52 bg-bg-surface border border-border-default rounded-xl shadow-2xl py-1 text-xs text-text-secondary backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 ${
                   isNearBottomEdge ? 'bottom-0' : 'top-0'
                 } ${isNearRightEdge ? 'right-full mr-1' : 'left-full ml-1'}`}
               >
-                <div className="px-3 py-1 text-[10px] text-zinc-500 font-semibold border-b border-zinc-800 flex items-center justify-between">
+                <div className="px-3 py-1 text-[10px] text-text-muted font-semibold border-b border-border-subtle flex items-center justify-between">
                   <span>{t('tagMenu.sortHeader')}</span>
-                  <span className="text-[9px] text-zinc-500 font-normal">{t('tagMenu.sortAutoKeep')}</span>
+                  <span className="text-[9px] text-text-muted font-normal">{t('tagMenu.sortAutoKeep')}</span>
                 </div>
                 {(
                   [
@@ -471,10 +494,11 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
                   <button
                     key={item.rule}
                     type="button"
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-blue-600 hover:text-white transition-colors cursor-pointer ${
+                    role="menuitem"
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-accent-solid hover:text-white transition-colors cursor-pointer ${
                       (contextMenu.tag.sort_rule || 'manual') === item.rule
                         ? 'text-blue-400 font-bold bg-blue-600/10'
-                        : 'text-zinc-300'
+                        : 'text-text-secondary'
                     }`}
                     onClick={async () => {
                       await onUpdateTag(contextMenu.tag.id, { sort_rule: item.rule });
@@ -496,6 +520,7 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
         {onOpenMergeModal && (
           <button
             type="button"
+            role="menuitem"
             className="w-full px-3 py-1.5 text-left hover:bg-purple-600 hover:text-white flex items-center gap-2 cursor-pointer transition-colors"
             onMouseEnter={() => setActiveSubMenu('none')}
             onClick={() => {
@@ -508,11 +533,12 @@ export const SidebarTagContextMenu: React.FC<SidebarTagContextMenuProps> = React
           </button>
         )}
 
-        <div className="my-1 border-t border-zinc-800" />
+        <div className="my-1 border-t border-border-subtle" role="separator" />
 
         {/* 9. タグ削除 */}
         <button
           type="button"
+          role="menuitem"
           className="w-full px-3 py-1.5 text-left hover:bg-rose-600 hover:text-white text-rose-400 flex items-center gap-2 cursor-pointer transition-colors"
           onMouseEnter={() => setActiveSubMenu('none')}
           onClick={() => {

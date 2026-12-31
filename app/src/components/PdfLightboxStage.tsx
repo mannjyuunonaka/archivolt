@@ -118,7 +118,7 @@ const PdfThumbCanvas: React.FC<PdfThumbCanvasProps> = React.memo(({ pdfDoc, orig
   return (
     <div
       ref={hostRef}
-      className="w-full aspect-[3/4] bg-zinc-900 rounded-md overflow-hidden flex items-center justify-center"
+      className="w-full aspect-[3/4] bg-bg-surface rounded-md overflow-hidden flex items-center justify-center"
     >
       <canvas ref={canvasRef} className="max-w-full max-h-full object-contain block" />
     </div>
@@ -244,7 +244,7 @@ const PdfMainPageCanvas: React.FC<PdfMainPageCanvasProps> = React.memo(({
     >
       <div className="relative rounded-md overflow-hidden shadow-2xl border border-white/10 bg-white">
         <canvas ref={canvasRef} className="block" />
-        <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/65 text-white/90 text-[10px] font-mono pointer-events-none">
+        <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/65 text-white/90 text-[10px] font-mono tabular-nums-ui pointer-events-none">
           P.{slotIndex + 1}
         </div>
       </div>
@@ -665,7 +665,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
 
   return (
     <div
-      className="flex-1 w-full h-full min-h-0 flex overflow-hidden relative bg-zinc-950"
+      className="flex-1 w-full h-full min-h-0 flex overflow-hidden relative bg-bg-canvas"
       onTouchStart={stopProp}
       onTouchMove={stopProp}
       onTouchEnd={stopProp}
@@ -674,7 +674,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
       {/* iPad PDF風 左ページサムネイルサイドバー（並び替え＆削除対応） */}
       <div
         data-stack-sidebar="true"
-        className={`h-full flex flex-col bg-zinc-950/95 backdrop-blur-md border-r border-white/10 z-30 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] duration-300 ease-out select-none ${
+        className={`h-full flex flex-col bg-bg-canvas/95 backdrop-blur-md border-r border-white/10 z-30 shrink-0 transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] duration-300 ease-out select-none ${
           isSidebarOpen
             ? 'w-32 sm:w-36 md:w-44 opacity-100 translate-x-0'
             : 'w-0 overflow-hidden border-r-0 opacity-0 -translate-x-full pointer-events-none'
@@ -682,7 +682,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
       >
         <div className="p-2.5 border-b border-white/10 shrink-0 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-zinc-300 tracking-wide">
+            <span className="text-[11px] font-bold text-text-secondary tracking-wide tabular-nums-ui">
               {t('pdf.sidebarTitle', { count: pageOrder.length })}
             </span>
             {hasChanges && (
@@ -698,7 +698,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                 type="button"
                 disabled={isSaving}
                 onClick={() => void handleSaveChanges()}
-                className="w-full py-1.5 px-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold flex items-center justify-center gap-1 shadow transition-colors disabled:opacity-50 cursor-pointer"
+                className="w-full py-1.5 px-2 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-white text-[11px] font-bold flex items-center justify-center gap-1 shadow transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {isSaving ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -711,7 +711,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                 type="button"
                 disabled={isSaving}
                 onClick={handleResetChanges}
-                className="w-full py-1 px-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                className="w-full py-1 px-2 rounded-lg bg-bg-raised hover:bg-bg-raised-hover text-text-secondary text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>{t('pdf.revert')}</span>
@@ -750,17 +750,17 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                       ? 'border-indigo-400 bg-indigo-950/35 ring-2 ring-indigo-500/80'
                       : isDragTarget
                       ? 'border-blue-400 bg-blue-950/30'
-                      : 'border-white/10 bg-zinc-900/70 hover:border-white/30'
+                      : 'border-white/10 bg-bg-surface/70 hover:border-white/30'
                   }`}
                 >
                   <PdfThumbCanvas pdfDoc={pdfDoc} origPageNum={origPageNum} />
 
-                  <div className="mt-1 flex items-center justify-between px-0.5 text-[10px] font-mono">
-                    <span className={isActive ? 'text-indigo-300 font-bold' : 'text-zinc-400'}>
+                  <div className="mt-1 flex items-center justify-between px-0.5 text-[10px] font-mono tabular-nums-ui">
+                    <span className={isActive ? 'text-indigo-300 font-bold' : 'text-text-muted'}>
                       #{idx + 1}
                       {origPageNum !== idx + 1 ? t('pdf.originalPage', { orig: origPageNum }) : ''}
                     </span>
-                    <GripVertical className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400" />
+                    <GripVertical className="w-3 h-3 text-text-muted/60 group-hover:text-text-muted" />
                   </div>
 
                   {/* 並べ替え・削除コントロール */}
@@ -772,8 +772,9 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                       <button
                         type="button"
                         disabled={idx === 0}
+                        aria-label={t('pdf.movePageUp')}
                         onClick={() => handleMovePage(idx, 'up')}
-                        className="p-1 rounded bg-zinc-800 hover:bg-indigo-600 text-zinc-300 hover:text-white disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                        className="p-1 rounded bg-bg-raised hover:bg-indigo-600 text-text-secondary hover:text-white disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
                         title={t('pdf.movePageUp')}
                       >
                         <ChevronUp className="w-3 h-3" />
@@ -781,8 +782,9 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                       <button
                         type="button"
                         disabled={idx === pageOrder.length - 1}
+                        aria-label={t('pdf.movePageDown')}
                         onClick={() => handleMovePage(idx, 'down')}
-                        className="p-1 rounded bg-zinc-800 hover:bg-indigo-600 text-zinc-300 hover:text-white disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                        className="p-1 rounded bg-bg-raised hover:bg-indigo-600 text-text-secondary hover:text-white disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
                         title={t('pdf.movePageDown')}
                       >
                         <ChevronDown className="w-3 h-3" />
@@ -791,6 +793,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
                     <button
                       type="button"
                       disabled={pageOrder.length <= 1}
+                      aria-label={t('pdf.deletePage')}
                       onClick={() => handleDeletePage(idx)}
                       className="p-1 rounded bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
                       title={t('pdf.deletePage')}
@@ -808,8 +811,10 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
       {!isSidebarOpen && (
         <button
           type="button"
+          aria-expanded={false}
+          aria-label={t('pdf.openPagesSidebar')}
           onClick={onOpenSidebar}
-          className="absolute left-2 top-3 z-30 p-2 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md text-white border border-white/20 shadow-xl transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold"
+          className="absolute left-2 top-3 z-30 p-2 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md text-white border border-white/20 shadow-xl transition-[color,background-color,border-color,outline-color,opacity,transform,box-shadow] cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold tabular-nums-ui"
           title={t('pdf.openPagesSidebar')}
         >
           <PanelLeft className="w-4 h-4 text-indigo-400" />
@@ -826,7 +831,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
         }}
       >
         {isLoading && (
-          <div className="m-auto flex flex-col items-center gap-2 text-zinc-400 text-xs">
+          <div className="m-auto flex flex-col items-center gap-2 text-text-muted text-xs">
             <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
             <span>{t('pdf.loading')}</span>
           </div>
@@ -891,9 +896,11 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
       </div>
 
       {/* 表示モード・ページ送り・ズーム操作フロートピル（左下） */}
-      <div className="absolute left-3 bottom-16 lg:bottom-4 pb-safe z-20 flex items-center gap-1 px-2 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-zinc-200 text-xs shadow-xl">
+      <div className="absolute left-3 bottom-16 lg:bottom-4 pb-safe z-20 flex items-center gap-1 px-2 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-text-primary text-xs shadow-xl">
         <button
           type="button"
+          aria-pressed={viewMode === 'single'}
+          aria-label={viewMode === 'scroll' ? t('pdf.switchToSingle') : t('pdf.switchToScroll')}
           onClick={() => setViewMode((m) => (m === 'scroll' ? 'single' : 'scroll'))}
           className="flex items-center gap-1 px-2 py-1 rounded-full hover:bg-white/15 text-[11px] font-semibold cursor-pointer"
           title={viewMode === 'scroll' ? t('pdf.switchToSingle') : t('pdf.switchToScroll')}
@@ -915,6 +922,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
 
         <button
           type="button"
+          aria-label={t('pdf.prevPageTitle')}
           onClick={() => scrollToSlot(activeSlotIndex - 1)}
           disabled={activeSlotIndex <= 0}
           className="p-1 rounded-full hover:bg-white/15 disabled:opacity-30 cursor-pointer disabled:cursor-default"
@@ -922,11 +930,12 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
         >
           <ChevronLeft className="w-3.5 h-3.5" />
         </button>
-        <span className="px-1 font-mono text-[11px] text-zinc-300 tabular-nums">
+        <span className="px-1 font-mono text-[11px] text-text-secondary tabular-nums-ui">
           {pageOrder.length > 0 ? activeSlotIndex + 1 : 0}/{pageOrder.length}
         </span>
         <button
           type="button"
+          aria-label={t('pdf.nextPageTitle')}
           onClick={() => scrollToSlot(activeSlotIndex + 1)}
           disabled={activeSlotIndex >= pageOrder.length - 1}
           className="p-1 rounded-full hover:bg-white/15 disabled:opacity-30 cursor-pointer disabled:cursor-default"
@@ -939,6 +948,7 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
 
         <button
           type="button"
+          aria-label={t('pdf.zoomOutTitle')}
           onClick={() => setZoomScale((s) => Math.max(0.6, Number((s - 0.2).toFixed(2))))}
           className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
           title={t('pdf.zoomOutTitle')}
@@ -947,14 +957,16 @@ export const PdfLightboxStage: React.FC<PdfLightboxStageProps> = ({
         </button>
         <button
           type="button"
+          aria-label={t('pdf.resetZoomTitle')}
           onClick={() => setZoomScale(1.0)}
-          className="px-1.5 font-mono text-[11px] hover:text-white cursor-pointer"
+          className="px-1.5 font-mono tabular-nums-ui text-[11px] hover:text-white cursor-pointer"
           title={t('pdf.resetZoomTitle')}
         >
           {Math.round(zoomScale * 100)}%
         </button>
         <button
           type="button"
+          aria-label={t('pdf.zoomInTitle')}
           onClick={() => setZoomScale((s) => Math.min(2.5, Number((s + 0.2).toFixed(2))))}
           className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
           title={t('pdf.zoomInTitle')}

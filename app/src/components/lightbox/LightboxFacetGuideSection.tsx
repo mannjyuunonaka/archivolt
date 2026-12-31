@@ -441,6 +441,7 @@ export const LightboxFacetGuideSection: React.FC<LightboxFacetGuideSectionProps>
         return (
           <button
             type="button"
+            aria-expanded={false}
             onClick={onToggleCollapsed}
             title={t('facetGuide.expandTitle')}
             className="w-full h-8 px-2.5 rounded-xl bg-bg-sunken/90 border border-violet-500/25 hover:border-violet-400/45 flex items-center justify-between gap-2 overflow-hidden shrink-0 cursor-pointer transition-colors"
@@ -491,6 +492,7 @@ export const LightboxFacetGuideSection: React.FC<LightboxFacetGuideSectionProps>
           <div className="h-7 px-2.5 border-b border-violet-500/20 flex items-center justify-between gap-2 shrink-0 bg-violet-950/30">
             <button
               type="button"
+              aria-expanded={true}
               onClick={onToggleCollapsed}
               title={t('facetGuide.collapseTitle')}
               className="flex items-center justify-between gap-2 w-full h-full min-w-0 cursor-pointer"

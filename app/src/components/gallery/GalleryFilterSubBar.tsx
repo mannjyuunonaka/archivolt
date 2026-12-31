@@ -614,6 +614,7 @@ export const GalleryFilterSubBar = React.memo<GalleryFilterSubBarProps>(function
               <div className="flex items-center rounded-md bg-bg-surface border border-border-default p-0.5">
                 <button
                   type="button"
+                  aria-pressed={selectionMode || selectedCount > 0}
                   onClick={() => {
                     if (selectedCount > 0) {
                       onClearSelection();
@@ -635,6 +636,7 @@ export const GalleryFilterSubBar = React.memo<GalleryFilterSubBarProps>(function
                 </button>
                 <button
                   type="button"
+                  aria-pressed={isAllSelected}
                   onClick={onToggleSelectAll}
                   title={isAllSelected ? t('subbar.deselectAllTitle') : t('subbar.selectAllTitle')}
                   className={`px-2 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1 border-s border-border-default transition-colors cursor-pointer ${
@@ -679,6 +681,7 @@ export const GalleryFilterSubBar = React.memo<GalleryFilterSubBarProps>(function
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={bookshelfAxis === opt.id}
                   onClick={() => setBookshelfAxis(opt.id)}
                   className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
                     bookshelfAxis === opt.id
@@ -694,6 +697,7 @@ export const GalleryFilterSubBar = React.memo<GalleryFilterSubBarProps>(function
             <div className="flex items-center rounded-lg bg-bg-raised border border-border-default p-0.5 shrink-0">
               <button
                 type="button"
+                aria-pressed={bookshelfGroupSort === 'count_desc'}
                 onClick={() => setBookshelfGroupSort('count_desc')}
                 className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
                   bookshelfGroupSort === 'count_desc'
@@ -705,6 +709,7 @@ export const GalleryFilterSubBar = React.memo<GalleryFilterSubBarProps>(function
               </button>
               <button
                 type="button"
+                aria-pressed={bookshelfGroupSort === 'name_asc'}
                 onClick={() => setBookshelfGroupSort('name_asc')}
                 className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
                   bookshelfGroupSort === 'name_asc'
@@ -742,6 +747,7 @@ export const GalleryFilterSubBar = React.memo<GalleryFilterSubBarProps>(function
                     <button
                       key={item.name}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => {
                         setQuery((prev) => {
                           if (bookshelfAxis === 'series') {
